@@ -155,7 +155,7 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
   let session: { token: string; base: string; until: number } | null = null;
   const signingIn = Semaphore.makeUnsafe(1);
 
-  const call = (url: string, init: RequestInit) =>
+  const call = (url: string, init: Omit<RequestInit, "headers"> & { readonly headers?: Readonly<Record<string, string>> }) =>
     Effect.tryPromise({
       try: async (signal) => {
         const res = await fetchImpl(url, { ...init, signal, headers: { "Api-Key": Redacted.value(credentials.apiKey), "User-Agent": USER_AGENT, Accept: "application/json", ...init.headers } });
