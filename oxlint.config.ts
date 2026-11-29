@@ -13,7 +13,6 @@ export default defineConfig({
     "eqeqeq": ["error", "always", { null: "ignore" }],
     "import/no-namespace": ["error", { ignore: ["alchemy", "@alchemy.run/*"] }],
     "typescript/no-explicit-any": "off",
-    "typescript/no-misused-spread": "off",
     "typescript/no-unsafe-argument": "off",
     "typescript/no-unsafe-assignment": "off",
     "typescript/no-unsafe-call": "off",
@@ -30,6 +29,10 @@ export default defineConfig({
     {
       files: ["scripts/**", "src/server/testing/**", "src/client/main.ts"],
       rules: { "no-console": "off" },
+    },
+    {
+      files: ["src/client/art.ts"],
+      rules: { "typescript/no-misused-spread": "off" },
     },
     {
       files: ["src/server/worker.ts"],
