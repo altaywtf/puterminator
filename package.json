@@ -44,6 +44,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@foldkit/vite-plugin": "0.29.1",
+    "@oxlint/plugins": "1.95.0",
     "@playwright/cli": "0.1.25",
     "@tailwindcss/vite": "4.3.5",
     "@types/mdast": "4.0.4",
