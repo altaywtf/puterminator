@@ -42,12 +42,12 @@ const adminKey = process.env.ANTHROPIC_ADMIN_KEY ?? "";
 const workspace = process.env.ANTHROPIC_WORKSPACE_ID ?? "";
 
 if (adminKey === "" || workspace === "") {
-  console.log("::warning::ANTHROPIC_ADMIN_KEY or ANTHROPIC_WORKSPACE_ID is unset; the pool starts from its own ledger");
+  console.error("::warning::ANTHROPIC_ADMIN_KEY or ANTHROPIC_WORKSPACE_ID is unset; the pool starts from its own ledger");
 } else {
   try {
     const cents = await monthToDateCents(adminKey, workspace, `${month}-01T00:00:00Z`);
     console.log(`CONSOLE_SPEND=${month}:${Math.ceil(cents)}`);
   } catch (error) {
-    console.log(`::warning::couldn't read the console spend: ${String(error)}`);
+    console.error(`::warning::couldn't read the console spend: ${String(error)}`);
   }
 }
