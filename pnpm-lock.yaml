@@ -196,8 +196,8 @@ importers:
         specifier: 2.0.0-beta.87
         version: 2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@26.6.11)(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.5)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.1))(effect@4.1.5)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))
       '@anthropic-ai/sdk':
-        specifier: 1.14.0
-        version: 1.14.0(zod@4.6.7)
+        specifier: 1.15.0
+        version: 1.15.0(zod@4.6.7)
       '@effect/platform-browser':
         specifier: 4.1.5
         version: 4.1.5(effect@4.1.5)
@@ -208,11 +208,11 @@ importers:
         specifier: 5.3.0
         version: 5.3.0
       '@putdotio/sdk':
-        specifier: 18.0.1
-        version: 18.0.1
+        specifier: 18.1.0
+        version: 18.1.0
       '@xstate/effect':
         specifier: 1.0.0-beta.3
-        version: 1.0.0-beta.3(@oxlint/plugins@1.95.0)(effect@4.1.5)(xstate@6.0.0-beta.6)
+        version: 1.0.0-beta.3(@oxlint/plugins@1.95.0)(effect@4.1.5)(xstate@6.0.0-beta.7)
       alchemy:
         specifier: 2.0.0-beta.87
         version: 2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.5)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.1)
@@ -235,8 +235,8 @@ importers:
         specifier: 11.0.5
         version: 11.0.5
       xstate:
-        specifier: 6.0.0-beta.6
-        version: 6.0.0-beta.6
+        specifier: 6.0.0-beta.7
+        version: 6.0.0-beta.7
     devDependencies:
       '@effect/platform-node':
         specifier: 4.1.5
@@ -383,8 +383,8 @@ packages:
       pg:
         optional: true
 
-  '@anthropic-ai/sdk@1.14.0':
-    resolution: {integrity: sha512-nADYXUd5fn9Zgw2nHi1iKyt/kb1UUt1cN3RbdxEI6XjTDTxbx4LLG4GnMrxWyS9GgXQllFOyAKSiFM3joDNK9A==}
+  '@anthropic-ai/sdk@1.15.0':
+    resolution: {integrity: sha512-N6noVzTApqN4S7XQvaxjDJtoxlDj36lAdj1DfDmh4puzUJjVlR7cYPLJa8Ch2pRaBhRd3of/4a5apg8Wn52g0A==}
     hasBin: true
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
@@ -1126,8 +1126,8 @@ packages:
       yauzl:
         optional: true
 
-  '@putdotio/sdk@18.0.1':
-    resolution: {integrity: sha512-i5e1XS+BzyOaz4HeQpOmck1+Y2E37MTsAxAxhV0RRbbnddANhdI2gnA1E3JSrRuvXgn74sI6/88D9rzTdvbH1Q==}
+  '@putdotio/sdk@18.1.0':
+    resolution: {integrity: sha512-fdmuJ54kzhU9j64ET0/2eh2Y3af4rsJBOZsXqWRxZKS8gx5CLMNjaNzbTRG7eqUtaN5Gig8LVGc7UI3o6BUntA==}
     engines: {node: '>=24.19.0'}
 
   '@redis/bloom@6.4.0':
@@ -2534,8 +2534,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  xstate@6.0.0-beta.6:
-    resolution: {integrity: sha512-6LYHwgo57mF6hMB7sTmmJFiSpOaaKElN6BdM1IiqQ3C2abaZvxWQZTQd2PbaoAKMRLtVMdi4GwlMu2a4Gr2xuQ==}
+  xstate@6.0.0-beta.7:
+    resolution: {integrity: sha512-ByAndzac/2hkgOkh+LFe36PoS1S7qHYNVjfAeRBXcazZBVuyer3iVIcgYPWAnxNHYaWCddgkGwku93Zs1uLxZQ==}
     hasBin: true
 
   y18n@5.0.8:
@@ -2645,7 +2645,7 @@ snapshots:
       alchemy: 2.0.0-beta.87(@effect/platform-node@4.1.5(effect@4.1.5)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.5)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))(ws@8.23.1)
       effect: 4.1.5
 
-  '@anthropic-ai/sdk@1.14.0(zod@4.6.7)':
+  '@anthropic-ai/sdk@1.15.0(zod@4.6.7)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       json-schema-to-ts: 3.1.1
@@ -3132,7 +3132,7 @@ snapshots:
     optionalDependencies:
       yauzl: 3.4.0
 
-  '@putdotio/sdk@18.0.1':
+  '@putdotio/sdk@18.1.0':
     dependencies:
       effect: 4.1.5
 
@@ -3467,10 +3467,10 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@xstate/effect@1.0.0-beta.3(@oxlint/plugins@1.95.0)(effect@4.1.5)(xstate@6.0.0-beta.6)':
+  '@xstate/effect@1.0.0-beta.3(@oxlint/plugins@1.95.0)(effect@4.1.5)(xstate@6.0.0-beta.7)':
     dependencies:
       effect: 4.1.5
-      xstate: 6.0.0-beta.6
+      xstate: 6.0.0-beta.7
     optionalDependencies:
       '@oxlint/plugins': 1.95.0
 
@@ -4469,7 +4469,7 @@ snapshots:
 
   ws@8.23.1: {}
 
-  xstate@6.0.0-beta.6: {}
+  xstate@6.0.0-beta.7: {}
 
   y18n@5.0.8: {}
 
