@@ -1,5 +1,5 @@
 import { Duration, Effect, Layer, Match, Option, Schema, Stream } from "effect";
-import { Command, Component, Subscription, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Folder } from "../shared/contract";
 import {
@@ -53,6 +53,8 @@ const LinksState = Schema.Union([
   Schema.Struct({ state: Schema.Literal("failed"), message: Schema.String }),
 ]);
 
+const ComposerHandoff = Schema.Literals(["none", "fine", "always"]);
+
 export const Model = Schema.Struct({
   session: Session,
   connection: Connection,
@@ -67,6 +69,7 @@ export const Model = Schema.Struct({
   stopArmed: Schema.Boolean,
   draft: Schema.String,
   composerFocused: Schema.Boolean,
+  composerHandoff: ComposerHandoff,
   expanded: Schema.Array(Schema.String),
   clock: ThinkingClock,
   wait: Schema.NullOr(Schema.Struct({ since: Schema.Finite, now: Schema.Finite })),
@@ -202,8 +205,8 @@ class SendFrame extends Command.Service<SendFrame>()("puterminator/SendFrame", {
   );
 }
 
-class RetryNow extends Command.Service<RetryNow>()("puterminator/RetryNow", { args: {}, success: Schema.Never }) {
-  static readonly layer = this.toLayer(Effect.map(Agent, (agent) => () => agent.retryNow.pipe(Effect.andThen(Effect.never))));
+export class RetryNow extends Command.Service<RetryNow>()("puterminator/RetryNow", { args: {} }) {
+  static readonly layer = this.toLayer(Effect.map(Agent, (agent) => () => agent.retryNow));
 }
 
 export const AgentLayer = Layer.mergeAll(SendFrame.layer, RetryNow.layer).pipe(Layer.provideMerge(Agent.layer));
@@ -283,6 +286,12 @@ const afterRender = Effect.callback<void>((resume) => {
 
 const finePointer = () => matchMedia("(pointer: fine)").matches;
 const nothingFocused = () => document.activeElement === null || document.activeElement === document.body;
+
+export const KeepComposerFocus = Mount.make("KeepComposerFocus", { args: { handoff: ComposerHandoff } }, (composer: HTMLTextAreaElement, { handoff }) =>
+  Effect.sync(() => (handoff === "always" || (handoff === "fine" && finePointer()) ? composer.focus({ preventScroll: true }) : undefined)).pipe(
+    Effect.andThen(Effect.never),
+  ),
+);
 
 const FocusComposer = Command.make(
   "FocusComposer",
@@ -367,7 +376,9 @@ const send = (text: string) =>
 
     if (trimmed.length > MAX_PROMPT) return $.evolve({ error: LENGTH_ERROR });
 
-    return $.evolve({ draft: "", error: null, sending: true, stopArmed: false }).run(
+    const composerHandoff = model.history.length > 0 ? "none" : model.composerFocused ? "always" : "fine";
+
+    return $.evolve({ draft: "", error: null, sending: true, stopArmed: false, composerHandoff }).run(
       sendFrame({ type: "send", text: trimmed, folder: targetFolder(model) }),
       ScrollThread.make({ force: true }),
       ArmStop.make(),
@@ -387,7 +398,7 @@ export const update = AppDef.update({
     $.evolve({ connection: Connection.Connected(), attempts: 0, error: null }).run(FocusComposer.make({ when: "idle", wasFocused: $.model.composerFocused })),
   LostSocket: ($, { attempts }) =>
     $.evolve({ connection: Connection.Lost(), attempts, partial: null, sending: false, stopping: false }).run(CheckMe.make()),
-  ClickedRetryNow: ($) => (Connection.guards.Lost($.model.connection) ? $.run(RetryNow.make()) : $.model),
+  ClickedRetryNow: ($) => (Connection.guards.Lost($.model.connection) ? $.evolve({ connection: Connection.Connecting() }).run(RetryNow.make()) : $.model),
   ReceivedState: ($, { state }) =>
     $.evolve({
       agent: state,
@@ -395,13 +406,14 @@ export const update = AppDef.update({
       stopping: (s) => s && state.busy,
       wait: (w) => (state.busy || $.model.sending ? w : null),
     }),
-  ReceivedHistory: ($, { messages }) => $.evolve({ history: messages, partial: null, synced: true }).run(ScrollThread.make({ force: true })),
+  ReceivedHistory: ($, { messages }) => $.evolve({ history: messages, partial: null, synced: true, composerHandoff: "none" }).run(ScrollThread.make({ force: true })),
   ReceivedMessage: ($, { message: m, at }) =>
     $.evolve({
       history: (h) => [...h, m],
       partial: null,
       sending: false,
       clock: (c) => (m.role === "assistant" ? onMessage(c, $.model.history.length, at) : c),
+      composerHandoff: (handoff) => (m.role === "assistant" ? "none" : handoff),
     }).run(ScrollThread.make({ force: false })),
   Ticked: ($, { at }) => $.evolve({ wait: (w) => (isLocked($.model) ? { since: w?.since ?? at, now: at } : null) }),
   ReceivedPartial: ($, { content, at }) =>
@@ -516,6 +528,7 @@ export const initialModel: Model = {
   stopArmed: true,
   draft: "",
   composerFocused: false,
+  composerHandoff: "none",
   expanded: [],
   clock: emptyClock,
   wait: null,

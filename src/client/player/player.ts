@@ -23,6 +23,8 @@ export const FetchStream = Command.make("FetchStream", { args: { id: Schema.Fini
   ),
 );
 
+const play = (video: HTMLVideoElement) => void video.play().catch(() => undefined);
+
 const loadHls = (video: HTMLVideoElement, src: string) =>
   Effect.gen(function* () {
     const hasMediaSource = "MediaSource" in window || "ManagedMediaSource" in window;
@@ -34,31 +36,37 @@ const loadHls = (video: HTMLVideoElement, src: string) =>
         (player) => Effect.sync(() => player.destroy()),
       );
 
-      yield* Effect.callback<void, Error>((resume) => {
-        player.on(Hls.Events.MANIFEST_PARSED, () => resume(Effect.void));
+      return yield* Effect.callback<never, Error>((resume) => {
+        player.on(Hls.Events.MANIFEST_PARSED, () => play(video));
         player.on(Hls.Events.ERROR, (_event, data) => (data.fatal ? resume(Effect.fail(new Error(data.details))) : undefined));
         player.loadSource(src);
         player.attachMedia(video);
       });
-    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      yield* Effect.callback<void, Error>((resume) => {
-        video.addEventListener("loadedmetadata", () => resume(Effect.void), { once: true });
-        video.addEventListener("error", () => resume(Effect.fail(new Error("media error"))), { once: true });
-        video.src = src;
-      });
-    } else {
-      return yield* Effect.fail(new Error("no HLS support"));
     }
 
-    void video.play().catch(() => undefined);
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      return yield* Effect.callback<never, Error>((resume) => {
+        const onReady = () => play(video);
+        const onError = () => resume(Effect.fail(new Error("media error")));
+
+        video.addEventListener("loadedmetadata", onReady, { once: true });
+        video.addEventListener("error", onError);
+        video.src = src;
+
+        return Effect.sync(() => {
+          video.removeEventListener("loadedmetadata", onReady);
+          video.removeEventListener("error", onError);
+          video.removeAttribute("src");
+          video.load();
+        });
+      });
+    }
+
+    return yield* Effect.fail(new Error("no HLS support"));
   });
 
 const AttachHls = Mount.make("AttachHls", { args: { src: Schema.String } }, (video: HTMLVideoElement, { src }) =>
-  loadHls(video, src).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-    Effect.andThen((ok) => (ok ? Effect.never : Effect.succeed(false))),
-  ),
+  loadHls(video, src).pipe(Effect.orElseSucceed(() => false)),
 );
 
 const HEADER_ACTION = "hit text-fg-3 hover:text-fg";

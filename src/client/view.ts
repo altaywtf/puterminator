@@ -14,6 +14,7 @@ import {
   FEEDBACK_TEXT_ID,
   isBusy,
   isLocked,
+  KeepComposerFocus,
   LENGTH_ERROR,
   AppDef,
   Message,
@@ -165,7 +166,7 @@ const FEEDBACK_KINDS = [
   ["idea", "an idea"],
 ] as const;
 
-const feedbackBody = (h: H, f: NonNullable<Model["feedback"]>, heading: (text: string) => El) => {
+const feedbackBody = (h: H, f: NonNullable<Model["feedback"]>, heading: (text: string) => El, close: (cls: string, text: string) => El) => {
   const sending = f.status === "sending";
 
   const body =
@@ -173,7 +174,7 @@ const feedbackBody = (h: H, f: NonNullable<Model["feedback"]>, heading: (text: s
       ? [
           heading("thanks. it’s on its way."),
           h.p.class("m-0 text-[13px] leading-[1.6] text-fg-2").children("it went to the maintainer’s inbox with your put.io username and email, so they can write back."),
-          h.div.class("mt-2 flex justify-end").children(h.button.attr("type", "button").class("btn btn-sm").on("click", Message.ClosedFeedback()).children("close")),
+          h.div.class("mt-2 flex justify-end").children(close("btn btn-sm", "close")),
         ]
       : [
           heading("send feedback"),
@@ -184,7 +185,7 @@ const feedbackBody = (h: H, f: NonNullable<Model["feedback"]>, heading: (text: s
           h.textarea.id(FEEDBACK_TEXT_ID).attr("autofocus", "").value(f.text).attr("rows", "5").disabled(sending).attr("placeholder", f.kind === "bug" ? "what happened, and what did you expect?" : "what should puterminator do?").class("block min-h-[120px] w-full resize-y rounded-lg border border-line-strong bg-bg p-3 text-[16px] leading-normal text-fg-strong caret-accent outline-none placeholder:text-fg-3 focus-visible:border-accent/60 pointer-fine:text-[14px]").on("input", ({ value: text }) => Message.UpdatedFeedback({ text })),
           h.p.class("m-0 text-meta leading-[1.6] text-fg-3").children("it goes to the maintainer with your put.io username and email, so they can write back."),
           ...(f.error ? [h.p.attr("role", "alert").class("m-0 text-[13px] text-danger").children(f.error)] : []),
-          h.div.class("mt-1 flex justify-end gap-2").children(h.button.attr("type", "button").class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClosedFeedback()).children("cancel"), h.button.attr("type", "button").disabled(sending || feedbackText(f.text) === null).class("btn btn-sm btn-primary").on("click", Message.SubmittedFeedback()).children(sending ? "sending…" : "send")),
+          h.div.class("mt-1 flex justify-end gap-2").children(close("btn btn-sm border-transparent text-fg-2", "cancel"), h.button.attr("type", "button").disabled(sending || feedbackText(f.text) === null).class("btn btn-sm btn-primary").on("click", Message.SubmittedFeedback()).children(sending ? "sending…" : "send")),
         ];
 
   return body;
@@ -197,13 +198,12 @@ const feedbackDialog = (h: H, model: Model) =>
     onEmit: { RequestedOpen: () => undefined, RequestedClose: () => Message.ClosedFeedback(), Settled: () => undefined },
     view: (dialog) =>
       h.div.class("contents").children(
-        model.feedback &&
           dialog.portal(h.div)?.children(
             dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/70"),
             dialog
               .viewport(h.div)
               .class("fixed inset-0 grid place-items-center p-4")
-              .children(dialog.popup(h.div).class(POPUP, "max-w-[440px]").children(feedbackBody(h, model.feedback, (text) => dialog.title(h.h2).class("m-0 text-[15px] font-medium text-fg-strong").children(text)))),
+              .children(dialog.popup(h.div).class(POPUP, "max-w-[440px]").children(model.feedback && feedbackBody(h, model.feedback, (text) => dialog.title(h.h2).class("m-0 text-[15px] font-medium text-fg-strong").children(text), (cls, text) => dialog.close(h.button).class(cls).children(text)))),
           ),
       ),
   });
@@ -413,7 +413,7 @@ const composer = (h: H, model: Model, placeholder: string) => {
   const errorId = `${COMPOSER_ID}-error`;
   const credits = model.agent ? creditsLeft(model.agent.credits) : null;
 
-  return h.form.class(`pointer-events-auto grid w-full gap-2 rounded-2xl border bg-raised py-2.5 ps-4 pe-2.5 shadow-[0_8px_24px_rgb(0_0_0/0.25)] transition-colors duration-160 ${tooLong ? "border-danger/60!" : "border-line-strong hover:border-line-hover focus-within:border-line-hover!"}`).on("submit", Message.SubmittedDraft()).children(h.label.attr("for", COMPOSER_ID).class("sr-only").children("message puterminator"), h.div.class("flex min-w-0 items-end gap-3").children(h.textarea.id(COMPOSER_ID).value(model.draft).attr("rows", "1").attr("placeholder", placeholder).attr("autocomplete", "off").attr("enterkeyhint", ENTER_INSERTS_NEWLINE ? "enter" : "send").attr("aria-invalid", tooLong ? "true" : undefined).attr("aria-describedby", tooLong ? errorId : undefined).class("block max-h-[160px] min-h-[32px] w-full resize-none border-0 bg-transparent p-0 py-1 text-[16px] leading-normal text-fg-strong caret-accent outline-none [field-sizing:content] placeholder:text-fg-3 focus-visible:outline-none pointer-fine:text-[15px]").on("input", ({ value }) => Message.UpdatedDraft({ value })).on("focus", Message.FocusedComposer({ focused: true })).on("blur", Message.FocusedComposer({ focused: false })).on("keydown", ({ key, shift, alt, composing }) => (key === "Enter" && !ENTER_INSERTS_NEWLINE && !shift && !alt && !composing ? Message.SubmittedDraft() : undefined), { preventDefault: true }), (credits !== null && credits < LOW_CREDITS
+  return h.form.class(`pointer-events-auto grid w-full gap-2 rounded-2xl border bg-raised py-2.5 ps-4 pe-2.5 shadow-[0_8px_24px_rgb(0_0_0/0.25)] transition-colors duration-160 ${tooLong ? "border-danger/60!" : "border-line-strong hover:border-line-hover focus-within:border-line-hover!"}`).on("submit", Message.SubmittedDraft()).children(h.label.attr("for", COMPOSER_ID).class("sr-only").children("message puterminator"), h.div.class("flex min-w-0 items-end gap-3").children(h.textarea.id(COMPOSER_ID).value(model.draft).attr("rows", "1").attr("placeholder", placeholder).attr("autocomplete", "off").attr("enterkeyhint", ENTER_INSERTS_NEWLINE ? "enter" : "send").attr("aria-invalid", tooLong ? "true" : undefined).attr("aria-describedby", tooLong ? errorId : undefined).class("block max-h-[160px] min-h-[32px] w-full resize-none border-0 bg-transparent p-0 py-1 text-[16px] leading-normal text-fg-strong caret-accent outline-none [field-sizing:content] placeholder:text-fg-3 focus-visible:outline-none pointer-fine:text-[15px]").on("input", ({ value }) => Message.UpdatedDraft({ value })).onMount(KeepComposerFocus({ handoff: model.composerHandoff })).on("focus", Message.FocusedComposer({ focused: true })).on("blur", Message.FocusedComposer({ focused: false })).on("keydown", ({ key, shift, alt, composing }) => (key === "Enter" && !ENTER_INSERTS_NEWLINE && !shift && !alt && !composing ? Message.SubmittedDraft() : undefined), { preventDefault: true }), (credits !== null && credits < LOW_CREDITS
             ? [h.span.class("flex-none pb-1.5 text-meta text-fg-3 tabular-nums").attr("title", "credits left this month").children(`${fmt(credits)} credits left`)]
             : []), busy
             ? h.button.key("stop").attr("type", "button").disabled(model.stopping).attr("aria-label", model.stopping ? "stopping reply" : "stop reply").attr("title", "stop").class("hit btn btn-icon flex-none").on("click", Message.ClickedStop()).children(h.span.class("block size-2.5 rounded-[2px] bg-fg").attr("aria-hidden", "true"))

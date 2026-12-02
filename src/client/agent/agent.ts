@@ -19,27 +19,25 @@ const backoff = (attempts: number) => Duration.millis(Math.min(MAX_BACKOFF_MS, 1
 
 const agentUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/agent`;
 
-const openSocket = Effect.callback<WebSocket, Error>((resume) => {
-  const socket = new WebSocket(agentUrl());
-  const onOpen = () => resume(Effect.succeed(socket));
-  const onError = () => resume(Effect.fail(new Error("Could not reach the agent")));
-  socket.addEventListener("open", onOpen, { once: true });
-  socket.addEventListener("error", onError, { once: true });
-
-  return Effect.sync(() => {
-    socket.removeEventListener("open", onOpen);
-    socket.removeEventListener("error", onError);
-    socket.close();
-  });
-}).pipe(Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.fail(new Error("Agent connection timed out")) }));
-
 const decodeServerFrame = Schema.decodeUnknownExit(ServerFrame);
 const encodeClientFrame = Schema.encodeSync(ClientFrame);
 
-const socketEvents = (socket: WebSocket) =>
+type Live = { socket: WebSocket | null };
+
+const session = (live: Live) =>
   Stream.callback<AgentUpdate>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
+        const socket = new WebSocket(agentUrl());
+        const status = { opened: false };
+        const end = () => Queue.endUnsafe(queue);
+
+        const onOpen = () => {
+          status.opened = true;
+          live.socket = socket;
+          Queue.offerUnsafe(queue, AgentUpdate.Connected());
+        };
+
         const onFrame = (event: MessageEvent) => {
           const exit = decodeServerFrame(event.data);
 
@@ -47,19 +45,27 @@ const socketEvents = (socket: WebSocket) =>
           else if (import.meta.env.DEV) console.warn("dropped a malformed agent frame", exit.cause);
         };
 
-        const onClose = () => Queue.endUnsafe(queue);
-
+        socket.addEventListener("open", onOpen);
         socket.addEventListener("message", onFrame);
-        socket.addEventListener("close", onClose);
+        socket.addEventListener("close", end);
+        socket.addEventListener("error", end);
 
-        return { onFrame, onClose };
+        return { socket, status, onOpen, onFrame, end };
       }),
-      ({ onFrame, onClose }) =>
+      ({ socket, onOpen, onFrame, end }) =>
         Effect.sync(() => {
+          socket.removeEventListener("open", onOpen);
           socket.removeEventListener("message", onFrame);
-          socket.removeEventListener("close", onClose);
+          socket.removeEventListener("close", end);
+          socket.removeEventListener("error", end);
+
+          if (live.socket === socket) live.socket = null;
+          socket.close();
         }),
-    ).pipe(Effect.flatMap(() => Effect.never)),
+    ).pipe(
+      Effect.flatMap(({ status, end }) => Effect.sleep(CONNECT_TIMEOUT).pipe(Effect.andThen(Effect.sync(() => (status.opened ? undefined : end()))))),
+      Effect.andThen(Effect.never),
+    ),
   );
 
 export class Agent extends Context.Service<
@@ -73,15 +79,8 @@ export class Agent extends Context.Service<
   static readonly layer = Layer.effect(
     Agent,
     Effect.gen(function* () {
-      const current = yield* Ref.make<WebSocket | null>(null);
+      const live: Live = { socket: null };
       const wake = yield* Queue.sliding<void>(1);
-
-      const session = Stream.unwrap(
-        Effect.acquireRelease(openSocket, (socket) => Ref.set(current, null).pipe(Effect.andThen(Effect.sync(() => socket.close())))).pipe(
-          Effect.tap((socket) => Ref.set(current, socket)),
-          Effect.map((socket) => Stream.concat(Stream.make(AgentUpdate.Connected()), socketEvents(socket))),
-        ),
-      );
 
       const updates = Stream.unwrap(
         Effect.map(Ref.make(0), (attempts) => {
@@ -96,10 +95,7 @@ export class Agent extends Context.Service<
 
           return Stream.forever(
             Stream.concat(
-              session.pipe(
-                Stream.tap((update) => (AgentUpdate.$is("Connected")(update) ? Ref.set(attempts, 0) : Effect.void)),
-                Stream.ignore,
-              ),
+              session(live).pipe(Stream.tap((update) => (AgentUpdate.$is("Connected")(update) ? Ref.set(attempts, 0) : Effect.void))),
               lost,
             ),
           );
@@ -107,11 +103,13 @@ export class Agent extends Context.Service<
       );
 
       const send = (event: ClientEvent) =>
-        Ref.get(current).pipe(
-          Effect.flatMap((socket) =>
-            socket ? Effect.try({ try: () => socket.send(encodeClientFrame(event)), catch: () => new NotConnected() }) : Effect.fail(new NotConnected()),
-          ),
-        );
+        Effect.suspend(() => {
+          const socket = live.socket;
+
+          return socket?.readyState === WebSocket.OPEN
+            ? Effect.try({ try: () => socket.send(encodeClientFrame(event)), catch: () => new NotConnected() })
+            : Effect.fail(new NotConnected());
+        });
 
       return { updates, send, retryNow: Queue.offer(wake, undefined).pipe(Effect.asVoid) };
     }),

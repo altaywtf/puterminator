@@ -1,7 +1,7 @@
 import { Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { App } from "./app";
-import { CheckMe, initialModel, Message, SendDraft, SendFeedback } from "./main";
+import { CheckMe, initialModel, Message, RetryNow, SendDraft, SendFeedback } from "./main";
 
 const story = () => Story.start(App, {}).given(initialModel);
 
@@ -23,6 +23,20 @@ describe("session", () => {
       .send(Message.GotMe({ me: { signedIn: false, configured: true } })).model;
 
     expect([out.session._tag, out.connection._tag, out.agent]).toEqual(["SignedOut", "Idle", null]);
+  });
+
+  it("shows a retry now as connecting so a second press does nothing", () => {
+    const s = story()
+      .send(Message.GotMe({ me: { signedIn: true, configured: true } }))
+      .send(Message.LostSocket({ attempts: 3 }))
+      .expectExact(CheckMe)
+      .keepPending(CheckMe)
+      .send(Message.ClickedRetryNow())
+      .expectExact(CheckMe, RetryNow)
+      .keepPending(RetryNow);
+
+    expect(s.model.connection._tag).toBe("Connecting");
+    expect(s.send(Message.ClickedRetryNow()).pending.length).toBe(2);
   });
 });
 
