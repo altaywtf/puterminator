@@ -1,11 +1,10 @@
-import { Context, Duration, Effect, Exit, Layer, Match, Option, Queue, Ref, Schema, Stream } from "effect";
-import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui";
+import { Duration, Effect, Layer, Match, Option, Schema, Stream } from "effect";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Folder } from "../shared/contract";
 import {
   AgentState,
   ClientEvent,
-  ClientFrame,
   ContentBlock,
   Feedback,
   feedbackText,
@@ -13,14 +12,14 @@ import {
   Me,
   MessageParam,
   ROOT_FOLDER,
-  ServerFrame,
 } from "../shared/contract";
-import type { ServerEvent } from "../shared/contract";
 import { PlanRecord, RuleRecord } from "../shared/actions";
 import { DownloadLinksResponse } from "../shared/tools";
-import { emptyClock, onMessage, onPartial, ThinkingClock } from "./thinking";
+import { Agent } from "./agent/agent";
+import type { AgentUpdate } from "./agent/agent";
+import { getJson } from "./http";
+import { emptyClock, onMessage, onPartial, ThinkingClock } from "./domain/thinking";
 
-const CONNECT_TIMEOUT = Duration.seconds(8);
 const MAX_PROMPT = 4000;
 export const COMPOSER_ID = "composer";
 export const THREAD_ID = "thread";
@@ -89,9 +88,7 @@ export const Model = Schema.Struct({
     }),
   ),
   drafts: Schema.Record(Schema.String, DraftState),
-  player: Schema.NullOr(
-    Schema.Struct({ id: Schema.Finite, name: Schema.String, src: Schema.NullOr(Schema.String), failed: Schema.Boolean }),
-  ),
+  player: Schema.NullOr(Schema.Struct({ id: Schema.Finite, name: Schema.String })),
   links: Schema.Record(Schema.String, LinksState),
 });
 
@@ -109,9 +106,8 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetryMe: {},
   KeptSession: {},
   ConnectedSocket: {},
-  FailedSocket: {},
-  ClosedSocket: {},
-  RetriedConnect: { attempts: Schema.Int },
+  LostSocket: { attempts: Schema.Int },
+  ClickedRetryNow: {},
   ReceivedState: { state: AgentState },
   ReceivedHistory: { messages: Schema.Array(MessageParam) },
   ReceivedMessage: { message: MessageParam, at: Schema.Finite },
@@ -135,8 +131,6 @@ export const Message = UiSchema.TaggedEnum({
   ToggledTreeNode: { id: Schema.Finite },
   RevealedFile: { id: Schema.Finite },
   OpenedPlayer: { id: Schema.Finite, name: Schema.String },
-  GotStream: { id: Schema.Finite, src: Schema.String },
-  FailedStream: { id: Schema.Finite },
   ClosedPlayer: {},
   ClickedLinks: { id: Schema.Finite },
   GotLinks: { id: Schema.Finite, links: Schema.Array(Schema.String) },
@@ -172,116 +166,49 @@ export type Message = typeof Message.Type;
 
 export const AppDef = Html.component({ name: "Puterminator", model: Model, message: Message });
 
-class AgentSocket extends Context.Service<AgentSocket, { readonly current: Ref.Ref<WebSocket | null> }>()("puterminator/AgentSocket") {
-  static readonly layer = Layer.effect(AgentSocket, Effect.map(Ref.make<WebSocket | null>(null), (current) => ({ current })));
-}
-
-const agentUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/agent`;
-
-const openSocket = Effect.callback<WebSocket, Error>((resume) => {
-  const socket = new WebSocket(agentUrl());
-  const onOpen = () => resume(Effect.succeed(socket));
-  const onError = () => resume(Effect.fail(new Error("Could not reach the agent")));
-  socket.addEventListener("open", onOpen, { once: true });
-  socket.addEventListener("error", onError, { once: true });
-
-  return Effect.sync(() => {
-    socket.removeEventListener("open", onOpen);
-    socket.removeEventListener("error", onError);
-    socket.close();
-  });
-}).pipe(Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.fail(new Error("Agent connection timed out")) }));
-
-const decodeServerFrame = Schema.decodeUnknownExit(ServerFrame);
-
-const toMessage = (event: ServerEvent, at: number): Message =>
-  Match.value(event).pipe(
-    Match.discriminatorsExhaustive("type")({
-      state: ({ state }) => Message.ReceivedState({ state }),
-      history: ({ messages }) => Message.ReceivedHistory({ messages }),
-      message: ({ message }) => Message.ReceivedMessage({ message, at }),
-      partial: ({ content }) => Message.ReceivedPartial({ content, at }),
-      error: ({ message }) => Message.ReceivedError({ message }),
-      library: ({ library }) => Message.ReceivedLibrary({ library }),
-      plan: ({ record }) => Message.ReceivedPlan({ record }),
-      rule: ({ rule }) => Message.ReceivedRule({ rule }),
-      rules: ({ rules }) => Message.ReceivedRules({ rules }),
-      ruleDeleted: ({ id }) => Message.ReceivedRuleDeleted({ id }),
+const toMessage = (update: AgentUpdate): Message =>
+  Match.value(update).pipe(
+    Match.tagsExhaustive({
+      Connected: () => Message.ConnectedSocket(),
+      Lost: ({ attempts }) => Message.LostSocket({ attempts }),
+      Received: ({ event, at }) =>
+        Match.value(event).pipe(
+          Match.discriminatorsExhaustive("type")({
+            state: ({ state }) => Message.ReceivedState({ state }),
+            history: ({ messages }) => Message.ReceivedHistory({ messages }),
+            message: ({ message }) => Message.ReceivedMessage({ message, at }),
+            partial: ({ content }) => Message.ReceivedPartial({ content, at }),
+            error: ({ message }) => Message.ReceivedError({ message }),
+            library: ({ library }) => Message.ReceivedLibrary({ library }),
+            plan: ({ record }) => Message.ReceivedPlan({ record }),
+            rule: ({ rule }) => Message.ReceivedRule({ rule }),
+            rules: ({ rules }) => Message.ReceivedRules({ rules }),
+            ruleDeleted: ({ id }) => Message.ReceivedRuleDeleted({ id }),
+          }),
+        ),
     }),
   );
 
-const socketMessages = (socket: WebSocket) =>
-  Stream.callback<Message>((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        const onFrame = (event: MessageEvent) => {
-          const exit = decodeServerFrame(event.data);
-
-          if (Exit.isSuccess(exit)) Queue.offerUnsafe(queue, toMessage(exit.value, Date.now()));
-          else if (import.meta.env.DEV) console.warn("dropped a malformed agent frame", exit.cause);
-        };
-
-        const onClose = () => {
-          Queue.offerUnsafe(queue, Message.ClosedSocket());
-          Queue.endUnsafe(queue);
-        };
-
-        socket.addEventListener("message", onFrame);
-        socket.addEventListener("close", onClose);
-
-        return { onFrame, onClose };
-      }),
-      ({ onFrame, onClose }) =>
-        Effect.sync(() => {
-          socket.removeEventListener("message", onFrame);
-          socket.removeEventListener("close", onClose);
-        }),
-    ).pipe(Effect.flatMap(() => Effect.never)),
-  );
-
-const agentFrames = Stream.unwrap(
-  Effect.gen(function* () {
-    const { current } = yield* AgentSocket;
-
-    return yield* Effect.acquireRelease(openSocket, (socket) => Ref.set(current, null).pipe(Effect.andThen(Effect.sync(() => socket.close())))).pipe(
-      Effect.tap((socket) => Ref.set(current, socket)),
-      Effect.map((socket) => Stream.concat(Stream.make(Message.ConnectedSocket()), socketMessages(socket))),
-      Effect.orElseSucceed(() => Stream.make(Message.FailedSocket())),
-    );
-  }),
-);
-
-const encodeClientFrame = Schema.encodeSync(ClientFrame);
+const agentMessages = Stream.unwrap(Effect.map(Agent, (agent) => Stream.map(agent.updates, toMessage)));
 
 class SendFrame extends Command.Service<SendFrame>()("puterminator/SendFrame", { args: { event: ClientEvent }, success: Message }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const { current } = yield* AgentSocket;
-
-      return ({ event }) =>
-        Ref.get(current).pipe(
-          Effect.flatMap((socket) => (socket ? Effect.try(() => socket.send(encodeClientFrame(event))) : Effect.fail(new Error(NOT_CONNECTED)))),
-          Effect.as(Message.SentFrame()),
-          Effect.orElseSucceed(() => Message.FailedFrame({ error: NOT_CONNECTED, unsent: event.type === "send" ? event.text : null })),
-        );
-    }),
+    Effect.map(Agent, (agent) => ({ event }) =>
+      agent.send(event).pipe(
+        Effect.as(Message.SentFrame()),
+        Effect.orElseSucceed(() => Message.FailedFrame({ error: NOT_CONNECTED, unsent: event.type === "send" ? event.text : null })),
+      ),
+    ),
   );
 }
 
-export const AgentLayer = SendFrame.layer.pipe(Layer.provideMerge(AgentSocket.layer));
+class RetryNow extends Command.Service<RetryNow>()("puterminator/RetryNow", { args: {}, success: Schema.Never }) {
+  static readonly layer = this.toLayer(Effect.map(Agent, (agent) => () => agent.retryNow.pipe(Effect.andThen(Effect.never))));
+}
+
+export const AgentLayer = Layer.mergeAll(SendFrame.layer, RetryNow.layer).pipe(Layer.provideMerge(Agent.layer));
 
 const decodeMe = Schema.decodeUnknownEffect(Me);
-
-const getJson = (path: string) =>
-  Effect.tryPromise(async () => {
-    const response = await fetch(path, { headers: { accept: "application/json" } });
-
-    if (!response.ok) throw new Error(`${path} returned ${response.status}`);
-
-    const body: unknown = await response.json();
-
-    return body;
-  });
 
 const FetchMe = Command.make("FetchMe", {}, () =>
   getJson("/api/me").pipe(
@@ -297,10 +224,6 @@ export const CheckMe = Command.make("CheckMe", {}, () =>
     Effect.map((me) => (me.signedIn ? Message.KeptSession() : Message.GotMe({ me }))),
     Effect.orElseSucceed(() => Message.KeptSession()),
   ),
-);
-
-export const RetryConnect = Command.make("RetryConnect", { args: { attempts: Schema.Int } }, ({ attempts }) =>
-  Effect.sleep(Duration.millis(Math.min(10_000, 1000 * 2 ** Math.max(0, attempts - 1)))).pipe(Effect.as(Message.RetriedConnect({ attempts }))),
 );
 
 const SignOut = Command.make("SignOut", {}, () =>
@@ -383,45 +306,7 @@ const FocusComposer = Command.make(
 );
 
 export const treeNodeId = (id: number) => `tree-${id}`;
-export const PLAYER_ID = "player";
-export const PLAYER_CLOSE_ID = "player-close";
-export const DELETE_CANCEL_ID = "delete-cancel";
 export const FEEDBACK_TEXT_ID = "feedback-text";
-export const FEEDBACK_CLOSE_ID = "feedback-close";
-
-let lastFocus: Element | null = null;
-
-if (typeof document !== "undefined")
-  document.addEventListener("focusin", (e) => {
-    if (e.target instanceof Element && !e.target.closest("[role=dialog]")) lastFocus = e.target;
-  });
-
-let beforeDialog: Element | null = null;
-
-export const FocusDialog = Command.make("FocusDialog", { args: { focus: Schema.NullOr(Schema.String) } }, ({ focus }) =>
-  Effect.sync(() => {
-    if (focus !== null) {
-      const menu = lastFocus?.closest("[popover]");
-
-      beforeDialog = menu ? document.querySelector(`[popovertarget="${menu.id}"]`) : lastFocus;
-    }
-  }).pipe(
-    Effect.andThen(afterRender),
-    Effect.andThen(
-      Effect.sync(() => {
-        if (focus !== null) {
-          document.getElementById(focus)?.focus({ preventScroll: true });
-        } else {
-          if (beforeDialog instanceof HTMLElement && beforeDialog.isConnected) beforeDialog.focus({ preventScroll: true });
-          beforeDialog = null;
-        }
-      }),
-    ),
-    Effect.as(Component.noop),
-  ),
-);
-
-const StreamResponse = Schema.Struct({ hls: Schema.String });
 
 const FetchLinks = Command.make("FetchLinks", { args: { id: Schema.Finite } }, ({ id }) =>
   getJson(`/api/download-links/${id}`).pipe(
@@ -437,53 +322,6 @@ const FetchLinks = Command.make("FetchLinks", { args: { id: Schema.Finite } }, (
 
 const CopyText = Command.make("CopyText", { args: { text: Schema.String } }, ({ text }) =>
   Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(Effect.ignore, Effect.as(Component.noop)),
-);
-
-const FetchStream = Command.make("FetchStream", { args: { id: Schema.Finite } }, ({ id }) =>
-  getJson(`/api/files/${id}/stream`).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(StreamResponse)),
-    Effect.map(({ hls }) => Message.GotStream({ id, src: hls })),
-    Effect.orElseSucceed(() => Message.FailedStream({ id })),
-  ),
-);
-
-const loadHls = (video: HTMLVideoElement, src: string) =>
-  Effect.gen(function* () {
-    const hasMediaSource = "MediaSource" in window || "ManagedMediaSource" in window;
-    const Hls = hasMediaSource ? (yield* Effect.tryPromise(() => import("hls.js/light"))).default : null;
-
-    if (Hls?.isSupported()) {
-      const player = yield* Effect.acquireRelease(
-        Effect.sync(() => new Hls()),
-        (player) => Effect.sync(() => player.destroy()),
-      );
-
-      yield* Effect.callback<void, Error>((resume) => {
-        player.on(Hls.Events.MANIFEST_PARSED, () => resume(Effect.void));
-        player.on(Hls.Events.ERROR, (_event, data) => (data.fatal ? resume(Effect.fail(new Error(data.details))) : undefined));
-        player.loadSource(src);
-        player.attachMedia(video);
-      });
-    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      yield* Effect.callback<void, Error>((resume) => {
-        video.addEventListener("loadedmetadata", () => resume(Effect.void), { once: true });
-        video.addEventListener("error", () => resume(Effect.fail(new Error("media error"))), { once: true });
-        video.src = src;
-      });
-    } else {
-      return yield* Effect.fail(new Error("no HLS support"));
-    }
-
-    void video.play().catch(() => undefined);
-  });
-
-
-export const AttachHls = Mount.make("AttachHls", { args: { src: Schema.NullOr(Schema.String) } }, (video: HTMLVideoElement, { src }) =>
-  (src === null ? Effect.never : loadHls(video, src)).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-    Effect.andThen((ok) => (ok ? Effect.never : Effect.succeed(false))),
-  ),
 );
 
 const ScrollTreeNode = Command.make("ScrollTreeNode", { args: { id: Schema.Finite } }, ({ id }) =>
@@ -537,15 +375,6 @@ const send = (text: string) =>
     );
   });
 
-const lost = AppDef.update(($) => {
-  const attempts = $.model.attempts + 1;
-
-  return $.evolve({ connection: Connection.Lost(), attempts, partial: null, sending: false, stopping: false }).run(
-    RetryConnect.make({ attempts }),
-    CheckMe.make(),
-  );
-});
-
 export const update = AppDef.update({
   GotMe: ($, { me }) =>
     me.signedIn
@@ -556,10 +385,9 @@ export const update = AppDef.update({
   KeptSession: ($) => $.model,
   ConnectedSocket: ($) =>
     $.evolve({ connection: Connection.Connected(), attempts: 0, error: null }).run(FocusComposer.make({ when: "idle", wasFocused: $.model.composerFocused })),
-  FailedSocket: ($) => $.combine(lost),
-  ClosedSocket: ($) => (Connection.guards.Connected($.model.connection) ? $.combine(lost) : $.model),
-  RetriedConnect: ($, { attempts }) =>
-    Connection.guards.Lost($.model.connection) && attempts === $.model.attempts ? $.evolve({ connection: Connection.Connecting() }) : $.model,
+  LostSocket: ($, { attempts }) =>
+    $.evolve({ connection: Connection.Lost(), attempts, partial: null, sending: false, stopping: false }).run(CheckMe.make()),
+  ClickedRetryNow: ($) => (Connection.guards.Lost($.model.connection) ? $.run(RetryNow.make()) : $.model),
   ReceivedState: ($, { state }) =>
     $.evolve({
       agent: state,
@@ -614,9 +442,7 @@ export const update = AppDef.update({
     $.evolve({ treeExpanded: (ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]), treeFocus: id }),
   RevealedFile: ($, { id }) => $.evolve({ treeOpen: true, treeFocus: id }).run(ScrollTreeNode.make({ id })),
   OpenedPlayer: ($, { id, name }) =>
-    $.evolve({ player: { id, name, src: null, failed: false } }).run(FetchStream.make({ id }), FocusDialog.make({ focus: PLAYER_CLOSE_ID })),
-  GotStream: ($, { id, src }) => ($.model.player?.id === id ? $.evolve({ player: (p) => (p ? { ...p, src } : p) }) : $.model),
-  FailedStream: ($, { id }) => ($.model.player?.id === id ? $.evolve({ player: (p) => (p ? { ...p, failed: true } : p) }) : $.model),
+    $.evolve({ player: { id, name } }),
   ClickedLinks: ($, { id }) => $.evolve({ links: (ls) => ({ ...ls, [id]: { state: "loading" as const } }) }).run(FetchLinks.make({ id })),
   GotLinks: ($, { id, links }) => $.evolve({ links: (ls) => ({ ...ls, [id]: { state: "done" as const, links } }) }),
   FailedLinks: ($, { id, message }) => $.evolve({ links: (ls) => ({ ...ls, [id]: { state: "failed" as const, message } }) }),
@@ -625,14 +451,14 @@ export const update = AppDef.update({
 
     return entry?.state === "done" ? $.run(CopyText.make({ text: entry.links.join("\n") })) : $.model;
   },
-  ClosedPlayer: ($) => $.evolve({ player: null }).run(FocusDialog.make({ focus: null })),
+  ClosedPlayer: ($) => $.evolve({ player: null }),
   FailedAvatar: ($) => $.evolve({ avatarFailed: true }),
   ClickedSignOut: ($) => $.run(SignOut.make()),
-  ClickedDeleteData: ($) => $.evolve({ confirmingDelete: true }).run(FocusDialog.make({ focus: DELETE_CANCEL_ID })),
-  CancelledDelete: ($) => $.evolve({ confirmingDelete: false }).run(FocusDialog.make({ focus: null })),
-  ConfirmedDelete: ($) => $.evolve({ confirmingDelete: false }).run(FocusDialog.make({ focus: null }), DeleteData.make()),
+  ClickedDeleteData: ($) => $.evolve({ confirmingDelete: true }),
+  CancelledDelete: ($) => $.evolve({ confirmingDelete: false }),
+  ConfirmedDelete: ($) => $.evolve({ confirmingDelete: false }).run(DeleteData.make()),
   ClickedFeedback: ($, { kind, text, draft }) =>
-    $.evolve({ feedback: { kind, text, status: "editing" as const, error: null, draft } }).run(FocusDialog.make({ focus: FEEDBACK_TEXT_ID })),
+    $.evolve({ feedback: { kind, text, status: "editing" as const, error: null, draft } }),
   ChoseFeedbackKind: ($, { kind }) => $.evolve({ feedback: (f) => (f && f.status === "editing" ? { ...f, kind } : f) }),
   UpdatedFeedback: ($, { text }) => $.evolve({ feedback: (f) => (f && f.status === "editing" ? { ...f, text, error: null } : f) }),
   SubmittedFeedback: ($) => {
@@ -656,7 +482,7 @@ export const update = AppDef.update({
       drafts: (ds) => (draft === null ? ds : { ...ds, [draft]: { state: "sent" as const } }),
     });
 
-    return showing ? next.run(FocusDialog.make({ focus: FEEDBACK_CLOSE_ID })) : next;
+    return next;
   },
   ClickedSendDraft: ($, { key, kind, text }) => {
     const trimmed = feedbackText(text);
@@ -673,7 +499,7 @@ export const update = AppDef.update({
       feedback: (f) => (f && f.status === "sending" && f.draft === draft ? { ...f, status: "editing" as const, error } : f),
       drafts: (ds) => (draft === null ? ds : { ...ds, [draft]: { state: "failed" as const, message: error } }),
     }),
-  ClosedFeedback: ($) => $.evolve({ feedback: null }).run(FocusDialog.make({ focus: null })),
+  ClosedFeedback: ($) => $.evolve({ feedback: null }),
 });
 
 export const initialModel: Model = {
@@ -710,6 +536,6 @@ export const initialModel: Model = {
 export const init = AppDef.init(($) => $.set(initialModel).run(FetchMe.make()));
 
 export const subscriptions = AppDef.subscriptions(({ model }) => [
-  (Connection.guards.Connecting(model.connection) || Connection.guards.Connected(model.connection)) && Subscription.make("agentFrames", agentFrames),
+  !Connection.guards.Idle(model.connection) && Subscription.make("agent", agentMessages),
   isLocked(model) && Subscription.make("waitTicks", Stream.tick(Duration.seconds(1)).pipe(Stream.map(() => Message.Ticked({ at: Date.now() })))),
 ]);

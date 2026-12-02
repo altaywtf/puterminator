@@ -19,7 +19,7 @@ puterminator is a chat agent for one person's put.io library, live at <https://p
 | Plan validation, apply and undo steps | [`changes.ts`](src/server/changes.ts) |
 | Durable Object SQLite | [`store.ts`](src/server/store.ts) |
 | Wire frames and tool outputs | [`src/shared`](src/shared) |
-| UI: update in [`main.ts`](src/client/main.ts), view in [`view.ts`](src/client/view.ts), tool cards in the `CARDS` registry of [`cards.ts`](src/client/cards.ts) | [`src/client`](src/client) |
+| UI: update in [`main.ts`](src/client/main.ts), view in [`view.ts`](src/client/view.ts), tool cards in the `CARDS` registry of [`cards.ts`](src/client/components/cards.ts), the socket and its reconnects in [`agent.ts`](src/client/agent/agent.ts), dialogs on `effect/ui/kit` | [`src/client`](src/client) |
 | Infra, secrets, domain | [`alchemy.run.ts`](alchemy.run.ts), [`worker.ts`](src/server/worker.ts), [`config.ts`](src/server/config.ts) |
 
 ## Skills

@@ -27,11 +27,11 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["scripts/**", "src/server/testing/**", "src/client/main.ts"],
+      files: ["scripts/**", "src/server/testing/**", "src/client/agent/agent.ts"],
       rules: { "no-console": "off" },
     },
     {
-      files: ["src/client/art.ts"],
+      files: ["src/client/components/art.ts"],
       rules: { "typescript/no-misused-spread": "off" },
     },
     {

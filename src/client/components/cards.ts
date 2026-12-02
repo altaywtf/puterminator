@@ -1,19 +1,19 @@
 import { Match, Option, Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import type { Audit } from "../shared/audit";
-import { Feedback, FileFlag } from "../shared/contract";
-import { Plan, Question } from "../shared/actions";
-import { DownloadLinksOutput, FreeSpaceOutput, LayoutOutput, ListFolderOutput, SearchFilesOutput } from "../shared/tools";
+import type { Audit } from "../../shared/audit";
+import { Feedback, FileFlag } from "../../shared/contract";
+import { Plan, Question } from "../../shared/actions";
+import { DownloadLinksOutput, FreeSpaceOutput, LayoutOutput, ListFolderOutput, SearchFilesOutput } from "../../shared/tools";
 import { discardedLine, planCard, questionCard, runCard } from "./actions";
 import { art, moodOf } from "./art";
 import type { Mood } from "./art";
 import { proposedRuleCard } from "./rules";
-import { has, isFolder, isRegular, libraryIndex, putioUrl, resolve } from "./library";
-import type { Index, Node } from "./library";
-import { Message } from "./main";
-import type { Model } from "./main";
-import { auditOf, fmt, size } from "./steps";
+import { has, isFolder, isRegular, libraryIndex, putioUrl, resolve } from "../domain/library";
+import type { Index, Node } from "../domain/library";
+import { Message } from "../main";
+import type { Model } from "../main";
+import { auditOf, fmt, size } from "../domain/steps";
 
 type H = Html.H<Message>;
 

@@ -1,8 +1,7 @@
-import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { App } from "./app";
-import { CheckMe, FocusDialog, initialModel, Message, RetryConnect, SendDraft, SendFeedback } from "./main";
+import { CheckMe, initialModel, Message, SendDraft, SendFeedback } from "./main";
 
 const story = () => Story.start(App, {}).given(initialModel);
 
@@ -18,9 +17,8 @@ describe("session", () => {
   it("drops a lost connection to the signed-out page and stops reconnecting once the session is gone", () => {
     const out = story()
       .send(Message.GotMe({ me: { signedIn: true, configured: true } }))
-      .send(Message.FailedSocket())
-      .expectExact(RetryConnect, CheckMe)
-      .keepPending(RetryConnect)
+      .send(Message.LostSocket({ attempts: 1 }))
+      .expectExact(CheckMe)
       .keepPending(CheckMe)
       .send(Message.GotMe({ me: { signedIn: false, configured: true } })).model;
 
@@ -37,13 +35,10 @@ describe("feedback drafts", () => {
 
     const sent = story()
       .send(Message.ClickedFeedback({ kind: "bug", text: "undo broke", draft: "t2" }))
-      .resolve(FocusDialog, Component.noop)
       .send(Message.SubmittedFeedback())
       .keepPending(SendFeedback)
       .send(Message.ClosedFeedback())
-      .resolve(FocusDialog, Component.noop)
       .send(Message.ClickedFeedback({ kind: "idea", text: "mime types", draft: "t3" }))
-      .resolve(FocusDialog, Component.noop)
       .resolve(SendFeedback, Message.SentFeedback({ draft: "t2" })).model;
 
     expect([sent.drafts["t2"], sent.drafts["t3"], sent.feedback?.status]).toEqual([{ state: "sent" }, undefined, "editing"]);

@@ -1,14 +1,14 @@
 import { Option, Predicate, Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import type { RuleRecord } from "../shared/actions";
-import type { MessageParam } from "../shared/contract";
-import { RuleOutput } from "../shared/tools";
+import type { RuleRecord } from "../../shared/actions";
+import type { MessageParam } from "../../shared/contract";
+import { RuleOutput } from "../../shared/tools";
 import { runCard } from "./actions";
 import { cardHead, panel, term } from "./cards";
-import { Message } from "./main";
-import type { Model } from "./main";
-import { fmt, size } from "./steps";
+import { Message } from "../main";
+import type { Model } from "../main";
+import { fmt, size } from "../domain/steps";
 
 type H = Html.H<Message>;
 

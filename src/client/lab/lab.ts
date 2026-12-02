@@ -3,10 +3,10 @@ import type { View } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import { PlanRecord, RuleRecord } from "../../shared/actions";
 import { Library } from "../../shared/contract";
-import { planCard, questionCard, runCard } from "../actions";
-import { toolCard } from "../cards";
+import { planCard, questionCard, runCard } from "../components/actions";
+import { toolCard } from "../components/cards";
 import { Message } from "../main";
-import { ruleCard } from "../rules";
+import { ruleCard } from "../components/rules";
 import { audits, downloadLinks, feedbackDrafts, folders, library, plans, questions, rulePlans, rules, runs, searches, undos } from "./fixtures";
 
 const Model = Schema.Struct({ expanded: Schema.Array(Schema.String), library: Library, plans: Schema.Record(Schema.String, PlanRecord), rules: Schema.Record(Schema.String, RuleRecord) });

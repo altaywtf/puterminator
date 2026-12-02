@@ -1,10 +1,10 @@
 import { Match } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import type { Change, Plan, Question, Run } from "../shared/actions";
+import type { Change, Plan, Question, Run } from "../../shared/actions";
 import { cardHead, panel, shareBar, term } from "./cards";
-import { COMPOSER_ID, Message } from "./main";
-import { fmt, size } from "./steps";
+import { COMPOSER_ID, Message } from "../main";
+import { fmt, size } from "../domain/steps";
 
 type H = Html.H<Message>;
 

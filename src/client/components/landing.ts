@@ -3,8 +3,8 @@ import type { Html } from "effect/ui/html";
 import { art } from "./art";
 import { toolCard } from "./cards";
 import { audit, library } from "./demo";
-import logoUrl from "./logo.svg?inline";
-import type { Message, Model } from "./main";
+import logoUrl from "../logo.svg?inline";
+import type { Message, Model } from "../main";
 
 type H = Html.H<Message>;
 

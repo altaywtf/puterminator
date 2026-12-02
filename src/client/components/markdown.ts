@@ -5,9 +5,9 @@ import type { Nodes, Root } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import type { Library } from "../shared/contract";
-import { isRegular, libraryIndex, putioUrl, resolve } from "./library";
-import type { Index } from "./library";
+import type { Library } from "../../shared/contract";
+import { isRegular, libraryIndex, putioUrl, resolve } from "../domain/library";
+import type { Index } from "../domain/library";
 
 const processor = unified().use(remarkParse).use(remarkGfm);
 const SAFE_URL = /^(https?:|mailto:)/i;
@@ -18,11 +18,9 @@ type H<M> = Html.H<M>;
 
 type Child<M> = View.Content<M> | string;
 
-let files: Index | null = null;
+const children = <M>(h: H<M>, node: { children: ReadonlyArray<Nodes> }, files: Index | null): Array<Child<M>> => node.children.map((c) => render(h, c, files));
 
-const children = <M>(h: H<M>, node: { children: ReadonlyArray<Nodes> }): Array<Child<M>> => node.children.map((c) => render(h, c));
-
-function render<M>(h: H<M>, node: Nodes): Child<M> {
+function render<M>(h: H<M>, node: Nodes, files: Index | null): Child<M> {
   switch (node.type) {
     case "text":
     case "html":
@@ -46,13 +44,13 @@ function render<M>(h: H<M>, node: Nodes): Child<M> {
     case "code":
       return h.pre.class("m-0 overflow-x-auto rounded-xl border border-line bg-sunk p-3.5 text-mono leading-normal").children(h.code(node.value));
     case "paragraph":
-      return h.p.class(PARAGRAPH).children(children(h, node));
+      return h.p.class(PARAGRAPH).children(children(h, node, files));
     case "strong":
-      return h.strong.class("font-semibold text-fg-strong").children(children(h, node));
+      return h.strong.class("font-semibold text-fg-strong").children(children(h, node, files));
     case "emphasis":
-      return h.em(children(h, node));
+      return h.em(children(h, node, files));
     case "delete":
-      return h.del(children(h, node));
+      return h.del(children(h, node, files));
     case "break":
       return h.br;
     case "link":
@@ -60,19 +58,19 @@ function render<M>(h: H<M>, node: Nodes): Child<M> {
         ? h.a
             .attrs({ href: node.url, target: "_blank", rel: "noopener noreferrer nofollow" })
             .class("underline decoration-fg-4 underline-offset-3 transition-colors duration-160 hover:text-accent")
-            .children(children(h, node))
-        : h.span(children(h, node));
+            .children(children(h, node, files))
+        : h.span(children(h, node, files));
     case "image":
       return node.alt ?? "";
     case "heading":
-      return h.p.class("m-0 mt-1 font-semibold text-fg-strong").children(children(h, node));
+      return h.p.class("m-0 mt-1 font-semibold text-fg-strong").children(children(h, node, files));
     case "list": {
       const items = node.children.map((item) =>
         h.li
           .class(Predicate.isBoolean(item.checked) && "list-none")
           .children(
             Predicate.isBoolean(item.checked) && (item.checked ? "☑ " : "☐ "),
-            item.children.map((c) => (c.type === "paragraph" && !node.spread ? h.span(children(h, c)) : render(h, c))),
+            item.children.map((c) => (c.type === "paragraph" && !node.spread ? h.span(children(h, c, files)) : render(h, c, files))),
           ),
       );
 
@@ -82,7 +80,7 @@ function render<M>(h: H<M>, node: Nodes): Child<M> {
     }
 
     case "blockquote":
-      return h.blockquote.class("m-0 grid gap-2 border-s border-line-strong ps-3 text-fg-2").children(children(h, node));
+      return h.blockquote.class("m-0 grid gap-2 border-s border-line-strong ps-3 text-fg-2").children(children(h, node, files));
     case "thematicBreak":
       return h.hr.class("w-full border-0 border-t border-line");
     case "table":
@@ -92,7 +90,7 @@ function render<M>(h: H<M>, node: Nodes): Child<M> {
             node.children.map((row, r) =>
               h.tr(
                 row.children.map((cell) =>
-                  r === 0 ? h.th.class(CELL, "text-[12px] font-normal text-fg-3").children(children(h, cell)) : h.td.class(CELL).children(children(h, cell)),
+                  r === 0 ? h.th.class(CELL, "text-[12px] font-normal text-fg-3").children(children(h, cell, files)) : h.td.class(CELL).children(children(h, cell, files)),
                 ),
               ),
             ),
@@ -100,7 +98,7 @@ function render<M>(h: H<M>, node: Nodes): Child<M> {
         ),
       );
     default:
-      return "children" in node ? h.span(children(h, node)) : "value" in node ? String(node.value) : "";
+      return "children" in node ? h.span(children(h, node, files)) : "value" in node ? String(node.value) : "";
   }
 }
 
@@ -108,13 +106,13 @@ const caret = <M>(h: H<M>) => h.span.class("caret ms-0.5").attr("aria-hidden", "
 
 /** `streaming` puts a blinking caret after the last word while the text still grows. */
 export const renderMarkdown = <M>(h: H<M>, text: string, streaming: boolean, library: Library | null = null) => {
-  files = libraryIndex(library);
+  const files = libraryIndex(library);
   const root: Root = processor.parse(text);
-  const nodes = children(h, root);
+  const nodes = children(h, root, files);
   const last = root.children.at(-1);
 
   if (streaming) {
-    if (last?.type === "paragraph") nodes[nodes.length - 1] = h.p.class(PARAGRAPH).children(children(h, last), caret(h));
+    if (last?.type === "paragraph") nodes[nodes.length - 1] = h.p.class(PARAGRAPH).children(children(h, last, files), caret(h));
     else nodes.push(caret(h));
   }
 

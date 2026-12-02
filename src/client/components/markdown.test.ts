@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Html, HtmlServer } from "effect/ui/html";
 import { describe, expect, it } from "vitest";
-import { FileFlag, Library } from "../shared/contract";
+import { FileFlag, Library } from "../../shared/contract";
 import { renderMarkdown } from "./markdown";
 
 const Markdown = Html.component({

@@ -1,17 +1,16 @@
 import { Match, Predicate } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { AlertDialog, Dialog } from "effect/ui/kit";
 import { blockedText, creditsLeft, creditsTotal, feedbackText, shortDate, unlimitedCredits } from "../shared/contract";
 import type { Credits } from "../shared/contract";
 import { toTurns } from "../shared/thread";
 import type { Item, Turn } from "../shared/thread";
-import { art, icon } from "./art";
-import type { IconName } from "./art";
+import { art, icon } from "./components/art";
+import type { IconName } from "./components/art";
 import logoUrl from "./logo.svg?inline";
 import {
   COMPOSER_ID,
-  DELETE_CANCEL_ID,
-  FEEDBACK_CLOSE_ID,
   FEEDBACK_TEXT_ID,
   isBusy,
   isLocked,
@@ -22,13 +21,14 @@ import {
   THREAD_ID,
 } from "./main";
 import type { Model } from "./main";
-import { toolCard } from "./cards";
-import { rulesElsewhere } from "./rules";
-import { playerView, treeDrawer } from "./files";
-import { landingView } from "./landing";
-import { renderMarkdown } from "./markdown";
-import { callLine, describeStep, fmt } from "./steps";
-import { thoughtSeconds } from "./thinking";
+import { toolCard } from "./components/cards";
+import { rulesElsewhere } from "./components/rules";
+import { treeDrawer } from "./components/files";
+import { Player } from "./player/player";
+import { landingView } from "./components/landing";
+import { renderMarkdown } from "./components/markdown";
+import { callLine, describeStep, fmt } from "./domain/steps";
+import { thoughtSeconds } from "./domain/thinking";
 
 type H = Html.H<Message>;
 
@@ -71,8 +71,8 @@ const status = (h: H, model: Model) =>
         h.span.class("flex items-center gap-2 text-meta text-fg-3").children(dot(h, isLost(model.connection) ? "warn" : null), isLost(model.connection) ? "reconnecting" : "connecting"),
       ];
 
-const frame = (h: H, topbarEnd: Array<El>, children: Array<El>, inert: boolean) =>
-  h.div.class("grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg text-fg").attr("inert", inert ? "" : undefined).children(h.header.class("flex-none").children(h.div.class(`${COLUMN} flex! h-14 items-center gap-4`).children(h.span.class("flex items-center gap-2.5 font-display text-[16px] text-accent").children(mark(h, 22), "puterminator"), topbarEnd)), h.main.class("relative flex min-h-0 min-w-0 flex-col").children(children));
+const frame = (h: H, topbarEnd: Array<El>, children: Array<El>) =>
+  h.div.class("grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg text-fg").children(h.header.class("flex-none").children(h.div.class(`${COLUMN} flex! h-14 items-center gap-4`).children(h.span.class("flex items-center gap-2.5 font-display text-[16px] text-accent").children(mark(h, 22), "puterminator"), topbarEnd)), h.main.class("relative flex min-h-0 min-w-0 flex-col").children(children));
 
 const liveStatus = (h: H, model: Model) =>
   h.div.class("sr-only").attr("role", "status").attr("aria-live", "polite").children(isLost(model.connection)
@@ -89,6 +89,7 @@ const avatar = (h: H, username: string, url: string | null) =>
     : h.span.class("grid size-6 flex-none place-items-center rounded-full bg-raised text-[12px] font-medium text-fg-2 select-none").attr("aria-hidden", "true").children(username.slice(0, 1));
 
 const ACCOUNT_MENU_ID = "account-menu";
+const ACCOUNT_BUTTON_ID = "account";
 
 const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px] no-underline transition-colors duration-160";
 const MENU_ACTION = `${MENU_ROW} text-fg-2 hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg`;
@@ -119,51 +120,93 @@ const creditsMeter = (h: H, credits: Credits) => {
 };
 
 const accountMenu = (h: H, model: Model, username: string, url: string | null) => [
-  h.button.attr("type", "button").attr("popovertarget", ACCOUNT_MENU_ID).attr("aria-label", `account: ${username}`).class("hit rounded-full [anchor-name:--account]").children(avatar(h, username, url)),
+  h.button.id(ACCOUNT_BUTTON_ID).attr("type", "button").attr("popovertarget", ACCOUNT_MENU_ID).attr("aria-label", `account: ${username}`).class("hit rounded-full [anchor-name:--account]").children(avatar(h, username, url)),
   h.div.id(ACCOUNT_MENU_ID).attr("popover", "auto").class("m-0 mt-2 w-52 rounded-xl border border-line-strong bg-raised p-1 text-fg shadow-[0_12px_32px_rgb(0_0_0/0.45)] [position-anchor:--account] [inset:auto] [top:anchor(bottom)] [right:anchor(right)]").children(h.p.class("m-0 truncate px-2.5 pt-1.5 pb-1 text-meta text-fg-4").children(`signed in as ${username}`), (model.agent ? creditsMeter(h, model.agent.credits) : []), menuRule(h), (model.history.length > 0 && !isBusy(model) ? [menuItem(h, "plus", "new thread", Message.ClickedNewThread())] : []), (model.library ? [menuItem(h, "folder", "browse library", Message.ToggledTree())] : []), menuItem(h, "mail", "send feedback", Message.ClickedFeedback({ kind: "bug", text: "", draft: null })), h.a.attr("href", "/privacy").class(MENU_ACTION).children(icon(h, "lock"), "privacy"), h.a.attr("href", "https://github.com/altaywtf/puterminator").attr("target", "_blank").attr("rel", "noopener").class(MENU_ACTION).children(icon(h, "code"), "source code"), menuItem(h, "trash", "forget me", Message.ClickedDeleteData()), menuRule(h), menuItem(h, "exit", "sign out", Message.ClickedSignOut())),
 ];
 
+const POPUP = "pop relative grid w-full gap-3 rounded-xl border border-line-strong bg-raised p-5 shadow-[0_12px_32px_rgb(0_0_0/0.45)]";
+
 const deleteDialog = (h: H, model: Model) =>
-  model.confirmingDelete
-    ? [
-        h.div.class("fixed inset-0 z-40 grid place-items-center bg-black/70 p-4").attr("role", "alertdialog").attr("aria-modal", "true").attr("aria-labelledby", "delete-title").attr("aria-describedby", "delete-body").on("keydown", ({ key }) => (key === "Escape" ? Message.CancelledDelete() : undefined), { preventDefault: true }).children(h.button.attr("type", "button").attr("tabindex", String(-1)).attr("aria-label", "cancel").class("absolute inset-0 cursor-default").on("click", Message.CancelledDelete()), h.div.class("pop relative grid w-full max-w-[400px] gap-3 rounded-xl border border-line-strong bg-raised p-5 shadow-[0_12px_32px_rgb(0_0_0/0.45)]").children(h.h2.id("delete-title").class("m-0 text-[15px] font-medium text-fg-strong").children("make puterminator forget you?"), h.p.id("delete-body").class("m-0 text-[13px] leading-[1.6] text-fg-2").children("your chats, plans, library snapshot and put.io sign-in go for good, and every session signs out. your put.io files stay as they are."), h.div.class("mt-2 flex justify-end gap-2").children(h.button.attr("type", "button").id(DELETE_CANCEL_ID).class("btn btn-sm border-transparent text-fg-2").on("click", Message.CancelledDelete()).children("cancel"), h.button.attr("type", "button").class("btn btn-sm border-danger/40 bg-danger/10 text-danger").on("click", Message.ConfirmedDelete()).children("forget me")))),
-      ]
-    : [];
+  AlertDialog(h, {
+    key: "forget-me",
+    props: { open: model.confirmingDelete, triggerId: ACCOUNT_BUTTON_ID },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => Message.CancelledDelete(), Settled: () => undefined },
+    view: (dialog) =>
+      h.div.class("contents").children(
+        dialog.portal(h.div)?.children(
+          dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/70"),
+          dialog
+            .viewport(h.div)
+            .class("fixed inset-0 grid place-items-center p-4")
+            .children(
+              dialog
+                .popup(h.div)
+                .class(POPUP, "max-w-[400px]")
+                .children(
+                  dialog.title(h.h2).class("m-0 text-[15px] font-medium text-fg-strong").children("make puterminator forget you?"),
+                  dialog
+                    .description(h.p)
+                    .class("m-0 text-[13px] leading-[1.6] text-fg-2")
+                    .children("your chats, plans, library snapshot and put.io sign-in go for good, and every session signs out. your put.io files stay as they are."),
+                  h.div
+                    .class("mt-2 flex justify-end gap-2")
+                    .children(
+                      dialog.initialFocus(dialog.close(h.button)).class("btn btn-sm border-transparent text-fg-2").children("cancel"),
+                      h.button.attr("type", "button").class("btn btn-sm border-danger/40 bg-danger/10 text-danger").on("click", Message.ConfirmedDelete()).children("forget me"),
+                    ),
+                ),
+            ),
+        ),
+      ),
+  });
 
 const FEEDBACK_KINDS = [
   ["bug", "something broke"],
   ["idea", "an idea"],
 ] as const;
 
-const feedbackDialog = (h: H, model: Model) => {
-  const f = model.feedback;
-
-  if (!f) return [];
+const feedbackBody = (h: H, f: NonNullable<Model["feedback"]>, heading: (text: string) => El) => {
   const sending = f.status === "sending";
 
   const body =
     f.status === "sent"
       ? [
-          h.h2.id("feedback-title").class("m-0 text-[15px] font-medium text-fg-strong").children("thanks. it’s on its way."),
+          heading("thanks. it’s on its way."),
           h.p.class("m-0 text-[13px] leading-[1.6] text-fg-2").children("it went to the maintainer’s inbox with your put.io username and email, so they can write back."),
-          h.div.class("mt-2 flex justify-end").children(h.button.attr("type", "button").id(FEEDBACK_CLOSE_ID).class("btn btn-sm").on("click", Message.ClosedFeedback()).children("close")),
+          h.div.class("mt-2 flex justify-end").children(h.button.attr("type", "button").class("btn btn-sm").on("click", Message.ClosedFeedback()).children("close")),
         ]
       : [
-          h.h2.id("feedback-title").class("m-0 text-[15px] font-medium text-fg-strong").children("send feedback"),
+          heading("send feedback"),
           h.div.attr("role", "radiogroup").attr("aria-label", "kind").class("flex gap-2").children(FEEDBACK_KINDS.map(([kind, label]) =>
               h.button.attr("type", "button").attr("role", "radio").attr("aria-checked", (f.kind === kind ? "true" : "false")).disabled(sending).class(f.kind === kind ? "btn btn-sm border-accent/50 bg-accent/10 text-accent" : "btn btn-sm border-line-strong text-fg-2").on("click", Message.ChoseFeedbackKind({ kind })).children(label),
             )),
           h.label.attr("for", FEEDBACK_TEXT_ID).class("sr-only").children("your feedback"),
-          h.textarea.id(FEEDBACK_TEXT_ID).value(f.text).attr("rows", "5").disabled(sending).attr("placeholder", f.kind === "bug" ? "what happened, and what did you expect?" : "what should puterminator do?").class("block min-h-[120px] w-full resize-y rounded-lg border border-line-strong bg-bg p-3 text-[16px] leading-normal text-fg-strong caret-accent outline-none placeholder:text-fg-3 focus-visible:border-accent/60 pointer-fine:text-[14px]").on("input", ({ value: text }) => Message.UpdatedFeedback({ text })),
+          h.textarea.id(FEEDBACK_TEXT_ID).attr("autofocus", "").value(f.text).attr("rows", "5").disabled(sending).attr("placeholder", f.kind === "bug" ? "what happened, and what did you expect?" : "what should puterminator do?").class("block min-h-[120px] w-full resize-y rounded-lg border border-line-strong bg-bg p-3 text-[16px] leading-normal text-fg-strong caret-accent outline-none placeholder:text-fg-3 focus-visible:border-accent/60 pointer-fine:text-[14px]").on("input", ({ value: text }) => Message.UpdatedFeedback({ text })),
           h.p.class("m-0 text-meta leading-[1.6] text-fg-3").children("it goes to the maintainer with your put.io username and email, so they can write back."),
           ...(f.error ? [h.p.attr("role", "alert").class("m-0 text-[13px] text-danger").children(f.error)] : []),
           h.div.class("mt-1 flex justify-end gap-2").children(h.button.attr("type", "button").class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClosedFeedback()).children("cancel"), h.button.attr("type", "button").disabled(sending || feedbackText(f.text) === null).class("btn btn-sm btn-primary").on("click", Message.SubmittedFeedback()).children(sending ? "sending…" : "send")),
         ];
 
-  return [
-    h.div.class("fixed inset-0 z-40 grid place-items-center bg-black/70 p-4").attr("role", "dialog").attr("aria-modal", "true").attr("aria-labelledby", "feedback-title").on("keydown", ({ key }) => (key === "Escape" ? Message.ClosedFeedback() : undefined), { preventDefault: true }).children(h.button.attr("type", "button").attr("tabindex", String(-1)).attr("aria-label", "close").class("absolute inset-0 cursor-default").on("click", Message.ClosedFeedback()), h.div.class("pop relative grid w-full max-w-[440px] gap-3 rounded-xl border border-line-strong bg-raised p-5 shadow-[0_12px_32px_rgb(0_0_0/0.45)]").children(body)),
-  ];
+  return body;
 };
+
+const feedbackDialog = (h: H, model: Model) =>
+  Dialog(h, {
+    key: "feedback",
+    props: { open: model.feedback !== null, triggerId: model.feedback?.draft == null ? ACCOUNT_BUTTON_ID : null },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => Message.ClosedFeedback(), Settled: () => undefined },
+    view: (dialog) =>
+      h.div.class("contents").children(
+        model.feedback &&
+          dialog.portal(h.div)?.children(
+            dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/70"),
+            dialog
+              .viewport(h.div)
+              .class("fixed inset-0 grid place-items-center p-4")
+              .children(dialog.popup(h.div).class(POPUP, "max-w-[440px]").children(feedbackBody(h, model.feedback, (text) => dialog.title(h.h2).class("m-0 text-[15px] font-medium text-fg-strong").children(text)))),
+          ),
+      ),
+  });
 
 const shell = (h: H, model: Model, children: Array<El>) =>
   h.div.class("contents").children(frame(
@@ -174,8 +217,7 @@ const shell = (h: H, model: Model, children: Array<El>) =>
         ...(model.agent?.username ? accountMenu(h, model, model.agent.username, model.avatarFailed ? null : (model.agent.avatarUrl ?? null)) : []),
       ],
       [liveStatus(h, model), ...children, ...treeDrawer(h, model)],
-      model.player !== null || model.confirmingDelete || model.feedback !== null,
-    ), playerView(h, model), deleteDialog(h, model), feedbackDialog(h, model));
+    ), model.player && Player(h, { key: String(model.player.id), props: model.player, onEmit: { Closed: () => Message.ClosedPlayer() } }), deleteDialog(h, model), feedbackDialog(h, model));
 
 const loadingView = (h: H) => h.div.class("h-dvh bg-bg").attr("aria-busy", "true").children(h.span.class("sr-only").attr("role", "status").children("loading"));
 
@@ -352,7 +394,7 @@ const connectionNotice = (h: H, model: Model) =>
     ? []
     : [
         h.div.class("notice").attr("role", "status").children(dot(h, "warn"), h.span.class("grow").children("can’t reach the agent. retrying…"), (isLost(model.connection)
-              ? [h.button.attr("type", "button").class("hit btn btn-sm").on("click", Message.RetriedConnect({ attempts: model.attempts })).children("retry now")]
+              ? [h.button.attr("type", "button").class("hit btn btn-sm").on("click", Message.ClickedRetryNow()).children("retry now")]
               : [])),
       ];
 
