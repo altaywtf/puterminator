@@ -1,15 +1,7 @@
-import { Runtime } from "foldkit";
-import { init, Model, managedResources, subscriptions, update } from "./main";
-import { view } from "./view";
+import { Effect, Layer } from "effect";
+import { BrowserHost } from "effect/ui/html";
+import { App } from "./app";
 
-Runtime.run(
-  Runtime.makeApplication({
-    Model,
-    init,
-    update,
-    view,
-    subscriptions,
-    managedResources,
-    container: document.getElementById("root"),
-  }),
-);
+const root = document.getElementById("root");
+
+if (root) Layer.launch(BrowserHost.mount(App, {}, root)).pipe(Effect.runFork);

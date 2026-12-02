@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { MessageParam } from "../shared/contract";
-import { toTurns } from "../shared/thread";
+import type { MessageParam } from "../../shared/contract";
+import { toTurns } from "../../shared/thread";
 import { emptyClock, onMessage, onPartial, thoughtSeconds } from "./thinking";
 
 const thinking = (text: string) => ({ type: "thinking", thinking: text });

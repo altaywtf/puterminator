@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
-import { Audit } from "../shared/audit";
-import { FreeSpaceOutput, MediaInfoOutput } from "../shared/tools";
+import { Audit } from "../../shared/audit";
+import { FreeSpaceOutput, MediaInfoOutput } from "../../shared/tools";
 
 export const fmt = (n: number) => n.toLocaleString("en-US");
 

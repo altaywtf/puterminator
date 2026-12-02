@@ -1,15 +1,18 @@
 import { Option, Predicate, Schema } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
-import type { RuleRecord } from "../shared/actions";
-import type { MessageParam } from "../shared/contract";
-import { RuleOutput } from "../shared/tools";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import type { RuleRecord } from "../../shared/actions";
+import type { MessageParam } from "../../shared/contract";
+import { RuleOutput } from "../../shared/tools";
 import { runCard } from "./actions";
 import { cardHead, panel, term } from "./cards";
-import { Message } from "./main";
-import type { Model } from "./main";
-import { fmt, size } from "./steps";
+import { Message } from "../main";
+import type { Model } from "../main";
+import { fmt, size } from "../domain/steps";
 
-type H = HtmlBuilder<Message>;
+type H = Html.H<Message>;
+
+type El = View.Content<Message>;
 
 type Ctx = Pick<Model, "expanded" | "plans" | "rules"> & { agent?: Model["agent"] };
 
@@ -31,10 +34,7 @@ const meta = (rule: RuleRecord) => {
 };
 
 const ruleButton = (h: H, rule: RuleRecord, label: string, action: "approve" | "pause" | "resume" | "delete", primary = false, wait: string | null = null) =>
-  h.button(
-    [h.Type("button"), h.Disabled(wait !== null), ...(wait ? [h.Title(wait)] : []), h.Class(`btn btn-sm${primary ? " btn-primary" : action === "delete" ? " border-transparent text-fg-2" : ""}`), h.OnClick(Message.ClickedRule({ rule: rule.id, action, preview: rule.preview.at }))],
-    [label],
-  );
+  h.button.attr("type", "button").disabled(wait !== null).attr("title", wait ? wait : undefined).class(`btn btn-sm${primary ? " btn-primary" : action === "delete" ? " border-transparent text-fg-2" : ""}`).on("click", Message.ClickedRule({ rule: rule.id, action, preview: rule.preview.at })).children(label);
 
 const actionsOf = (h: H, ctx: Ctx, rule: RuleRecord) => {
   const last = rule.runs[0] === undefined ? undefined : ctx.plans[rule.runs[0]];
@@ -51,7 +51,7 @@ const actionsOf = (h: H, ctx: Ctx, rule: RuleRecord) => {
   }
 };
 
-const receipt = (h: H, ctx: Ctx, planId: string): Array<Html> => {
+const receipt = (h: H, ctx: Ctx, planId: string): Array<El> => {
   const record = ctx.plans[planId];
 
   if (!record?.run) return [];
@@ -61,32 +61,32 @@ const receipt = (h: H, ctx: Ctx, planId: string): Array<Html> => {
 
 /** A standing rule as a terminal block: what it trashes and how often, today's preview while it waits for approval,
     why it paused, and its latest runs' receipts, newest first, where undo lives. */
-export const ruleCard = (h: H, ctx: Ctx, rule: RuleRecord, live = false): Html => {
+export const ruleCard = (h: H, ctx: Ctx, rule: RuleRecord, live = false): El => {
   const { preview } = rule;
 
   const card = panel(h, "rule", live, [
     cardHead(h, rule.title, meta(rule)),
     term(h, [
-      h.span([h.Class("px-3 text-fg")], [`$ every ${rule.every}: trash videos in ${rule.within.join(", ")} first opened ${fmt(rule.openedDaysAgo)}+ days ago`]),
-      h.span([h.Class("px-3 text-fg-3")], [`  ${rule.protect.length > 0 ? `never ${rule.protect.join(", ")} · ` : ""}at most ${fmt(rule.cap)} a run · in ${rule.folder}`]),
+      h.span.class("px-3 text-fg").children(`$ every ${rule.every}: trash videos in ${rule.within.join(", ")} first opened ${fmt(rule.openedDaysAgo)}+ days ago`),
+      h.span.class("px-3 text-fg-3").children(`  ${rule.protect.length > 0 ? `never ${rule.protect.join(", ")} · ` : ""}at most ${fmt(rule.cap)} a run · in ${rule.folder}`),
       ...(rule.status === "previewed"
         ? [
-            h.span([h.Class("px-3 pt-2 text-accent/60")], [preview.count === 0 ? "# nothing to trash today" : `# today: ${fmt(preview.count)} ${preview.count === 1 ? "file" : "files"}, ${size(preview.bytes)}`]),
-            ...preview.sample.map((name) => h.span([h.Class("truncate bg-danger/8 px-3 text-fg")], [h.span([h.Class("text-danger"), h.AriaHidden(true)], ["- "]), name])),
-            ...(preview.count > preview.sample.length ? [h.span([h.Class("px-3 text-fg-4")], [`  and ${fmt(preview.count - preview.sample.length)} more`])] : []),
+            h.span.class("px-3 pt-2 text-accent/60").children(preview.count === 0 ? "# nothing to trash today" : `# today: ${fmt(preview.count)} ${preview.count === 1 ? "file" : "files"}, ${size(preview.bytes)}`),
+            ...preview.sample.map((name) => h.span.class("truncate bg-danger/8 px-3 text-fg").children(h.span.class("text-danger").attr("aria-hidden", "true").children("- "), name)),
+            ...(preview.count > preview.sample.length ? [h.span.class("px-3 text-fg-4").children(`  and ${fmt(preview.count - preview.sample.length)} more`)] : []),
           ]
         : []),
-      ...(rule.why ? [h.span([h.Class("px-3 pt-2 text-warn")], [`# paused: ${rule.why}`])] : []),
+      ...(rule.why ? [h.span.class("px-3 pt-2 text-warn").children(`# paused: ${rule.why}`)] : []),
     ]),
     ...(rule.status === "previewed"
-      ? [h.p([h.Class("m-0 text-meta text-fg-3")], ["put.io records only the first play, so a film you rewatched still counts as old. each run goes to put.io’s trash and shows a receipt you can undo."])]
+      ? [h.p.class("m-0 text-meta text-fg-3").children("put.io records only the first play, so a film you rewatched still counts as old. each run goes to put.io’s trash and shows a receipt you can undo.")]
       : []),
-    h.div([h.Class("flex items-center justify-end gap-2")], actionsOf(h, ctx, rule)),
+    h.div.class("flex items-center justify-end gap-2").children(actionsOf(h, ctx, rule)),
   ]);
 
   const receipts = rule.runs.flatMap((id) => receipt(h, ctx, id));
 
-  return receipts.length === 0 ? card : h.div([h.Class("grid gap-3")], [card, ...receipts]);
+  return receipts.length === 0 ? card : h.div.class("grid gap-3").children(card, receipts);
 };
 
 const proposedIn = (history: ReadonlyArray<MessageParam>) =>
@@ -97,7 +97,7 @@ const proposedIn = (history: ReadonlyArray<MessageParam>) =>
   );
 
 /** Rules proposed in an earlier thread, so a run days later still shows where the person is. */
-export const rulesElsewhere = (h: H, model: Model): Array<Html> => {
+export const rulesElsewhere = (h: H, model: Model): Array<El> => {
   const here = proposedIn(model.history);
 
   return Object.values(model.rules)
@@ -105,5 +105,5 @@ export const rulesElsewhere = (h: H, model: Model): Array<Html> => {
     .map((r) => ruleCard(h, model, r));
 };
 
-export const proposedRuleCard = (h: H, ctx: Ctx, output: string, live: boolean): Html | null =>
+export const proposedRuleCard = (h: H, ctx: Ctx, output: string, live: boolean): El | null =>
   Option.match(Option.flatMapNullishOr(decodeRuleOutput(output), (o) => ctx.rules[o.rule]), { onNone: () => null, onSome: (r) => ruleCard(h, ctx, r, live) });

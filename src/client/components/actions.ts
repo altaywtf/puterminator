@@ -1,11 +1,14 @@
 import { Match } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
-import type { Change, Plan, Question, Run } from "../shared/actions";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import type { Change, Plan, Question, Run } from "../../shared/actions";
 import { cardHead, panel, shareBar, term } from "./cards";
-import { COMPOSER_ID, Message } from "./main";
-import { fmt, size } from "./steps";
+import { COMPOSER_ID, Message } from "../main";
+import { fmt, size } from "../domain/steps";
 
-type H = HtmlBuilder<Message>;
+type H = Html.H<Message>;
+
+type El = View.Content<Message>;
 
 type Ctx = {
   expanded: ReadonlyArray<string>;
@@ -26,10 +29,7 @@ const held = (ctx: Ctx) =>
 const runButton = (h: H, ctx: Ctx, label: string, message: Message, primary = false, disabled = false) => {
   const wait = held(ctx);
 
-  return h.button(
-    [h.Type("button"), h.Disabled(disabled || wait !== null), ...(wait ? [h.Title(wait)] : []), h.Class(`btn btn-sm${primary ? " btn-primary" : ""}`), h.OnClick(message)],
-    [label],
-  );
+  return h.button.attr("type", "button").disabled(disabled || wait !== null).attr("title", wait ? wait : undefined).class(`btn btn-sm${primary ? " btn-primary" : ""}`).on("click", message).children(label);
 };
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -41,57 +41,26 @@ const sentKey = (q: Question) => `question.${q.id}.sent`;
 /** A terminal prompt, not a card: `?` and the question, then the choices under a `❯` pointer. One answer
     sends on click; several toggle `◉`/`◯` and send together. The answer goes back as the user's next
     message; once one exists (`settled`), it folds to `✓ question`. */
-export const questionCard = (h: H, ctx: Ctx, q: Question, live = false, settled = false): Html => {
+export const questionCard = (h: H, ctx: Ctx, q: Question, live = false, settled = false): El => {
   const chosen = q.options.filter((o) => on(ctx, answerKey(q, o.id)));
   const answered = settled || (q.multi ? on(ctx, sentKey(q)) && chosen.length > 0 : chosen.length > 0);
   const mono = "font-mono text-meta leading-[1.7]";
   const busy = ctx.agent?.busy ? "wait for the reply to finish" : null;
 
   if (answered)
-    return h.p([h.Class(`m-0 flex min-w-0 gap-2 ${mono}`)], [
-      h.span([h.Class("flex-none text-ok"), h.AriaHidden(true)], ["✓"]),
-      h.span([h.Class("min-w-0 truncate text-fg-3")], [q.prompt]),
-      ...(chosen.length > 0
-        ? [h.span([h.Class("flex-none text-fg-4"), h.AriaHidden(true)], ["›"]), h.span([h.Class("truncate text-accent")], [chosen.map((o) => o.label).join(", ")])]
-        : []),
-    ]);
+    return h.p.class(`m-0 flex min-w-0 gap-2 ${mono}`).children(h.span.class("flex-none text-ok").attr("aria-hidden", "true").children("✓"), h.span.class("min-w-0 truncate text-fg-3").children(q.prompt), (chosen.length > 0
+        ? [h.span.class("flex-none text-fg-4").attr("aria-hidden", "true").children("›"), h.span.class("truncate text-accent").children(chosen.map((o) => o.label).join(", "))]
+        : []));
 
-  return h.div([h.Class(`${live ? "enter" : ""} grid gap-1 ${mono}`)], [
-    h.p([h.Class("m-0 flex gap-2")], [h.span([h.Class("text-accent"), h.AriaHidden(true)], ["?"]), h.span([h.Class("text-fg-strong")], [q.prompt])]),
-    h.div(
-      [h.Class("grid"), h.Role(q.multi ? "group" : "radiogroup"), h.AriaLabel(q.prompt)],
-      q.options.map((o) => {
+  return h.div.class(`${live ? "enter" : ""} grid gap-1 ${mono}`).children(h.p.class("m-0 flex gap-2").children(h.span.class("text-accent").attr("aria-hidden", "true").children("?"), h.span.class("text-fg-strong").children(q.prompt)), h.div.class("grid").attr("role", q.multi ? "group" : "radiogroup").attr("aria-label", q.prompt).children(q.options.map((o) => {
         const picked = on(ctx, answerKey(q, o.id));
 
-        return h.button(
-          [
-            h.Type("button"),
-            h.Role(q.multi ? "checkbox" : "radio"),
-            h.AriaChecked(picked),
-            ...(!q.multi && busy ? [h.Disabled(true), h.Title(busy)] : []),
-            h.Class("group -mx-2 grid grid-cols-[1rem_minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-2 rounded-md px-2 text-start transition-colors duration-160 hover:bg-hover focus-visible:bg-hover"),
-            h.OnClick(q.multi ? toggle(answerKey(q, o.id)) : Message.ClickedStarter({ text: o.label })),
-          ],
-          [
-            h.span([h.Class("text-accent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"), h.AriaHidden(true)], ["❯"]),
-            h.span([h.Class(`truncate ${picked ? "text-accent" : "text-fg group-hover:text-fg-strong"}`)], [`${q.multi ? (picked ? "◉ " : "◯ ") : ""}${o.label}`]),
-            h.span([h.Class("truncate text-fg-4")], [o.detail ? `  ${o.detail}` : ""]),
-          ],
-        );
-      }),
-    ),
-    h.div([h.Class("flex items-center gap-4 ps-6 pt-1 text-fg-4")], [
-      ...(q.multi
+        return h.button.attr("type", "button").attr("role", q.multi ? "checkbox" : "radio").attr("aria-checked", (picked ? "true" : "false")).disabled(!q.multi && busy ? true : false).attr("title", !q.multi && busy ? busy : undefined).class("group -mx-2 grid grid-cols-[1rem_minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-2 rounded-md px-2 text-start transition-colors duration-160 hover:bg-hover focus-visible:bg-hover").on("click", q.multi ? toggle(answerKey(q, o.id)) : Message.ClickedStarter({ text: o.label })).children(h.span.class("text-accent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100").attr("aria-hidden", "true").children("❯"), h.span.class(`truncate ${picked ? "text-accent" : "text-fg group-hover:text-fg-strong"}`).children(`${q.multi ? (picked ? "◉ " : "◯ ") : ""}${o.label}`), h.span.class("truncate text-fg-4").children(o.detail ? `  ${o.detail}` : ""));
+      })), h.div.class("flex items-center gap-4 ps-6 pt-1 text-fg-4").children((q.multi
         ? [
-            h.button(
-              [h.Type("button"), h.Disabled(chosen.length === 0 || busy !== null), ...(busy ? [h.Title(busy)] : []), h.Class("hit transition-colors duration-160 enabled:text-accent enabled:hover:text-accent-bright"), h.OnClick(Message.ClickedStarter({ text: chosen.map((o) => o.label).join(", ") }))],
-              [chosen.length === 0 ? "pick one or more" : `↵ send ${fmt(chosen.length)}`],
-            ),
+            h.button.attr("type", "button").disabled(chosen.length === 0 || busy !== null).attr("title", busy ? busy : undefined).class("hit transition-colors duration-160 enabled:text-accent enabled:hover:text-accent-bright").on("click", Message.ClickedStarter({ text: chosen.map((o) => o.label).join(", ") })).children(chosen.length === 0 ? "pick one or more" : `↵ send ${fmt(chosen.length)}`),
           ]
-        : []),
-      h.label([h.For(COMPOSER_ID), h.Class("hit cursor-text transition-colors duration-160 hover:text-fg")], ["or type something else"]),
-    ]),
-  ]);
+        : []), h.label.attr("for", COMPOSER_ID).class("hit cursor-text transition-colors duration-160 hover:text-fg").children("or type something else")));
 };
 
 const offKey = (plan: Plan, id: string) => `plan.${plan.id}.off.${id}`;
@@ -122,14 +91,7 @@ const SIGN = { del: ["-", "bg-danger/8", "text-danger"], add: ["+", "bg-ok/8", "
 const line = (h: H, kind: "del" | "add", text: string, meta: string, active: boolean) => {
   const [sign, bg, fg] = SIGN[kind];
 
-  return h.span(
-    [h.Class(`grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${active ? bg : "opacity-40"}`)],
-    [
-      h.span([h.Class(`select-none ${active ? fg : "text-fg-4"}`), h.AriaHidden(true)], [sign]),
-      h.span([h.Class(`min-w-0 [overflow-wrap:anywhere] ${active ? "text-fg" : "text-fg-3 line-through decoration-fg-4"}`)], [text]),
-      h.span([h.Class("text-fg-4 tabular-nums")], [meta]),
-    ],
-  );
+  return h.span.class(`grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${active ? bg : "opacity-40"}`).children(h.span.class(`select-none ${active ? fg : "text-fg-4"}`).attr("aria-hidden", "true").children(sign), h.span.class(`min-w-0 [overflow-wrap:anywhere] ${active ? "text-fg" : "text-fg-3 line-through decoration-fg-4"}`).children(text), h.span.class("text-fg-4 tabular-nums").children(meta));
 };
 
 const slash = (c: Change, path: string) => (c.items === undefined ? path : `${path}/`);
@@ -148,24 +110,12 @@ const diffChange = (h: H, ctx: Ctx, plan: Plan, hunk: Hunk, c: Change) => {
     Match.exhaustive,
   );
 
-  return h.button(
-    [
-      h.Type("button"),
-      h.Role("checkbox"),
-      h.AriaChecked(active),
-      h.Disabled(locked),
-      h.AriaLabel(`${c.op} ${slash(c, c.path)}${c.to ? ` to ${slash(c, c.to)}` : ""}`),
-      h.Title(locked ? "follows what it belongs to" : active ? "click to leave this out" : "click to put it back"),
-      h.Class("grid w-full text-start transition-[filter] duration-160 enabled:hover:brightness-125"),
-      h.OnClick(toggle(offKey(plan, c.id))),
-    ],
-    lines,
-  );
+  return h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (active ? "true" : "false")).disabled(locked).attr("aria-label", `${c.op} ${slash(c, c.path)}${c.to ? ` to ${slash(c, c.to)}` : ""}`).attr("title", locked ? "follows what it belongs to" : active ? "click to leave this out" : "click to put it back").class("grid w-full text-start transition-[filter] duration-160 enabled:hover:brightness-125").on("click", toggle(offKey(plan, c.id))).children(lines);
 };
 
 /** The plan as a unified diff: a hunk per folder, - for what goes, + for what it becomes. Click a line
     or a hunk header to leave it out; the stat line and the apply button count what's left. */
-export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): Html => {
+export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
   const hs = hunks(plan);
   const picked = hs.flatMap((hk) => hk.changes.filter((c) => lineOn(ctx, plan, hk, c)));
   const stat = statLine(picked);
@@ -177,28 +127,10 @@ export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): Html => {
       hs.map((hk) => {
         const off = on(ctx, hunkOffKey(plan, hk));
 
-        return h.div([h.Class("grid")], [
-          h.button(
-            [
-              h.Type("button"),
-              h.Role("checkbox"),
-              h.AriaChecked(!off),
-              h.Class(`truncate px-3 pt-2 text-start transition-colors duration-160 ${off ? "text-fg-4 line-through" : "text-accent/60 hover:text-accent"}`),
-              h.OnClick(toggle(hunkOffKey(plan, hk))),
-            ],
-            [`@@ ${hk.title} @@`],
-          ),
-          ...hk.changes.map((c) => diffChange(h, ctx, plan, hk, c)),
-        ]);
+        return h.div.class("grid").children(h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (!off ? "true" : "false")).class(`truncate px-3 pt-2 text-start transition-colors duration-160 ${off ? "text-fg-4 line-through" : "text-accent/60 hover:text-accent"}`).on("click", toggle(hunkOffKey(plan, hk))).children(`@@ ${hk.title} @@`), hk.changes.map((c) => diffChange(h, ctx, plan, hk, c)));
       }),
     ),
-    h.div([h.Class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3")], [
-      h.span([h.Class("font-mono text-mono text-fg-3")], [picked.length === 0 ? "nothing to apply" : stat]),
-      h.span([h.Class("flex items-center gap-2")], [
-        h.button([h.Type("button"), h.Class("btn btn-sm border-transparent text-fg-2"), h.OnClick(Message.ClickedDiscard({ plan: plan.id }))], ["discard"]),
-        runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude: plan.changes.filter((c) => !picked.includes(c)).map((c) => c.id) }), true, picked.length === 0),
-      ]),
-    ]),
+    h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(h.span.class("font-mono text-mono text-fg-3").children(picked.length === 0 ? "nothing to apply" : stat), h.span.class("flex items-center gap-2").children(h.button.attr("type", "button").class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClickedDiscard({ plan: plan.id })).children("discard"), runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude: plan.changes.filter((c) => !picked.includes(c)).map((c) => c.id) }), true, picked.length === 0))),
   ]);
 };
 
@@ -223,15 +155,7 @@ const runLine = (h: H, state: State, kind: "del" | "add", text: string, meta: st
     Match.exhaustive,
   );
 
-  return h.span(
-    [h.Class(`grid grid-cols-[1rem_1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${rowCls}`)],
-    [
-      h.span([h.Class(`select-none ${glyphCls}`), h.AriaHidden(true)], [glyph]),
-      h.span([h.Class(`select-none ${state === "queued" ? "text-fg-4" : fg}`), h.AriaHidden(true)], [sign]),
-      h.span([h.Class("truncate text-fg")], [text]),
-      h.span([h.Class("text-fg-4 tabular-nums")], [meta]),
-    ],
-  );
+  return h.span.class(`grid grid-cols-[1rem_1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${rowCls}`).children(h.span.class(`select-none ${glyphCls}`).attr("aria-hidden", "true").children(glyph), h.span.class(`select-none ${state === "queued" ? "text-fg-4" : fg}`).attr("aria-hidden", "true").children(sign), h.span.class("truncate text-fg").children(text), h.span.class("text-fg-4 tabular-nums").children(meta));
 };
 
 const runChange = (h: H, c: Change, state: State, error: string | null) => {
@@ -246,10 +170,7 @@ const runChange = (h: H, c: Change, state: State, error: string | null) => {
     Match.exhaustive,
   );
 
-  return h.div(
-    [h.Class("grid"), h.AriaLabel(`${c.op} ${name}: ${state}`)],
-    [...lines, ...(error ? [h.span([h.Class("truncate ps-[3.75rem] pe-3 text-danger/80")], [`# ${error}`])] : [])],
-  );
+  return h.div.class("grid").attr("aria-label", `${c.op} ${name}: ${state}`).children(lines, (error ? [h.span.class("truncate ps-[3.75rem] pe-3 text-danger/80").children(`# ${error}`)] : []));
 };
 
 const statLine = (changes: ReadonlyArray<Change>) => {
@@ -269,7 +190,7 @@ const statLine = (changes: ReadonlyArray<Change>) => {
 
 /** Running: the plan's diff with a status per line. Finished: a commit line, failures, and the diff on tap.
     `undoable`: the receipt offers undo. `undo`: this run reverses an earlier one. */
-export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable?: boolean; undo?: boolean } = {}): Html => {
+export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable?: boolean; undo?: boolean } = {}): El => {
   const step = new Map(run.steps.map((s) => [s.change, s]));
   const stateOf = (c: Change): State => step.get(c.id)?.state ?? "queued";
   const settled = run.steps.filter((s) => s.state === "done" || s.state === "failed").length;
@@ -284,7 +205,7 @@ export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable
       return cs.length === 0
         ? []
         : [
-            h.span([h.Class("truncate px-3 pt-2 text-accent/60")], [`@@ ${hk.title} @@`]),
+            h.span.class("truncate px-3 pt-2 text-accent/60").children(`@@ ${hk.title} @@`),
             ...cs.map((c) => runChange(h, c, stateOf(c), step.get(c.id)?.error ?? null)),
           ];
     });
@@ -294,43 +215,24 @@ export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable
       cardHead(h, opts.undo ? `undo ${run.title}` : run.title, `${fmt(settled)}/${fmt(run.steps.length)}`),
       shareBar(h, settled / Math.max(1, run.steps.length)),
       term(h, hunkLines(() => true)),
-      h.div([h.Class("flex items-center justify-between gap-4")], [
-        h.span([h.Class("font-mono text-mono text-fg-3")], [`${opts.undo ? "undoing" : "applying"}… ${fmt(done.length)} done${failed.length > 0 ? `, ${fmt(failed.length)} failed` : ""}`]),
-        h.button([h.Type("button"), h.Class("btn btn-sm"), h.OnClick(Message.ClickedStopRun({ plan: run.id }))], ["stop"]),
-      ]),
+      h.div.class("flex items-center justify-between gap-4").children(h.span.class("font-mono text-mono text-fg-3").children(`${opts.undo ? "undoing" : "applying"}… ${fmt(done.length)} done${failed.length > 0 ? `, ${fmt(failed.length)} failed` : ""}`), h.button.attr("type", "button").class("btn btn-sm").on("click", Message.ClickedStopRun({ plan: run.id })).children("stop")),
     ]);
 
   const openKey = `run.${run.id}.${opts.undo ? "undo" : "diff"}`;
   const open = on(ctx, openKey);
 
   return panel(h, "receipt", live, [
-    h.p([h.Class("m-0 font-mono text-mono leading-[1.7] text-fg-2")], [
-      h.span([h.Class("text-accent")], [opts.undo ? `[undo ${run.title}] ` : `[${run.title}] `]),
-      statLine(done),
-    ]),
+    h.p.class("m-0 font-mono text-mono leading-[1.7] text-fg-2").children(h.span.class("text-accent").children(opts.undo ? `[undo ${run.title}] ` : `[${run.title}] `), statLine(done)),
     ...(failed.length > 0 ? [term(h, hunkLines((c) => stateOf(c) === "failed"))] : []),
     ...(open ? [term(h, hunkLines((c) => stateOf(c) === "done"))] : []),
-    h.div([h.Class("flex items-center justify-between gap-4")], [
-      h.button(
-        [h.Type("button"), h.AriaExpanded(open), h.Class("hit font-mono text-mono text-fg-3 transition-colors duration-160 hover:text-fg"), h.OnClick(toggle(openKey))],
-        [open ? "hide diff" : "show diff"],
-      ),
-      h.span([h.Class("flex items-center gap-2")], [
-        ...(failed.length > 0
+    h.div.class("flex items-center justify-between gap-4").children(h.button.attr("type", "button").attr("aria-expanded", (open ? "true" : "false")).class("hit font-mono text-mono text-fg-3 transition-colors duration-160 hover:text-fg").on("click", toggle(openKey)).children(open ? "hide diff" : "show diff"), h.span.class("flex items-center gap-2").children((failed.length > 0
           ? [runButton(h, ctx, `retry ${fmt(failed.length)}`, Message.ClickedRetryRun({ plan: run.id }))]
-          : []),
-        ...(opts.undoable && run.steps.some((s) => s.state === "done" || s.maybeApplied)
+          : []), (opts.undoable && run.steps.some((s) => s.state === "done" || s.maybeApplied)
           ? [runButton(h, ctx, "undo", Message.ClickedUndoRun({ plan: run.id }))]
-          : []),
-      ]),
-    ]),
+          : []))),
   ]);
 };
 
 /** A plan the user threw away: one line where the diff was. */
-export const discardedLine = (h: H, plan: Plan): Html =>
-  h.p([h.Class("m-0 flex min-w-0 gap-2 font-mono text-mono text-fg-4")], [
-    h.span([h.AriaHidden(true)], ["✗"]),
-    h.span([h.Class("truncate line-through")], [plan.title]),
-    h.span([], ["discarded"]),
-  ]);
+export const discardedLine = (h: H, plan: Plan): El =>
+  h.p.class("m-0 flex min-w-0 gap-2 font-mono text-mono text-fg-4").children(h.span.attr("aria-hidden", "true").children("✗"), h.span.class("truncate line-through").children(plan.title), h.span("discarded"));

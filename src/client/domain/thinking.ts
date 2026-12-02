@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import type { ContentBlock } from "../shared/contract";
+import type { ContentBlock } from "../../shared/contract";
 
 /**
  * The history has no thinking durations, so the browser times them from the partial frames it

@@ -1,35 +1,39 @@
-import { Match, Option, Predicate } from "effect";
-import { createKeyedLazy } from "foldkit/html";
-import type { Document, Html, HtmlBuilder } from "foldkit/html";
+import { Match, Predicate } from "effect";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import { AlertDialog, Dialog } from "effect/ui/kit";
 import { blockedText, creditsLeft, creditsTotal, feedbackText, shortDate, unlimitedCredits } from "../shared/contract";
 import type { Credits } from "../shared/contract";
 import { toTurns } from "../shared/thread";
 import type { Item, Turn } from "../shared/thread";
-import { art, icon } from "./art";
-import type { IconName } from "./art";
+import { art, icon } from "./components/art";
+import type { IconName } from "./components/art";
 import logoUrl from "./logo.svg?inline";
 import {
   COMPOSER_ID,
-  DELETE_CANCEL_ID,
-  FEEDBACK_CLOSE_ID,
   FEEDBACK_TEXT_ID,
   isBusy,
   isLocked,
+  KeepComposerFocus,
   LENGTH_ERROR,
+  AppDef,
   Message,
   Session,
   THREAD_ID,
 } from "./main";
 import type { Model } from "./main";
-import { toolCard } from "./cards";
-import { rulesElsewhere } from "./rules";
-import { playerView, treeDrawer } from "./files";
-import { landingView } from "./landing";
-import { renderMarkdown } from "./markdown";
-import { callLine, describeStep, fmt } from "./steps";
-import { thoughtSeconds } from "./thinking";
+import { toolCard } from "./components/cards";
+import { rulesElsewhere } from "./components/rules";
+import { treeDrawer } from "./components/files";
+import { Player } from "./player/player";
+import { landingView } from "./components/landing";
+import { renderMarkdown } from "./components/markdown";
+import { callLine, describeStep, fmt } from "./domain/steps";
+import { thoughtSeconds } from "./domain/thinking";
 
-type H = HtmlBuilder<Message>;
+type H = Html.H<Message>;
+
+type El = View.Content<Message>;
 
 type ToolItem = Extract<Item, { kind: "tool" }>;
 
@@ -56,92 +60,45 @@ const isConnected = Predicate.isTagged("Connected");
 const isLost = Predicate.isTagged("Lost");
 
 const mark = (h: H, px: number) =>
-  h.img([
-    h.Src(logoUrl),
-    h.Alt(""),
-    h.Width(`${px}`),
-    h.Height(`${px}`),
-    h.Draggable(false),
-    h.Class("block flex-none select-none [image-rendering:pixelated]"),
-    h.Style({ width: `${px}px`, height: `${px}px` }),
-  ]);
+  h.img.attr("src", logoUrl).attr("alt", "").attr("width", `${px}`).attr("height", `${px}`).attr("draggable", "false").class("block flex-none select-none [image-rendering:pixelated]").style({ width: `${px}px`, height: `${px}px` });
 
 const dot = (h: H, tone: "warn" | "error" | null = null) =>
-  h.span([h.Class(`dot ${tone ? `dot-${tone}` : ""}`), h.AriaHidden(true)], []);
+  h.span.class(`dot ${tone ? `dot-${tone}` : ""}`).attr("aria-hidden", "true");
 
 const status = (h: H, model: Model) =>
   isConnected(model.connection)
     ? []
     : [
-        h.span([h.Class("flex items-center gap-2 text-meta text-fg-3")], [
-          dot(h, isLost(model.connection) ? "warn" : null),
-          isLost(model.connection) ? "reconnecting" : "connecting",
-        ]),
+        h.span.class("flex items-center gap-2 text-meta text-fg-3").children(dot(h, isLost(model.connection) ? "warn" : null), isLost(model.connection) ? "reconnecting" : "connecting"),
       ];
 
-const frame = (h: H, topbarEnd: Array<Html>, children: Array<Html>, inert: boolean) =>
-  h.div(
-    [h.Class("grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg text-fg"), ...(inert ? [h.Inert(true)] : [])],
-    [
-      h.header(
-        [h.Class("flex-none")],
-        [
-          h.div(
-            [h.Class(`${COLUMN} flex! h-14 items-center gap-4`)],
-            [
-              h.span([h.Class("flex items-center gap-2.5 font-display text-[16px] text-accent")], [mark(h, 22), "puterminator"]),
-              ...topbarEnd,
-            ],
-          ),
-        ],
-      ),
-      h.main([h.Class("relative flex min-h-0 min-w-0 flex-col")], children),
-    ],
-  );
+const frame = (h: H, topbarEnd: Array<El>, children: Array<El>) =>
+  h.div.class("grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg text-fg").children(h.header.class("flex-none").children(h.div.class(`${COLUMN} flex! h-14 items-center gap-4`).children(h.span.class("flex items-center gap-2.5 font-display text-[16px] text-accent").children(mark(h, 22), "puterminator"), topbarEnd)), h.main.class("relative flex min-h-0 min-w-0 flex-col").children(children));
 
 const liveStatus = (h: H, model: Model) =>
-  h.div(
-    [h.Class("sr-only"), h.Role("status"), h.AriaLive("polite")],
-    [
-      isLost(model.connection)
+  h.div.class("sr-only").attr("role", "status").attr("aria-live", "polite").children(isLost(model.connection)
         ? "connection lost. reconnecting."
         : isBusy(model)
           ? "puterminator is working."
           : model.history.length > 0
             ? "reply ready."
-            : "",
-    ],
-  );
+            : "");
 
 const avatar = (h: H, username: string, url: string | null) =>
   url
-    ? h.img([
-        h.Src(url),
-        h.Alt(""),
-        h.Width("24"),
-        h.Height("24"),
-        h.Referrerpolicy("no-referrer"),
-        h.Draggable(false),
-        h.OnError(Message.FailedAvatar()),
-        h.Class("block size-6 flex-none rounded-full bg-raised object-cover select-none"),
-      ])
-    : h.span(
-        [h.Class("grid size-6 flex-none place-items-center rounded-full bg-raised text-[12px] font-medium text-fg-2 select-none"), h.AriaHidden(true)],
-        [username.slice(0, 1)],
-      );
+    ? h.img.attr("src", url).attr("alt", "").attr("width", "24").attr("height", "24").attr("referrerpolicy", "no-referrer").attr("draggable", "false").on("error", Message.FailedAvatar()).class("block size-6 flex-none rounded-full bg-raised object-cover select-none")
+    : h.span.class("grid size-6 flex-none place-items-center rounded-full bg-raised text-[12px] font-medium text-fg-2 select-none").attr("aria-hidden", "true").children(username.slice(0, 1));
 
 const ACCOUNT_MENU_ID = "account-menu";
+const ACCOUNT_BUTTON_ID = "account";
 
 const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px] no-underline transition-colors duration-160";
 const MENU_ACTION = `${MENU_ROW} text-fg-2 hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg`;
 
 const menuItem = (h: H, name: IconName, text: string, message: Message, cls = MENU_ACTION) =>
-  h.button(
-    [h.Type("button"), h.Popovertarget(ACCOUNT_MENU_ID), h.Popovertargetaction("hide"), h.Class(cls), h.OnClick(message)],
-    [icon(h, name), text],
-  );
+  h.button.attr("type", "button").attr("popovertarget", ACCOUNT_MENU_ID).attr("popovertargetaction", "hide").class(cls).on("click", message).children(icon(h, name), text);
 
-const menuRule = (h: H) => h.hr([h.Class("-mx-1 my-1 border-0 border-t border-line")]);
+const menuRule = (h: H) => h.hr.class("-mx-1 my-1 border-0 border-t border-line");
 
 const nextMonthDay = (month: string) => {
   const [y, m] = month.split("-").map(Number);
@@ -150,251 +107,156 @@ const nextMonthDay = (month: string) => {
 };
 
 const creditsMeter = (h: H, credits: Credits) => {
-  const note = h.p([h.Class(`m-0 text-meta ${credits.blocked ? "text-fg-2" : "text-fg-4"}`)], [credits.blocked ? blockedText(credits.blocked) : `refills ${shortDate(nextMonthDay(credits.month))}`]);
+  const note = h.p.class(`m-0 text-meta ${credits.blocked ? "text-fg-2" : "text-fg-4"}`).children(credits.blocked ? blockedText(credits.blocked) : `refills ${shortDate(nextMonthDay(credits.month))}`);
 
-  if (unlimitedCredits(credits)) return [h.div([h.Class("grid gap-1.5 px-2.5 py-1.5")], [h.p([h.Class("m-0 text-[13px] text-fg-2")], ["unlimited credits"]), ...(credits.blocked ? [note] : [])])];
+  if (unlimitedCredits(credits)) return [h.div.class("grid gap-1.5 px-2.5 py-1.5").children(h.p.class("m-0 text-[13px] text-fg-2").children("unlimited credits"), (credits.blocked ? [note] : []))];
 
   const total = creditsTotal(credits);
   const left = creditsLeft(credits);
   const share = total > 0 ? Math.round((left / total) * 100) : 0;
 
   return [
-    h.div(
-      [h.Class("grid gap-1.5 px-2.5 py-1.5")],
-      [
-        h.p([h.Class("m-0 flex items-baseline justify-between gap-2 text-[13px] text-fg-2 tabular-nums")], [h.span([], [`${fmt(left)} credits left`]), h.span([h.Class("text-meta text-fg-4")], [`of ${fmt(total)}`])]),
-        h.div(
-          [h.Role("meter"), h.AriaLabel("credits left this month"), h.AriaValuenow(left), h.AriaValuemin(0), h.AriaValuemax(total), h.Class("h-1 overflow-hidden rounded-full bg-hover")],
-          [h.div([h.Class(`h-full rounded-full ${left < LOW_CREDITS || credits.blocked ? "bg-danger" : "bg-accent"}`), h.Style({ width: `${share}%` })], [])],
-        ),
-        note,
-      ],
-    ),
+    h.div.class("grid gap-1.5 px-2.5 py-1.5").children(h.p.class("m-0 flex items-baseline justify-between gap-2 text-[13px] text-fg-2 tabular-nums").children(h.span(`${fmt(left)} credits left`), h.span.class("text-meta text-fg-4").children(`of ${fmt(total)}`)), h.div.attr("role", "meter").attr("aria-label", "credits left this month").attr("aria-valuenow", String(left)).attr("aria-valuemin", "0").attr("aria-valuemax", String(total)).class("h-1 overflow-hidden rounded-full bg-hover").children(h.div.class(`h-full rounded-full ${left < LOW_CREDITS || credits.blocked ? "bg-danger" : "bg-accent"}`).style({ width: `${share}%` })), note),
   ];
 };
 
 const accountMenu = (h: H, model: Model, username: string, url: string | null) => [
-  h.button(
-    [
-      h.Type("button"),
-      h.Popovertarget(ACCOUNT_MENU_ID),
-      h.AriaLabel(`account: ${username}`),
-      h.Class("hit rounded-full [anchor-name:--account]"),
-    ],
-    [avatar(h, username, url)],
-  ),
-  h.div(
-    [
-      h.Id(ACCOUNT_MENU_ID),
-      h.Popover("auto"),
-      h.Class(
-        "m-0 mt-2 w-52 rounded-xl border border-line-strong bg-raised p-1 text-fg shadow-[0_12px_32px_rgb(0_0_0/0.45)] [position-anchor:--account] [inset:auto] [top:anchor(bottom)] [right:anchor(right)]",
-      ),
-    ],
-    [
-      h.p([h.Class("m-0 truncate px-2.5 pt-1.5 pb-1 text-meta text-fg-4")], [`signed in as ${username}`]),
-      ...(model.agent ? creditsMeter(h, model.agent.credits) : []),
-      menuRule(h),
-      ...(model.history.length > 0 && !isBusy(model) ? [menuItem(h, "plus", "new thread", Message.ClickedNewThread())] : []),
-      ...(model.library ? [menuItem(h, "folder", "browse library", Message.ToggledTree())] : []),
-      menuItem(h, "mail", "send feedback", Message.ClickedFeedback({ kind: "bug", text: "", draft: null })),
-      h.a([h.Href("/privacy"), h.Class(MENU_ACTION)], [icon(h, "lock"), "privacy"]),
-      h.a([h.Href("https://github.com/altaywtf/puterminator"), h.Target("_blank"), h.Rel("noopener"), h.Class(MENU_ACTION)], [icon(h, "code"), "source code"]),
-      menuItem(h, "trash", "forget me", Message.ClickedDeleteData()),
-      menuRule(h),
-      menuItem(h, "exit", "sign out", Message.ClickedSignOut()),
-    ],
-  ),
+  h.button.id(ACCOUNT_BUTTON_ID).attr("type", "button").attr("popovertarget", ACCOUNT_MENU_ID).attr("aria-label", `account: ${username}`).class("hit rounded-full [anchor-name:--account]").children(avatar(h, username, url)),
+  h.div.id(ACCOUNT_MENU_ID).attr("popover", "auto").class("m-0 mt-2 w-52 rounded-xl border border-line-strong bg-raised p-1 text-fg shadow-[0_12px_32px_rgb(0_0_0/0.45)] [position-anchor:--account] [inset:auto] [top:anchor(bottom)] [right:anchor(right)]").children(h.p.class("m-0 truncate px-2.5 pt-1.5 pb-1 text-meta text-fg-4").children(`signed in as ${username}`), (model.agent ? creditsMeter(h, model.agent.credits) : []), menuRule(h), (model.history.length > 0 && !isBusy(model) ? [menuItem(h, "plus", "new thread", Message.ClickedNewThread())] : []), (model.library ? [menuItem(h, "folder", "browse library", Message.ToggledTree())] : []), menuItem(h, "mail", "send feedback", Message.ClickedFeedback({ kind: "bug", text: "", draft: null })), h.a.attr("href", "/privacy").class(MENU_ACTION).children(icon(h, "lock"), "privacy"), h.a.attr("href", "https://github.com/altaywtf/puterminator").attr("target", "_blank").attr("rel", "noopener").class(MENU_ACTION).children(icon(h, "code"), "source code"), menuItem(h, "trash", "forget me", Message.ClickedDeleteData()), menuRule(h), menuItem(h, "exit", "sign out", Message.ClickedSignOut())),
 ];
 
+const POPUP = "pop relative grid w-full gap-3 rounded-xl border border-line-strong bg-raised p-5 shadow-[0_12px_32px_rgb(0_0_0/0.45)]";
+
 const deleteDialog = (h: H, model: Model) =>
-  model.confirmingDelete
-    ? [
-        h.div(
-          [
-            h.Class("fixed inset-0 z-40 grid place-items-center bg-black/70 p-4"),
-            h.Role("alertdialog"),
-            h.AriaModal(true),
-            h.AriaLabelledBy("delete-title"),
-            h.AriaDescribedBy("delete-body"),
-            h.OnKeyDownPreventDefault((key) => (key === "Escape" ? Option.some(Message.CancelledDelete()) : Option.none())),
-          ],
-          [
-            h.button([h.Type("button"), h.Tabindex(-1), h.AriaLabel("cancel"), h.Class("absolute inset-0 cursor-default"), h.OnClick(Message.CancelledDelete())], []),
-            h.div(
-              [h.Class("pop relative grid w-full max-w-[400px] gap-3 rounded-xl border border-line-strong bg-raised p-5 shadow-[0_12px_32px_rgb(0_0_0/0.45)]")],
-              [
-                h.h2([h.Id("delete-title"), h.Class("m-0 text-[15px] font-medium text-fg-strong")], ["make puterminator forget you?"]),
-                h.p([h.Id("delete-body"), h.Class("m-0 text-[13px] leading-[1.6] text-fg-2")], [
-                  "your chats, plans, library snapshot and put.io sign-in go for good, and every session signs out. your put.io files stay as they are.",
-                ]),
-                h.div([h.Class("mt-2 flex justify-end gap-2")], [
-                  h.button([h.Type("button"), h.Id(DELETE_CANCEL_ID), h.Class("btn btn-sm border-transparent text-fg-2"), h.OnClick(Message.CancelledDelete())], ["cancel"]),
-                  h.button([h.Type("button"), h.Class("btn btn-sm border-danger/40 bg-danger/10 text-danger"), h.OnClick(Message.ConfirmedDelete())], ["forget me"]),
-                ]),
-              ],
+  AlertDialog(h, {
+    key: "forget-me",
+    props: { open: model.confirmingDelete, triggerId: ACCOUNT_BUTTON_ID },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => Message.CancelledDelete(), Settled: () => undefined },
+    view: (dialog) =>
+      h.div.class("contents").children(
+        dialog.portal(h.div)?.children(
+          dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/70"),
+          dialog
+            .viewport(h.div)
+            .class("fixed inset-0 grid place-items-center p-4")
+            .children(
+              dialog
+                .popup(h.div)
+                .class(POPUP, "max-w-[400px]")
+                .children(
+                  dialog.title(h.h2).class("m-0 text-[15px] font-medium text-fg-strong").children("make puterminator forget you?"),
+                  dialog
+                    .description(h.p)
+                    .class("m-0 text-[13px] leading-[1.6] text-fg-2")
+                    .children("your chats, plans, library snapshot and put.io sign-in go for good, and every session signs out. your put.io files stay as they are."),
+                  h.div
+                    .class("mt-2 flex justify-end gap-2")
+                    .children(
+                      dialog.initialFocus(dialog.close(h.button)).class("btn btn-sm border-transparent text-fg-2").children("cancel"),
+                      h.button.attr("type", "button").class("btn btn-sm border-danger/40 bg-danger/10 text-danger").on("click", Message.ConfirmedDelete()).children("forget me"),
+                    ),
+                ),
             ),
-          ],
         ),
-      ]
-    : [];
+      ),
+  });
 
 const FEEDBACK_KINDS = [
   ["bug", "something broke"],
   ["idea", "an idea"],
 ] as const;
 
-const feedbackDialog = (h: H, model: Model) => {
-  const f = model.feedback;
-
-  if (!f) return [];
+const feedbackBody = (h: H, f: NonNullable<Model["feedback"]>, heading: (text: string) => El, close: (cls: string, text: string) => El) => {
   const sending = f.status === "sending";
 
   const body =
     f.status === "sent"
       ? [
-          h.h2([h.Id("feedback-title"), h.Class("m-0 text-[15px] font-medium text-fg-strong")], ["thanks. it’s on its way."]),
-          h.p([h.Class("m-0 text-[13px] leading-[1.6] text-fg-2")], ["it went to the maintainer’s inbox with your put.io username and email, so they can write back."]),
-          h.div([h.Class("mt-2 flex justify-end")], [
-            h.button([h.Type("button"), h.Id(FEEDBACK_CLOSE_ID), h.Class("btn btn-sm"), h.OnClick(Message.ClosedFeedback())], ["close"]),
-          ]),
+          heading("thanks. it’s on its way."),
+          h.p.class("m-0 text-[13px] leading-[1.6] text-fg-2").children("it went to the maintainer’s inbox with your put.io username and email, so they can write back."),
+          h.div.class("mt-2 flex justify-end").children(close("btn btn-sm", "close")),
         ]
       : [
-          h.h2([h.Id("feedback-title"), h.Class("m-0 text-[15px] font-medium text-fg-strong")], ["send feedback"]),
-          h.div(
-            [h.Role("radiogroup"), h.AriaLabel("kind"), h.Class("flex gap-2")],
-            FEEDBACK_KINDS.map(([kind, label]) =>
-              h.button(
-                [
-                  h.Type("button"),
-                  h.Role("radio"),
-                  h.AriaChecked(f.kind === kind),
-                  h.Disabled(sending),
-                  h.Class(f.kind === kind ? "btn btn-sm border-accent/50 bg-accent/10 text-accent" : "btn btn-sm border-line-strong text-fg-2"),
-                  h.OnClick(Message.ChoseFeedbackKind({ kind })),
-                ],
-                [label],
-              ),
-            ),
-          ),
-          h.label([h.For(FEEDBACK_TEXT_ID), h.Class("sr-only")], ["your feedback"]),
-          h.textarea([
-            h.Id(FEEDBACK_TEXT_ID),
-            h.Value(f.text),
-            h.Rows(5),
-            h.Disabled(sending),
-            h.Placeholder(f.kind === "bug" ? "what happened, and what did you expect?" : "what should puterminator do?"),
-            h.Class(
-              "block min-h-[120px] w-full resize-y rounded-lg border border-line-strong bg-bg p-3 text-[16px] leading-normal text-fg-strong caret-accent outline-none placeholder:text-fg-3 focus-visible:border-accent/60 pointer-fine:text-[14px]",
-            ),
-            h.OnInput((text) => Message.UpdatedFeedback({ text })),
-          ]),
-          h.p([h.Class("m-0 text-meta leading-[1.6] text-fg-3")], ["it goes to the maintainer with your put.io username and email, so they can write back."]),
-          ...(f.error ? [h.p([h.Role("alert"), h.Class("m-0 text-[13px] text-danger")], [f.error])] : []),
-          h.div([h.Class("mt-1 flex justify-end gap-2")], [
-            h.button([h.Type("button"), h.Class("btn btn-sm border-transparent text-fg-2"), h.OnClick(Message.ClosedFeedback())], ["cancel"]),
-            h.button(
-              [h.Type("button"), h.Disabled(sending || feedbackText(f.text) === null), h.Class("btn btn-sm btn-primary"), h.OnClick(Message.SubmittedFeedback())],
-              [sending ? "sending…" : "send"],
-            ),
-          ]),
+          heading("send feedback"),
+          h.div.attr("role", "radiogroup").attr("aria-label", "kind").class("flex gap-2").children(FEEDBACK_KINDS.map(([kind, label]) =>
+              h.button.attr("type", "button").attr("role", "radio").attr("aria-checked", (f.kind === kind ? "true" : "false")).disabled(sending).class(f.kind === kind ? "btn btn-sm border-accent/50 bg-accent/10 text-accent" : "btn btn-sm border-line-strong text-fg-2").on("click", Message.ChoseFeedbackKind({ kind })).children(label),
+            )),
+          h.label.attr("for", FEEDBACK_TEXT_ID).class("sr-only").children("your feedback"),
+          h.textarea.id(FEEDBACK_TEXT_ID).attr("autofocus", "").value(f.text).attr("rows", "5").disabled(sending).attr("placeholder", f.kind === "bug" ? "what happened, and what did you expect?" : "what should puterminator do?").class("block min-h-[120px] w-full resize-y rounded-lg border border-line-strong bg-bg p-3 text-[16px] leading-normal text-fg-strong caret-accent outline-none placeholder:text-fg-3 focus-visible:border-accent/60 pointer-fine:text-[14px]").on("input", ({ value: text }) => Message.UpdatedFeedback({ text })),
+          h.p.class("m-0 text-meta leading-[1.6] text-fg-3").children("it goes to the maintainer with your put.io username and email, so they can write back."),
+          ...(f.error ? [h.p.attr("role", "alert").class("m-0 text-[13px] text-danger").children(f.error)] : []),
+          h.div.class("mt-1 flex justify-end gap-2").children(close("btn btn-sm border-transparent text-fg-2", "cancel"), h.button.attr("type", "button").disabled(sending || feedbackText(f.text) === null).class("btn btn-sm btn-primary").on("click", Message.SubmittedFeedback()).children(sending ? "sending…" : "send")),
         ];
 
-  return [
-    h.div(
-      [
-        h.Class("fixed inset-0 z-40 grid place-items-center bg-black/70 p-4"),
-        h.Role("dialog"),
-        h.AriaModal(true),
-        h.AriaLabelledBy("feedback-title"),
-        h.OnKeyDownPreventDefault((key) => (key === "Escape" ? Option.some(Message.ClosedFeedback()) : Option.none())),
-      ],
-      [
-        h.button([h.Type("button"), h.Tabindex(-1), h.AriaLabel("close"), h.Class("absolute inset-0 cursor-default"), h.OnClick(Message.ClosedFeedback())], []),
-        h.div([h.Class("pop relative grid w-full max-w-[440px] gap-3 rounded-xl border border-line-strong bg-raised p-5 shadow-[0_12px_32px_rgb(0_0_0/0.45)]")], body),
-      ],
-    ),
-  ];
+  return body;
 };
 
-const shell = (h: H, model: Model, children: Array<Html>) =>
-  h.div([h.Class("contents")], [
-    frame(
+const feedbackDialog = (h: H, model: Model) =>
+  Dialog(h, {
+    key: "feedback",
+    props: { open: model.feedback !== null, triggerId: model.feedback?.draft == null ? ACCOUNT_BUTTON_ID : null },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => Message.ClosedFeedback(), Settled: () => undefined },
+    view: (dialog) =>
+      h.div.class("contents").children(
+          dialog.portal(h.div)?.children(
+            dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/70"),
+            dialog
+              .viewport(h.div)
+              .class("fixed inset-0 grid place-items-center p-4")
+              .children(dialog.popup(h.div).class(POPUP, "max-w-[440px]").children(model.feedback && feedbackBody(h, model.feedback, (text) => dialog.title(h.h2).class("m-0 text-[15px] font-medium text-fg-strong").children(text), (cls, text) => dialog.close(h.button).class(cls).children(text)))),
+          ),
+      ),
+  });
+
+const shell = (h: H, model: Model, children: Array<El>) =>
+  h.div.class("contents").children(frame(
       h,
       [
-        h.span([h.Class("grow")], []),
+        h.span.class("grow"),
         ...status(h, model),
         ...(model.agent?.username ? accountMenu(h, model, model.agent.username, model.avatarFailed ? null : (model.agent.avatarUrl ?? null)) : []),
       ],
       [liveStatus(h, model), ...children, ...treeDrawer(h, model)],
-      model.player !== null || model.confirmingDelete || model.feedback !== null,
-    ),
-    ...playerView(h, model),
-    ...deleteDialog(h, model),
-    ...feedbackDialog(h, model),
-  ]);
+    ), model.player && Player(h, { key: String(model.player.id), props: model.player, onEmit: { Closed: () => Message.ClosedPlayer() } }), deleteDialog(h, model), feedbackDialog(h, model));
 
-const loadingView = (h: H) => h.div([h.Class("h-dvh bg-bg"), h.AriaBusy(true)], [h.span([h.Class("sr-only"), h.Role("status")], ["loading"])]);
+const loadingView = (h: H) => h.div.class("h-dvh bg-bg").attr("aria-busy", "true").children(h.span.class("sr-only").attr("role", "status").children("loading"));
 
 type SignIn = "unconfigured" | "failed";
 
-const signInOutput = (h: H, kind: SignIn): Array<Html> =>
+const signInOutput = (h: H, kind: SignIn): Array<El> =>
   Match.value(kind).pipe(
-    Match.when("unconfigured", () => [h.span([h.Class("text-warn")], ["! sign-in isn’t wired up yet"])]),
-    Match.when("failed", () => [h.span([h.Class("text-danger"), h.Role("alert")], ["! couldn’t reach puterminator"])]),
+    Match.when("unconfigured", () => [h.span.class("text-warn").children("! sign-in isn’t wired up yet")]),
+    Match.when("failed", () => [h.span.class("text-danger").attr("role", "alert").children("! couldn’t reach puterminator")]),
     Match.exhaustive,
   );
 
 const signInAction = (h: H, kind: SignIn) =>
   Match.value(kind).pipe(
-    Match.when("unconfigured", () => h.button([h.Type("button"), h.Disabled(true), h.Class("btn justify-self-start")], ["continue with put.io"])),
-    Match.when("failed", () => h.button([h.Type("button"), h.Class("btn justify-self-start"), h.OnClick(Message.ClickedRetryMe())], ["try again"])),
+    Match.when("unconfigured", () => h.button.attr("type", "button").disabled(true).class("btn justify-self-start").children("continue with put.io")),
+    Match.when("failed", () => h.button.attr("type", "button").class("btn justify-self-start").on("click", Message.ClickedRetryMe()).children("try again")),
     Match.exhaustive,
   );
 
 const signInView = (h: H, kind: SignIn) =>
-  h.div(
-    [h.Class("grid min-h-dvh place-items-center bg-bg p-6 text-fg")],
-    [
-      h.div(
-        [h.Class("enter grid w-full max-w-[400px] gap-6")],
-        [
-          art(h, "unplugged", 56),
-          h.h1([h.Class("m-0 font-display text-[28px] leading-none font-medium text-accent")], ["puterminator"]),
-          h.div([h.Class("grid gap-0.5 rounded-xl border border-line bg-sunk px-4 py-3 font-mono text-mono leading-[1.7]")], [
-            h.span([h.Class("text-fg-2")], ["$ puterminator login"]),
-            ...signInOutput(h, kind),
-          ]),
-          signInAction(h, kind),
-          h.p([h.Class("m-0 text-meta text-fg-4")], [
-            "it reads your file list and asks Claude about it. ",
-            h.a([h.Href("/privacy"), h.Class("text-fg-3 underline decoration-fg-4 underline-offset-2 hover:text-fg")], ["privacy and disclaimer"]),
-          ]),
-        ],
-      ),
-    ],
-  );
+  h.div.class("grid min-h-dvh place-items-center bg-bg p-6 text-fg").children(h.div.class("enter grid w-full max-w-[400px] gap-6").children(art(h, "unplugged", 56), h.h1.class("m-0 font-display text-[28px] leading-none font-medium text-accent").children("puterminator"), h.div.class("grid gap-0.5 rounded-xl border border-line bg-sunk px-4 py-3 font-mono text-mono leading-[1.7]").children(h.span.class("text-fg-2").children("$ puterminator login"), signInOutput(h, kind)), signInAction(h, kind), h.p.class("m-0 text-meta text-fg-4").children("it reads your file list and asks Claude about it. ", h.a.attr("href", "/privacy").class("text-fg-3 underline decoration-fg-4 underline-offset-2 hover:text-fg").children("privacy and disclaimer"))));
 
-const slot = (h: H, child: Html) => h.span([h.Class("grid w-2.5 flex-none place-items-center")], [child]);
-const chev = (h: H) => h.span([h.Class("chev leading-none"), h.AriaHidden(true)], ["›"]);
+const slot = (h: H, child: El) => h.span.class("grid w-2.5 flex-none place-items-center").children(child);
+const chev = (h: H) => h.span.class("chev leading-none").attr("aria-hidden", "true").children("›");
 
-const stepBody = (h: H, id: string, children: Array<Html>) =>
-  h.div([h.Id(id), h.Class("ms-1 mb-1 grid min-w-0 gap-0.5 border-s border-line py-1 ps-4 text-fg-3")], children);
+const stepBody = (h: H, id: string, children: Array<El>) =>
+  h.div.id(id).class("ms-1 mb-1 grid min-w-0 gap-0.5 border-s border-line py-1 ps-4 text-fg-3").children(children);
 
 const mono = (h: H, text: string, extra = "") =>
-  h.div([h.Class(`min-w-0 truncate font-mono text-[12px] text-fg-2 ${extra}`), h.Title(text)], [text]);
+  h.div.class(`min-w-0 truncate font-mono text-[12px] text-fg-2 ${extra}`).attr("title", text).children(text);
 
-const toggle = (h: H, key: string, open: boolean, bodyId: string, children: Array<Html>) =>
-  h.button(
-    [h.Type("button"), h.Class("step-head hit"), h.AriaExpanded(open), ...(open ? [h.AriaControls(bodyId)] : []), h.OnClick(Message.ToggledStep({ key }))],
-    [slot(h, chev(h)), ...children],
-  );
+const toggle = (h: H, key: string, open: boolean, bodyId: string, children: Array<El>) =>
+  h.button.attr("type", "button").class("step-head hit").attr("aria-expanded", (open ? "true" : "false")).attr("aria-controls", open ? bodyId : undefined).on("click", Message.ToggledStep({ key })).children(slot(h, chev(h)), children);
 
 const detailSpan = (h: H, detail: string | null) =>
-  detail === null ? [] : [h.span([h.Class("min-w-0 truncate text-fg-4 tabular-nums")], [`· ${detail}`])];
+  detail === null ? [] : [h.span.class("min-w-0 truncate text-fg-4 tabular-nums").children(`· ${detail}`)];
 
 const liveRow = (h: H, text: string, detail: string | null = null) =>
-  h.div([h.Class("step-head")], [slot(h, h.span([h.Class("cursor"), h.AriaHidden(true)], [])), h.span([h.Class("text-fg")], [text]), ...detailSpan(h, detail)]);
+  h.div.class("step-head").children(slot(h, h.span.class("cursor").attr("aria-hidden", "true")), h.span.class("text-fg").children(text), detailSpan(h, detail));
 
 const waited = (model: Model) => {
   if (!model.wait) return null;
@@ -416,18 +278,12 @@ const thinkingRow = (h: H, item: ThinkingItem, model: Model) => {
   if (item.streaming) {
     const line = lastLine(item.text);
 
-    return h.keyed("div")(item.key, [h.Class("grid min-w-0 enter-soft")], [
-      liveRow(h, "thinking", waited(model)),
-      ...(line ? [stepBody(h, bodyId, [h.div([h.Class("min-w-0 truncate text-[12px]")], [line])])] : []),
-    ]);
+    return h.div.key(item.key).class("grid min-w-0 enter-soft").children(liveRow(h, "thinking", waited(model)), (line ? [stepBody(h, bodyId, [h.div.class("min-w-0 truncate text-[12px]").children(line)])] : []));
   }
 
   const seconds = thoughtSeconds(model.clock, item.key);
 
-  return h.keyed("div")(item.key, [h.Class("grid")], [
-    toggle(h, item.key, open, bodyId, [h.span([h.Class("name")], [seconds === null ? "thought for a few seconds" : `thought for ${seconds}s`])]),
-    ...(open ? [stepBody(h, bodyId, [h.div([h.Class("max-w-[64ch] text-[12px] whitespace-pre-wrap")], [item.text])])] : []),
-  ]);
+  return h.div.key(item.key).class("grid").children(toggle(h, item.key, open, bodyId, [h.span.class("name").children(seconds === null ? "thought for a few seconds" : `thought for ${seconds}s`)]), (open ? [stepBody(h, bodyId, [h.div.class("max-w-[64ch] text-[12px] whitespace-pre-wrap").children(item.text)])] : []));
 };
 
 const toolRow = (h: H, item: ToolItem, model: Model) => {
@@ -441,33 +297,27 @@ const toolRow = (h: H, item: ToolItem, model: Model) => {
       ? liveRow(h, d.title, d.detail)
       : toggle(h, item.key, open, bodyId, [
           ...(item.state === "error" ? [dot(h, "error")] : []),
-          h.span([h.Class(`name min-w-0 truncate ${item.state === "error" ? "text-danger" : ""}`)], [d.title]),
+          h.span.class(`name min-w-0 truncate ${item.state === "error" ? "text-danger" : ""}`).children(d.title),
           ...detailSpan(h, item.state === "error" && item.output === null ? "didn’t finish" : d.detail),
         ]);
 
-  return h.keyed("div")(item.key, [h.Class(`grid min-w-0 ${item.state === "running" ? "enter-soft" : ""}`)], [head, ...(open || item.state === "running" ? [body] : [])]);
+  return h.div.key(item.key).class(`grid min-w-0 ${item.state === "running" ? "enter-soft" : ""}`).children(head, (open || item.state === "running" ? [body] : []));
 };
 
-const runLog = (h: H, key: string, rows: Array<Html>) => h.keyed("div")(`log.${key}`, [h.Class("grid min-w-0")], rows);
+const runLog = (h: H, key: string, rows: Array<El>) => h.div.key(`log.${key}`).class("grid min-w-0").children(rows);
 
-const doneLog = (h: H, model: Model, key: string, summary: string, rows: Array<Html>) => {
+const doneLog = (h: H, model: Model, key: string, summary: string, rows: Array<El>) => {
   const k = `log.${key}`;
   const open = model.expanded.includes(k);
 
-  return h.keyed("div")(k, [h.Class("grid min-w-0")], [
-    h.button(
-      [h.Type("button"), h.Class("step-head hit"), h.AriaExpanded(open), h.OnClick(Message.ToggledStep({ key: k }))],
-      [slot(h, chev(h)), h.span([h.Class("name min-w-0 truncate")], [summary])],
-    ),
-    ...(open ? [h.div([h.Class("ms-1 grid min-w-0 border-s border-line ps-3")], rows)] : []),
-  ]);
+  return h.div.key(k).class("grid min-w-0").children(h.button.attr("type", "button").class("step-head hit").attr("aria-expanded", (open ? "true" : "false")).on("click", Message.ToggledStep({ key: k })).children(slot(h, chev(h)), h.span.class("name min-w-0 truncate").children(summary)), (open ? [h.div.class("ms-1 grid min-w-0 border-s border-line ps-3").children(rows)] : []));
 };
 
-const lazyMarkdown = createKeyedLazy();
+const markdownBlock = (h: H, _key: string, text: string, streaming: boolean, library: Model["library"]) => renderMarkdown(h, text, streaming, library);
 
-const agentBody = (h: H, turn: Turn, model: Model, caretKey: string | null, live: boolean, settled: boolean): Array<Html> => {
-  const out: Array<Html> = [];
-  let rows: Array<Html> = [];
+const agentBody = (h: H, turn: Turn, model: Model, caretKey: string | null, live: boolean, settled: boolean): Array<El> => {
+  const out: Array<El> = [];
+  let rows: Array<El> = [];
   let logKey = "";
   let running = false;
   let calls: Array<string> = [];
@@ -492,7 +342,7 @@ const agentBody = (h: H, turn: Turn, model: Model, caretKey: string | null, live
       case "text":
         flush();
         out.push(
-          h.keyed("div")(item.key, [h.Class("min-w-0")], [lazyMarkdown(item.key, renderMarkdown, [item.text, item.key === caretKey, model.library]) ?? h.span([], [])]),
+          h.div.key(item.key).class("min-w-0").children(h.lazy(markdownBlock, item.key, item.text, item.key === caretKey, model.library)),
         );
         break;
       case "thinking":
@@ -512,7 +362,7 @@ const agentBody = (h: H, turn: Turn, model: Model, caretKey: string | null, live
 
         if (card) {
           flush();
-          out.push(h.keyed("div")(`card.${item.key}`, [], [card]));
+          out.push(h.div.key(`card.${item.key}`).children(card));
         }
 
         break;
@@ -529,65 +379,30 @@ const agentBody = (h: H, turn: Turn, model: Model, caretKey: string | null, live
 };
 
 const agentView = (h: H, turn: Turn, model: Model, caretKey: string | null, live: boolean, settled = false) =>
-  h.keyed("article")(
-    turn.key,
-    [h.Class("grid min-w-0 gap-3"), h.DataAttribute("role", "assistant"), h.AriaLabel("puterminator")],
-    agentBody(h, turn, model, caretKey, live, settled),
-  );
+  h.article.key(turn.key).class("grid min-w-0 gap-3").attr("data-role", "assistant").attr("aria-label", "puterminator").children(agentBody(h, turn, model, caretKey, live, settled));
 
 const userView = (h: H, turn: Turn, live: boolean) =>
-  h.keyed("article")(
-    turn.key,
-    [h.Class(`grid justify-items-end ${live ? "enter-soft" : ""}`), h.DataAttribute("role", "user"), h.AriaLabel("you")],
-    [
-      h.div(
-        [h.Class("max-w-[80%] rounded-2xl bg-raised px-4 py-2.5 break-words whitespace-pre-wrap text-fg-strong")],
-        [turn.items[0]?.kind === "user" ? turn.items[0].text : ""],
-      ),
-    ],
-  );
+  h.article.key(turn.key).class(`grid justify-items-end ${live ? "enter-soft" : ""}`).attr("data-role", "user").attr("aria-label", "you").children(h.div.class("max-w-[80%] rounded-2xl bg-raised px-4 py-2.5 break-words whitespace-pre-wrap text-fg-strong").children(turn.items[0]?.kind === "user" ? turn.items[0].text : ""));
 
 const starterRows = (h: H, enabled: boolean) =>
-  h.div(
-    [h.Class("grid overflow-hidden rounded-xl border border-line bg-sunk py-2 font-mono text-mono leading-[1.7]")],
-    STARTERS.map(([prompt, does]) =>
-      h.button(
-        [
-          h.Type("button"),
-          h.Disabled(!enabled),
-          h.Class("group grid grid-cols-[1.5ch_minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-2 px-4 py-0.5 text-start transition-colors duration-160 hover:bg-hover disabled:opacity-40"),
-          h.OnClick(Message.ClickedStarter({ text: prompt })),
-        ],
-        [
-          h.span([h.Class("text-fg-4 group-hover:text-accent"), h.AriaHidden(true)], ["$"]),
-          h.span([h.Class("truncate text-fg group-hover:text-fg-strong")], [prompt]),
-          h.span([h.Class("truncate ps-3 text-fg-4 max-[520px]:hidden")], [`# ${does}`]),
-        ],
-      ),
-    ),
-  );
+  h.div.class("grid overflow-hidden rounded-xl border border-line bg-sunk py-2 font-mono text-mono leading-[1.7]").children(STARTERS.map(([prompt, does]) =>
+      h.button.attr("type", "button").disabled(!enabled).class("group grid grid-cols-[1.5ch_minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-2 px-4 py-0.5 text-start transition-colors duration-160 hover:bg-hover disabled:opacity-40").on("click", Message.ClickedStarter({ text: prompt })).children(h.span.class("text-fg-4 group-hover:text-accent").attr("aria-hidden", "true").children("$"), h.span.class("truncate text-fg group-hover:text-fg-strong").children(prompt), h.span.class("truncate ps-3 text-fg-4 max-[520px]:hidden").children(`# ${does}`)),
+    ));
 
 const connectionNotice = (h: H, model: Model) =>
   model.attempts < FAILURES_BEFORE_NOTICE
     ? []
     : [
-        h.div(
-          [h.Class("notice"), h.Role("status")],
-          [
-            dot(h, "warn"),
-            h.span([h.Class("grow")], ["can’t reach the agent. retrying…"]),
-            ...(isLost(model.connection)
-              ? [h.button([h.Type("button"), h.Class("hit btn btn-sm"), h.OnClick(Message.RetriedConnect({ attempts: model.attempts }))], ["retry now"])]
-              : []),
-          ],
-        ),
+        h.div.class("notice").attr("role", "status").children(dot(h, "warn"), h.span.class("grow").children("can’t reach the agent. retrying…"), (isLost(model.connection)
+              ? [h.button.attr("type", "button").class("hit btn btn-sm").on("click", Message.ClickedRetryNow()).children("retry now")]
+              : [])),
       ];
 
 const statusRows = (h: H, model: Model) => [
   ...connectionNotice(h, model),
   ...(model.error === null || model.error === LENGTH_ERROR
     ? []
-    : [h.div([h.Class("notice"), h.Role("alert")], [dot(h, "error"), h.span([], [model.error])])]),
+    : [h.div.class("notice").attr("role", "alert").children(dot(h, "error"), h.span(model.error))]),
 ];
 
 const composer = (h: H, model: Model, placeholder: string) => {
@@ -598,94 +413,19 @@ const composer = (h: H, model: Model, placeholder: string) => {
   const errorId = `${COMPOSER_ID}-error`;
   const credits = model.agent ? creditsLeft(model.agent.credits) : null;
 
-  return h.form(
-    [
-      h.Class(
-        `pointer-events-auto grid w-full gap-2 rounded-2xl border bg-raised py-2.5 ps-4 pe-2.5 shadow-[0_8px_24px_rgb(0_0_0/0.25)] transition-colors duration-160 ${tooLong ? "border-danger/60!" : "border-line-strong hover:border-line-hover focus-within:border-line-hover!"}`,
-      ),
-      h.OnSubmit(Message.SubmittedDraft()),
-    ],
-    [
-      h.label([h.For(COMPOSER_ID), h.Class("sr-only")], ["message puterminator"]),
-      h.div(
-        [h.Class("flex min-w-0 items-end gap-3")],
-        [
-          h.textarea([
-            h.Id(COMPOSER_ID),
-            h.Value(model.draft),
-            h.Rows(1),
-            h.Placeholder(placeholder),
-            h.Autocomplete("off"),
-            h.EnterKeyHint(ENTER_INSERTS_NEWLINE ? "enter" : "send"),
-            ...(tooLong ? [h.AriaInvalid(true), h.AriaDescribedBy(errorId)] : []),
-            h.Class(
-              "block max-h-[160px] min-h-[32px] w-full resize-none border-0 bg-transparent p-0 py-1 text-[16px] leading-normal text-fg-strong caret-accent outline-none [field-sizing:content] placeholder:text-fg-3 focus-visible:outline-none pointer-fine:text-[15px]",
-            ),
-            h.OnInput((value) => Message.UpdatedDraft({ value })),
-            h.OnKeyDownPreventDefault((key, mods) => (key === "Enter" && !ENTER_INSERTS_NEWLINE && !mods.shiftKey && !mods.altKey ? Option.some(Message.SubmittedDraft()) : Option.none())),
-          ]),
-          ...(credits !== null && credits < LOW_CREDITS
-            ? [h.span([h.Class("flex-none pb-1.5 text-meta text-fg-3 tabular-nums"), h.Title("credits left this month")], [`${fmt(credits)} credits left`])]
-            : []),
-          busy
-            ? h.keyed("button")(
-                "stop",
-                [
-                  h.Type("button"),
-                  h.Disabled(model.stopping),
-                  h.AriaLabel(model.stopping ? "stopping reply" : "stop reply"),
-                  h.Title("stop"),
-                  h.Class("hit btn btn-icon flex-none"),
-                  h.OnClick(Message.ClickedStop()),
-                ],
-                [h.span([h.Class("block size-2.5 rounded-[2px] bg-fg"), h.AriaHidden(true)], [])],
-              )
-            : h.keyed("button")(
-                "send",
-                [
-                  h.Type("submit"),
-                  h.Disabled(!canSend),
-                  h.AriaLabel("send"),
-                  h.Title("send"),
-                  h.Class("hit btn btn-icon btn-primary flex-none text-[16px] disabled:opacity-30"),
-                ],
-                [h.span([h.AriaHidden(true)], ["↑"])],
-              ),
-        ],
-      ),
-      ...(tooLong
-        ? [h.p([h.Id(errorId), h.Class("m-0 flex items-center gap-2 text-meta text-fg-2"), h.Role("alert")], [dot(h, "error"), LENGTH_ERROR])]
-        : []),
-    ],
-  );
+  return h.form.class(`pointer-events-auto grid w-full gap-2 rounded-2xl border bg-raised py-2.5 ps-4 pe-2.5 shadow-[0_8px_24px_rgb(0_0_0/0.25)] transition-colors duration-160 ${tooLong ? "border-danger/60!" : "border-line-strong hover:border-line-hover focus-within:border-line-hover!"}`).on("submit", Message.SubmittedDraft()).children(h.label.attr("for", COMPOSER_ID).class("sr-only").children("message puterminator"), h.div.class("flex min-w-0 items-end gap-3").children(h.textarea.id(COMPOSER_ID).value(model.draft).attr("rows", "1").attr("placeholder", placeholder).attr("autocomplete", "off").attr("enterkeyhint", ENTER_INSERTS_NEWLINE ? "enter" : "send").attr("aria-invalid", tooLong ? "true" : undefined).attr("aria-describedby", tooLong ? errorId : undefined).class("block max-h-[160px] min-h-[32px] w-full resize-none border-0 bg-transparent p-0 py-1 text-[16px] leading-normal text-fg-strong caret-accent outline-none [field-sizing:content] placeholder:text-fg-3 focus-visible:outline-none pointer-fine:text-[15px]").on("input", ({ value }) => Message.UpdatedDraft({ value })).onMount(KeepComposerFocus({ handoff: model.composerHandoff })).on("focus", Message.FocusedComposer({ focused: true })).on("blur", Message.FocusedComposer({ focused: false })).on("keydown", ({ key, shift, alt, composing }) => (key === "Enter" && !ENTER_INSERTS_NEWLINE && !shift && !alt && !composing ? Message.SubmittedDraft() : undefined), { preventDefault: true }), (credits !== null && credits < LOW_CREDITS
+            ? [h.span.class("flex-none pb-1.5 text-meta text-fg-3 tabular-nums").attr("title", "credits left this month").children(`${fmt(credits)} credits left`)]
+            : []), busy
+            ? h.button.key("stop").attr("type", "button").disabled(model.stopping).attr("aria-label", model.stopping ? "stopping reply" : "stop reply").attr("title", "stop").class("hit btn btn-icon flex-none").on("click", Message.ClickedStop()).children(h.span.class("block size-2.5 rounded-[2px] bg-fg").attr("aria-hidden", "true"))
+            : h.button.key("send").attr("type", "submit").disabled(!canSend).attr("aria-label", "send").attr("title", "send").class("hit btn btn-icon btn-primary flex-none text-[16px] disabled:opacity-30").children(h.span.attr("aria-hidden", "true").children("↑"))), (tooLong
+        ? [h.p.id(errorId).class("m-0 flex items-center gap-2 text-meta text-fg-2").attr("role", "alert").children(dot(h, "error"), LENGTH_ERROR)]
+        : []));
 };
 
 const emptyThread = (h: H, model: Model) => {
   const enabled = isConnected(model.connection) && !isLocked(model);
 
-  return h.div(
-    [h.Id(THREAD_ID), h.Class("flex-1 overflow-y-auto overscroll-contain")],
-    [
-      h.div(
-        [h.Class(`${COLUMN} enter gap-8 pt-[16svh] pb-16`)],
-        [
-          h.div(
-            [h.Class("grid justify-items-start gap-4")],
-            [
-              art(h, "idle", 56),
-              h.h1([h.Class("m-0 font-display text-[36px] leading-[1.1] font-medium text-fg-strong")], [model.agent?.username ? `hi ${model.agent.username}.` : "hi."]),
-              h.p([h.Class("m-0 max-w-[52ch] text-fg-2")], [
-                "i’m puterminator. i read your put.io library, find junk and doubles, rename and sort files, play them and make download links. start here, or ask anything:",
-              ]),
-            ],
-          ),
-          h.div([h.Class("grid gap-3")], [starterRows(h, enabled), composer(h, model, "or ask puterminator…")]),
-          ...rulesElsewhere(h, model),
-          ...statusRows(h, model),
-        ],
-      ),
-    ],
-  );
+  return h.div.id(THREAD_ID).class("flex-1 overflow-y-auto overscroll-contain").children(h.div.class(`${COLUMN} enter gap-8 pt-[16svh] pb-16`).children(h.div.class("grid justify-items-start gap-4").children(art(h, "idle", 56), h.h1.class("m-0 font-display text-[36px] leading-[1.1] font-medium text-fg-strong").children(model.agent?.username ? `hi ${model.agent.username}.` : "hi."), h.p.class("m-0 max-w-[52ch] text-fg-2").children("i’m puterminator. i read your put.io library, find junk and doubles, rename and sort files, play them and make download links. start here, or ask anything:")), h.div.class("grid gap-3").children(starterRows(h, enabled), composer(h, model, "or ask puterminator…")), rulesElsewhere(h, model), statusRows(h, model)));
 };
 
 const threadPage = (h: H, model: Model) => {
@@ -693,7 +433,7 @@ const threadPage = (h: H, model: Model) => {
   const turns = toTurns(model.history, model.partial, busy);
 
   if (!model.synced)
-    return shell(h, model, [h.div([h.Id(THREAD_ID), h.Class("flex-1 overflow-y-auto")], [h.div([h.Class(`${COLUMN} pt-[10svh]`)], connectionNotice(h, model))])]);
+    return shell(h, model, [h.div.id(THREAD_ID).class("flex-1 overflow-y-auto").children(h.div.class(`${COLUMN} pt-[10svh]`).children(connectionNotice(h, model)))]);
 
   if (turns.length === 0) return shell(h, model, [emptyThread(h, model)]);
 
@@ -704,37 +444,20 @@ const threadPage = (h: H, model: Model) => {
   const pending = busy && last?.role === "user";
 
   return shell(h, model, [
-    h.div(
-      [h.Id(THREAD_ID), h.Class("flex-1 overflow-y-auto overscroll-contain [scroll-padding-bottom:56px]")],
-      [
-        h.div(
-          [h.Class(`${COLUMN} gap-9 pt-10 pb-14`)],
-          [
-            ...rulesElsewhere(h, model),
-            ...turns.map((t, i) =>
+    h.div.id(THREAD_ID).class("flex-1 overflow-y-auto overscroll-contain [scroll-padding-bottom:56px]").children(h.div.class(`${COLUMN} gap-9 pt-10 pb-14`).children(rulesElsewhere(h, model), turns.map((t, i) =>
               t.role === "user"
                 ? userView(h, t, busy && (t === last || t === turns.at(-2)))
                 : agentView(h, t, model, caretKey, busy && t === last, turns.slice(i + 1).some((u) => u.role === "user")),
-            ),
-            ...(pending ? [agentView(h, { key: "pending", role: "assistant", items: [] }, model, null, true)] : []),
-            ...statusRows(h, model),
-          ],
-        ),
-      ],
-    ),
-    h.div(
-      [h.Class("pointer-events-none relative -mt-10 flex-none bg-linear-to-b from-transparent to-bg to-35% pt-10 pb-[max(16px,env(safe-area-inset-bottom))]")],
-      [h.div([h.Class(COLUMN)], [composer(h, model, "reply…")])],
-    ),
+            ), (pending ? [agentView(h, { key: "pending", role: "assistant", items: [] }, model, null, true)] : []), statusRows(h, model))),
+    h.div.class("pointer-events-none relative -mt-10 flex-none bg-linear-to-b from-transparent to-bg to-35% pt-10 pb-[max(16px,env(safe-area-inset-bottom))]").children(h.div.class(COLUMN).children(composer(h, model, "reply…"))),
   ]);
 };
 
-export const view = (model: Model, h: H): Document => ({
-  title: "puterminator",
-  body: Session.match(model.session, {
+export const view = AppDef.view((h, model) =>
+  Session.match(model.session, {
     Loading: () => loadingView(h),
     SignedOut: ({ configured }) => (configured ? landingView(h, model) : signInView(h, "unconfigured")),
     Failed: () => signInView(h, "failed"),
     SignedIn: () => threadPage(h, model),
   }),
-});
+);
