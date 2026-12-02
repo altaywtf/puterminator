@@ -315,6 +315,8 @@ const FocusComposer = Command.make(
 );
 
 export const treeNodeId = (id: number) => `tree-${id}`;
+export const LIBRARY_ID = "library";
+export const ACCOUNT_BUTTON_ID = "account";
 export const FEEDBACK_TEXT_ID = "feedback-text";
 
 const FetchLinks = Command.make("FetchLinks", { args: { id: Schema.Finite } }, ({ id }) =>
@@ -331,6 +333,25 @@ const FetchLinks = Command.make("FetchLinks", { args: { id: Schema.Finite } }, (
 
 const CopyText = Command.make("CopyText", { args: { text: Schema.String } }, ({ text }) =>
   Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(Effect.ignore, Effect.as(Component.noop)),
+);
+
+const FocusDrawer = Command.make("FocusDrawer", { args: { open: Schema.Boolean, node: Schema.NullOr(Schema.Finite) } }, ({ open, node }) =>
+  Effect.sync(() => document.getElementById(LIBRARY_ID)?.contains(document.activeElement) === true).pipe(
+    Effect.tap(() => afterRender),
+    Effect.andThen((wasInside) =>
+      Effect.sync(() => {
+        if (open) {
+          const row = node === null ? null : document.getElementById(treeNodeId(node));
+          const target = row ?? document.getElementById(LIBRARY_ID)?.querySelector<HTMLElement>("[role=treeitem]");
+
+          target?.focus({ preventScroll: true });
+        } else if (wasInside || nothingFocused()) {
+          document.getElementById(ACCOUNT_BUTTON_ID)?.focus({ preventScroll: true });
+        }
+      }),
+    ),
+    Effect.as(Component.noop),
+  ),
 );
 
 const ScrollTreeNode = Command.make("ScrollTreeNode", { args: { id: Schema.Finite } }, ({ id }) =>
@@ -448,8 +469,8 @@ export const update = AppDef.update({
   ClickedRetryRun: ($, { plan }) => $.run(sendFrame({ type: "retry", plan })),
   ClickedUndoRun: ($, { plan }) => $.run(sendFrame({ type: "undo", plan })),
   ClickedNewThread: ($) => $.run(sendFrame({ type: "newThread" })),
-  ToggledTree: ($) => $.evolve({ treeOpen: (open) => !open }),
-  ClosedTree: ($) => $.evolve({ treeOpen: false }),
+  ToggledTree: ($) => $.evolve({ treeOpen: !$.model.treeOpen }).run(FocusDrawer.make({ open: !$.model.treeOpen, node: $.model.treeFocus })),
+  ClosedTree: ($) => ($.model.treeOpen ? $.evolve({ treeOpen: false }).run(FocusDrawer.make({ open: false, node: null })) : $.model),
   ToggledTreeNode: ($, { id }) =>
     $.evolve({ treeExpanded: (ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]), treeFocus: id }),
   RevealedFile: ($, { id }) => $.evolve({ treeOpen: true, treeFocus: id }).run(ScrollTreeNode.make({ id })),

@@ -16,6 +16,7 @@ import {
   isLocked,
   KeepComposerFocus,
   LENGTH_ERROR,
+  ACCOUNT_BUTTON_ID,
   AppDef,
   Message,
   Session,
@@ -90,7 +91,6 @@ const avatar = (h: H, username: string, url: string | null) =>
     : h.span.class("grid size-6 flex-none place-items-center rounded-full bg-raised text-[12px] font-medium text-fg-2 select-none").attr("aria-hidden", "true").children(username.slice(0, 1));
 
 const ACCOUNT_MENU_ID = "account-menu";
-const ACCOUNT_BUTTON_ID = "account";
 
 const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px] no-underline transition-colors duration-160";
 const MENU_ACTION = `${MENU_ROW} text-fg-2 hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg`;
