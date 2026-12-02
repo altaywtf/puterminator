@@ -1,12 +1,10 @@
 catalog:
-  effect: 4.1.5
-  "@effect/platform-browser": 4.1.5
-  "@effect/platform-node": 4.1.5
-  "@effect/platform-node-shared": 4.1.5
-  "@effect/sql-d1": 4.1.5
+  effect: 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/platform-node-shared": 4.2.0
+  "@effect/sql-d1": 4.2.0
 overrides:
   effect: "catalog:"
-  "@effect/platform-browser": "catalog:"
   "@effect/platform-node": "catalog:"
   "@effect/platform-node-shared": "catalog:"
   "@effect/sql-d1": "catalog:"
@@ -35,3 +33,7 @@ minimumReleaseAgeExclude:
   - alchemy@2.0.0-beta.85
   - "@putdotio/*"
   - "@uinaf/*"
+  - "@effect/platform-node-shared@4.2.0"
+  - "@effect/platform-node@4.2.0"
+  - effect@4.2.0
+  - "@effect/sql-d1@4.2.0"

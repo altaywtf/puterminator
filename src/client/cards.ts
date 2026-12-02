@@ -1,5 +1,6 @@
 import { Match, Option, Schema } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import type { Audit } from "../shared/audit";
 import { Feedback, FileFlag } from "../shared/contract";
 import { Plan, Question } from "../shared/actions";
@@ -14,7 +15,9 @@ import { Message } from "./main";
 import type { Model } from "./main";
 import { auditOf, fmt, size } from "./steps";
 
-type H = HtmlBuilder<Message>;
+type H = Html.H<Message>;
+
+type El = View.Content<Message>;
 
 /** All a card reads from the app: which toggles are open, the last scan, the plans and rules, whether a reply is running, and fetched download links. */
 export type Ctx = Pick<Model, "expanded" | "library" | "plans" | "rules"> & { agent?: Model["agent"]; links?: Model["links"]; drafts?: Model["drafts"] };
@@ -29,56 +32,34 @@ export const isPlayable = (n: Node) => has(n, FileFlag.video) && isRegular(n);
 
 /** A sunk mono block, like terminal output; diffs, listings and the score report all sit in one.
     `last` ends the card with it, so a card with nothing under its output has no empty strip. */
-export const term = (h: H, children: Array<Html>, last = false) =>
-  h.div(
-    [h.Class(`-mx-5 grid overflow-x-auto border-t border-line bg-sunk py-2 font-mono text-mono leading-[1.7] max-[480px]:-mx-4 ${last ? "-mb-4" : "border-b"}`)],
-    children,
-  );
+export const term = (h: H, children: Array<El>, last = false) =>
+  h.div.class(`-mx-5 grid overflow-x-auto border-t border-line bg-sunk py-2 font-mono text-mono leading-[1.7] max-[480px]:-mx-4 ${last ? "-mb-4" : "border-b"}`).children(children);
 
 const nameLink = (h: H, n: Node, cls = "") => {
   const text = isFolder(n) ? `${n.name}/` : n.name;
 
   return isRegular(n)
-    ? h.a(
-        [h.Href(putioUrl(n.id)), h.Target("_blank"), h.Rel("noopener noreferrer"), h.Title(`${n.path} · open on put.io`), h.Class(`truncate no-underline transition-colors duration-160 hover:text-accent ${cls}`)],
-        [text],
-      )
-    : h.span([h.Class(`truncate ${cls}`), h.Title(n.path)], [text]);
+    ? h.a.attr("href", putioUrl(n.id)).attr("target", "_blank").attr("rel", "noopener noreferrer").attr("title", `${n.path} · open on put.io`).class(`truncate no-underline transition-colors duration-160 hover:text-accent ${cls}`).children(text)
+    : h.span.class(`truncate ${cls}`).attr("title", n.path).children(text);
 };
 
 const lsRow = (h: H, n: Node, note: string | null = null) =>
-  h.li([h.Class("grid grid-cols-[9ch_1.5ch_minmax(0,1fr)_auto] items-baseline gap-x-2 px-3 hover:bg-hover")], [
-    h.span([h.Class("text-end whitespace-nowrap text-fg-3 tabular-nums")], [bytes(n)]),
-    isPlayable(n)
-      ? h.button(
-          [h.Type("button"), h.Class("hit text-fg-4 transition-colors duration-160 hover:text-accent focus-visible:text-accent"), h.AriaLabel(`play ${n.name}`), h.Title("play"), h.OnClick(Message.OpenedPlayer({ id: n.id, name: n.name }))],
-          ["▶"],
-        )
-      : h.span([], []),
-    nameLink(h, n, isFolder(n) ? "text-fg-2" : "text-fg"),
-    h.span([h.Class("max-w-[24ch] truncate text-fg-4 max-[520px]:hidden")], [note ?? ""]),
-  ]);
+  h.li.class("grid grid-cols-[9ch_1.5ch_minmax(0,1fr)_auto] items-baseline gap-x-2 px-3 hover:bg-hover").children(h.span.class("text-end whitespace-nowrap text-fg-3 tabular-nums").children(bytes(n)), isPlayable(n)
+      ? h.button.attr("type", "button").class("hit text-fg-4 transition-colors duration-160 hover:text-accent focus-visible:text-accent").attr("aria-label", `play ${n.name}`).attr("title", "play").on("click", Message.OpenedPlayer({ id: n.id, name: n.name })).children("▶")
+      : h.span, nameLink(h, n, isFolder(n) ? "text-fg-2" : "text-fg"), h.span.class("max-w-[24ch] truncate text-fg-4 max-[520px]:hidden").children(note ?? ""));
 
 const showMore = (h: H, key: string, open: boolean, hidden: number) =>
   hidden <= 0
     ? []
     : [
-        h.button(
-          [
-            h.Type("button"),
-            h.Class("hit w-fit px-3 text-start text-fg-3 transition-colors duration-160 hover:text-fg"),
-            h.AriaExpanded(open),
-            h.OnClick(Message.ToggledStep({ key })),
-          ],
-          [open ? "show fewer" : `… ${fmt(hidden)} more`],
-        ),
+        h.button.attr("type", "button").class("hit w-fit px-3 text-start text-fg-3 transition-colors duration-160 hover:text-fg").attr("aria-expanded", (open ? "true" : "false")).on("click", Message.ToggledStep({ key })).children(open ? "show fewer" : `… ${fmt(hidden)} more`),
       ];
 
 const lsList = (h: H, ctx: Ctx, key: string, rows: Array<[Node, string | null]>) => {
   const open = ctx.expanded.includes(key);
 
   return [
-    h.ul([h.Class("m-0 grid list-none p-0")], (open ? rows : rows.slice(0, ROWS)).map(([n, note]) => lsRow(h, n, note))),
+    h.ul.class("m-0 grid list-none p-0").children((open ? rows : rows.slice(0, ROWS)).map(([n, note]) => lsRow(h, n, note))),
     ...showMore(h, key, open, rows.length - ROWS),
   ];
 };
@@ -87,17 +68,12 @@ type Tab = "junk" | "duplicates" | "unplayed";
 
 /** A 2px track: how much of the whole one thing is. */
 export const shareBar = (h: H, share: number, tone = "bg-accent/70") =>
-  h.span([h.Class("block h-0.5 w-full overflow-hidden rounded-full bg-line"), h.AriaHidden(true)], [
-    h.i([h.Class(`block h-full rounded-full ${tone}`), h.Style({ width: `${Math.min(100, Math.max(1.5, share * 100))}%` })], []),
-  ]);
+  h.span.class("block h-0.5 w-full overflow-hidden rounded-full bg-line").attr("aria-hidden", "true").children(h.i.class(`block h-full rounded-full ${tone}`).style({ width: `${Math.min(100, Math.max(1.5, share * 100))}%` }));
 
 const blocks = (h: H, share: number, width: number, tone = "text-accent/80") => {
   const full = Math.max(share > 0 ? 1 : 0, Math.round(Math.min(1, share) * width));
 
-  return h.span([h.Class("whitespace-pre"), h.AriaHidden(true)], [
-    h.span([h.Class(tone)], ["▇".repeat(full)]),
-    h.span([h.Class("text-fg-4/40")], ["░".repeat(width - full)]),
-  ]);
+  return h.span.class("whitespace-pre").attr("aria-hidden", "true").children(h.span.class(tone).children("▇".repeat(full)), h.span.class("text-fg-4/40").children("░".repeat(width - full)));
 };
 
 const auditLines = (h: H, ctx: Ctx, ix: Index | null, key: string, a: Audit) => {
@@ -143,22 +119,8 @@ const auditLines = (h: H, ctx: Ctx, ix: Index | null, key: string, a: Audit) => 
             const open = ctx.expanded.includes(tabKey(t));
 
             return [
-              h.button(
-                [
-                  h.Type("button"),
-                  h.AriaExpanded(open),
-                  h.Class("grid grid-cols-[1.5ch_13ch_9ch_9ch_minmax(0,1fr)] items-baseline gap-x-2 px-3 text-start hover:bg-hover max-[520px]:grid-cols-[1.5ch_minmax(0,1fr)_auto_auto]"),
-                  h.OnClick(Message.ToggledStep({ key: tabKey(t) })),
-                ],
-                [
-                  h.span([h.Class("text-fg-4"), h.AriaHidden(true)], [open ? "▾" : "▸"]),
-                  h.span([h.Class("truncate text-fg")], [label]),
-                  h.span([h.Class("text-end whitespace-nowrap text-fg-3 tabular-nums")], [count]),
-                  h.span([h.Class("text-end whitespace-nowrap text-fg-3 tabular-nums")], [size(bytes)]),
-                  h.span([h.Class("overflow-hidden ps-2 max-[520px]:hidden")], [blocks(h, bytes / Math.max(1, a.totals.bytes), 20)]),
-                ],
-              ),
-              ...(open ? [h.div([h.Class("grid ps-[3ch] pb-1")], lsList(h, ctx, `${tabKey(t)}.all`, rows(t)))] : []),
+              h.button.attr("type", "button").attr("aria-expanded", (open ? "true" : "false")).class("grid grid-cols-[1.5ch_13ch_9ch_9ch_minmax(0,1fr)] items-baseline gap-x-2 px-3 text-start hover:bg-hover max-[520px]:grid-cols-[1.5ch_minmax(0,1fr)_auto_auto]").on("click", Message.ToggledStep({ key: tabKey(t) })).children(h.span.class("text-fg-4").attr("aria-hidden", "true").children(open ? "▾" : "▸"), h.span.class("truncate text-fg").children(label), h.span.class("text-end whitespace-nowrap text-fg-3 tabular-nums").children(count), h.span.class("text-end whitespace-nowrap text-fg-3 tabular-nums").children(size(bytes)), h.span.class("overflow-hidden ps-2 max-[520px]:hidden").children(blocks(h, bytes / Math.max(1, a.totals.bytes), 20))),
+              ...(open ? [h.div.class("grid ps-[3ch] pb-1").children(lsList(h, ctx, `${tabKey(t)}.all`, rows(t)))] : []),
             ];
           }),
           true,
@@ -194,57 +156,22 @@ const scoreCard = (h: H, ctx: Ctx, a: Audit, uid: string, live: boolean) => {
   const worstName = mood !== "asleep" && worst < 100 && a.score < CLEAN_SCORE ? subs.find((s) => s[1] === worst)?.[0] : undefined;
   const verdict = [MOOD_LINE[mood], ...(worstName ? [`${worstName} needs the most work.`] : []), ...(a.truncated ? ["partial scan."] : [])].join(" ");
 
-  return h.section(
-    [
-      h.Class(`${live ? "enter" : ""} grid gap-4 overflow-hidden rounded-xl border border-line bg-raised px-5 pt-4 pb-4 max-[480px]:px-4`),
-      h.AriaLabel("library score"),
-      h.DataAttribute("testid", "score-card"),
-    ],
-    [
-      h.div(
-        [h.Class("grid grid-cols-[minmax(0,1fr)_auto] items-start gap-6")],
-        [
-          h.div(
-            [h.Class("grid min-w-0 gap-2")],
-            [
-              mood === "asleep"
-                ? h.span([h.Class("font-display text-[40px] leading-[0.8] font-medium text-fg-3")], ["empty"])
-                : h.span(
-                    [h.Class("flex items-baseline gap-2"), h.Role("img"), h.AriaLabel(`library score ${a.score} out of 100`)],
-                    [
-                      h.span([h.Class("font-display text-[40px] leading-[0.8] font-medium text-accent tabular-nums")], [`${a.score}`]),
-                      h.span([h.Class("font-display text-[16px] leading-none text-fg-3")], ["/100"]),
-                    ],
-                  ),
-              h.p([h.Class("m-0 max-w-[48ch] text-[14px] text-fg-2")], [verdict]),
-            ],
-          ),
-          art(h, mood, 40),
-        ],
-      ),
-      ...auditLines(h, ctx, libraryIndex(ctx.library), uid, a),
-    ],
-  );
+  return h.section.class(`${live ? "enter" : ""} grid gap-4 overflow-hidden rounded-xl border border-line bg-raised px-5 pt-4 pb-4 max-[480px]:px-4`).attr("aria-label", "library score").attr("data-testid", "score-card").children(h.div.class("grid grid-cols-[minmax(0,1fr)_auto] items-start gap-6").children(h.div.class("grid min-w-0 gap-2").children(mood === "asleep"
+                ? h.span.class("font-display text-[40px] leading-[0.8] font-medium text-fg-3").children("empty")
+                : h.span.class("flex items-baseline gap-2").attr("role", "img").attr("aria-label", `library score ${a.score} out of 100`).children(h.span.class("font-display text-[40px] leading-[0.8] font-medium text-accent tabular-nums").children(`${a.score}`), h.span.class("font-display text-[16px] leading-none text-fg-3").children("/100")), h.p.class("m-0 max-w-[48ch] text-[14px] text-fg-2").children(verdict)), art(h, mood, 40)), auditLines(h, ctx, libraryIndex(ctx.library), uid, a));
 };
 
-export const panel = (h: H, label: string, live: boolean, children: Array<Html>) =>
-  h.section([h.Class(`${live ? "enter" : ""} grid gap-3 overflow-hidden rounded-xl border border-line bg-raised px-5 pt-3 pb-4 max-[480px]:px-4`), h.AriaLabel(label)], children);
+export const panel = (h: H, label: string, live: boolean, children: Array<El>) =>
+  h.section.class(`${live ? "enter" : ""} grid gap-3 overflow-hidden rounded-xl border border-line bg-raised px-5 pt-3 pb-4 max-[480px]:px-4`).attr("aria-label", label).children(children);
 
 /** A terminal window's title line: small, mono, quiet; the output below carries the weight. */
 export const cardHead = (h: H, title: string, meta: string) =>
-  h.div([h.Class("flex min-w-0 items-baseline justify-between gap-4 font-mono text-mono")], [
-    h.span([h.Class("truncate text-fg-2")], [title]),
-    h.span([h.Class("flex-none text-fg-4 tabular-nums")], [meta]),
-  ]);
+  h.div.class("flex min-w-0 items-baseline justify-between gap-4 font-mono text-mono").children(h.span.class("truncate text-fg-2").children(title), h.span.class("flex-none text-fg-4 tabular-nums").children(meta));
 
 const duRow = (h: H, n: Node, max: number) =>
-  h.li([h.Class("grid grid-cols-[9ch_16ch_minmax(0,1fr)] items-baseline gap-x-3 px-3 hover:bg-hover max-[480px]:grid-cols-[9ch_8ch_minmax(0,1fr)]")], [
-    h.span([h.Class("text-end whitespace-nowrap text-fg-3 tabular-nums")], [bytes(n)]),
-    h.span([h.Class("overflow-hidden")], [blocks(h, max > 0 ? n.size / max : 0, 16, isFolder(n) ? "text-fg-3" : "text-accent/80")]),
-    nameLink(h, n, isFolder(n) ? "text-fg" : "text-fg-2"),
-  ]);
+  h.li.class("grid grid-cols-[9ch_16ch_minmax(0,1fr)] items-baseline gap-x-3 px-3 hover:bg-hover max-[480px]:grid-cols-[9ch_8ch_minmax(0,1fr)]").children(h.span.class("text-end whitespace-nowrap text-fg-3 tabular-nums").children(bytes(n)), h.span.class("overflow-hidden").children(blocks(h, max > 0 ? n.size / max : 0, 16, isFolder(n) ? "text-fg-3" : "text-accent/80")), nameLink(h, n, isFolder(n) ? "text-fg" : "text-fg-2"));
 
-const folderCard = (h: H, ctx: Ctx, key: string, out: ListFolderOutput, live: boolean): Html | null => {
+const folderCard = (h: H, ctx: Ctx, key: string, out: ListFolderOutput, live: boolean): El | null => {
   const ix = libraryIndex(ctx.library);
 
   if (!ix) return null;
@@ -266,13 +193,13 @@ const folderCard = (h: H, ctx: Ctx, key: string, out: ListFolderOutput, live: bo
   return panel(h, "folder", live, [
     cardHead(h, folder ? `${folder.name}/` : ix.rootName, `${fmt(out.count)} ${out.count === 1 ? "item" : "items"} · ${size(total)}`),
     term(h, [
-      h.ul([h.Class("m-0 grid list-none p-0")], (all ? nodes : nodes.slice(0, ROWS)).map((n) => duRow(h, n, nodes[0]?.size ?? 0))),
+      h.ul.class("m-0 grid list-none p-0").children((all ? nodes : nodes.slice(0, ROWS)).map((n) => duRow(h, n, nodes[0]?.size ?? 0))),
       ...showMore(h, moreKey, all, nodes.length - ROWS),
     ], true),
   ]);
 };
 
-const searchCard = (h: H, ctx: Ctx, key: string, out: SearchFilesOutput, live: boolean): Html | null => {
+const searchCard = (h: H, ctx: Ctx, key: string, out: SearchFilesOutput, live: boolean): El | null => {
   const ix = libraryIndex(ctx.library);
 
   if (!ix) return null;
@@ -301,10 +228,10 @@ const linkName = (url: string) => {
   }
 };
 
-const linksCard = (h: H, ctx: Ctx, out: DownloadLinksOutput, live: boolean): Html => {
+const linksCard = (h: H, ctx: Ctx, out: DownloadLinksOutput, live: boolean): El => {
   const entry = ctx.links?.[out.id];
   const meta = out.files === null ? "put.io is on it" : `${fmt(out.files)} ${out.files === 1 ? "file" : "files"}`;
-  const ask = (label: string) => h.button([h.Type("button"), h.Class("btn btn-sm justify-self-start"), h.OnClick(Message.ClickedLinks({ id: out.id }))], [label]);
+  const ask = (label: string) => h.button.attr("type", "button").class("btn btn-sm justify-self-start").on("click", Message.ClickedLinks({ id: out.id })).children(label);
 
   const body =
     entry === undefined
@@ -313,20 +240,14 @@ const linksCard = (h: H, ctx: Ctx, out: DownloadLinksOutput, live: boolean): Htm
           Match.discriminatorsExhaustive("state")({
             done: ({ links }) => [
               term(h, [
-                h.ul(
-                  [h.Class("m-0 grid list-none p-0")],
-                  links.map((url) =>
-                    h.li([h.Class("flex min-w-0 items-baseline gap-2 px-3 hover:bg-hover")], [
-                      h.span([h.Class("flex-none text-fg-4"), h.AriaHidden(true)], ["↓"]),
-                      h.a([h.Href(url), h.Rel("noopener noreferrer"), h.Class("min-w-0 truncate text-fg no-underline transition-colors duration-160 hover:text-accent")], [linkName(url)]),
-                    ]),
-                  ),
-                ),
+                h.ul.class("m-0 grid list-none p-0").children(links.map((url) =>
+                    h.li.class("flex min-w-0 items-baseline gap-2 px-3 hover:bg-hover").children(h.span.class("flex-none text-fg-4").attr("aria-hidden", "true").children("↓"), h.a.attr("href", url).attr("rel", "noopener noreferrer").class("min-w-0 truncate text-fg no-underline transition-colors duration-160 hover:text-accent").children(linkName(url))),
+                  )),
               ], true),
-              h.button([h.Type("button"), h.Class("btn btn-sm justify-self-start"), h.OnClick(Message.ClickedCopyLinks({ id: out.id }))], ["copy all links"]),
+              h.button.attr("type", "button").class("btn btn-sm justify-self-start").on("click", Message.ClickedCopyLinks({ id: out.id })).children("copy all links"),
             ],
-            loading: () => [h.p([h.Class("m-0 font-mono text-mono text-fg-3"), h.Role("status")], ["asking put.io…"])],
-            failed: ({ message }) => [h.p([h.Class("m-0 font-mono text-mono text-warn"), h.Role("alert")], [message]), ask("try again")],
+            loading: () => [h.p.class("m-0 font-mono text-mono text-fg-3").attr("role", "status").children("asking put.io…")],
+            failed: ({ message }) => [h.p.class("m-0 font-mono text-mono text-warn").attr("role", "alert").children(message), ask("try again")],
           }),
         );
 
@@ -342,29 +263,23 @@ const decodeLayout = Schema.decodeUnknownOption(Schema.fromJsonString(LayoutOutp
 const decodeFreeSpace = Schema.decodeUnknownOption(Schema.fromJsonString(FreeSpaceOutput));
 const decodeFeedback = Schema.decodeUnknownOption(Schema.fromJsonString(Feedback));
 
-const feedbackCard = (h: H, ctx: Ctx, key: string, f: Feedback, live: boolean): Html => {
+const feedbackCard = (h: H, ctx: Ctx, key: string, f: Feedback, live: boolean): El => {
   const entry = ctx.drafts?.[key];
   const sending = entry?.state === "sending";
 
-  const actions = h.div([h.Class("flex items-center gap-2")], [
-    h.button(
-      [h.Type("button"), h.Disabled(sending), h.Class("btn btn-sm btn-primary"), h.OnClick(Message.ClickedSendDraft({ key, kind: f.kind, text: f.text }))],
-      [sending ? "sending…" : "send"],
-    ),
-    h.button([h.Type("button"), h.Disabled(sending), h.Class("btn btn-sm border-transparent text-fg-2"), h.OnClick(Message.ClickedFeedback({ kind: f.kind, text: f.text, draft: key }))], ["edit"]),
-  ]);
+  const actions = h.div.class("flex items-center gap-2").children(h.button.attr("type", "button").disabled(sending).class("btn btn-sm btn-primary").on("click", Message.ClickedSendDraft({ key, kind: f.kind, text: f.text })).children(sending ? "sending…" : "send"), h.button.attr("type", "button").disabled(sending).class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClickedFeedback({ kind: f.kind, text: f.text, draft: key })).children("edit"));
 
   return panel(h, "feedback draft", live, [
     cardHead(h, f.kind === "bug" ? "bug report" : "feature request", entry?.state === "sent" ? "sent" : "draft"),
-    h.p([h.Class("m-0 line-clamp-6 whitespace-pre-wrap text-[13px] leading-[1.6] text-fg-2")], [f.text]),
-    ...(entry?.state === "sent" ? [] : [h.p([h.Class("m-0 text-meta leading-[1.6] text-fg-3")], ["sending shares your put.io username and email with the maintainer, so they can write back."])]),
+    h.p.class("m-0 line-clamp-6 whitespace-pre-wrap text-[13px] leading-[1.6] text-fg-2").children(f.text),
+    ...(entry?.state === "sent" ? [] : [h.p.class("m-0 text-meta leading-[1.6] text-fg-3").children("sending shares your put.io username and email with the maintainer, so they can write back.")]),
     ...(entry === undefined
       ? [actions]
       : Match.value(entry).pipe(
           Match.discriminatorsExhaustive("state")({
             sending: () => [actions],
-            sent: () => [h.p([h.Class("m-0 font-mono text-mono text-fg-3"), h.Role("status")], ["thanks. it’s on its way."])],
-            failed: ({ message }) => [h.p([h.Class("m-0 font-mono text-mono text-warn"), h.Role("alert")], [message]), actions],
+            sent: () => [h.p.class("m-0 font-mono text-mono text-fg-3").attr("role", "status").children("thanks. it’s on its way.")],
+            failed: ({ message }) => [h.p.class("m-0 font-mono text-mono text-warn").attr("role", "alert").children(message), actions],
           }),
         )),
   ]);
@@ -372,9 +287,9 @@ const feedbackCard = (h: H, ctx: Ctx, key: string, f: Feedback, live: boolean): 
 
 type Call = { readonly key: string; readonly id: string };
 
-type Card = (h: H, ctx: Ctx, call: Call, output: string, live: boolean, settled: boolean) => Html | null;
+type Card = (h: H, ctx: Ctx, call: Call, output: string, live: boolean, settled: boolean) => El | null;
 
-const planOrRun = (h: H, ctx: Ctx, plan: Plan, live: boolean): Html => {
+const planOrRun = (h: H, ctx: Ctx, plan: Plan, live: boolean): El => {
   const record = ctx.plans[plan.id];
 
   if (record?.status === "discarded") return discardedLine(h, plan);
@@ -414,5 +329,5 @@ const CARDS = {
 const hasCard = (name: string): name is keyof typeof CARDS => Object.hasOwn(CARDS, name);
 
 /** The card for a finished tool call, or null when the tool has none or its output doesn't decode. */
-export const toolCard = (h: H, ctx: Ctx, tool: Call & { name: string; output: string | null }, live: boolean, settled = false): Html | null =>
+export const toolCard = (h: H, ctx: Ctx, tool: Call & { name: string; output: string | null }, live: boolean, settled = false): El | null =>
   hasCard(tool.name) && tool.output !== null ? CARDS[tool.name](h, ctx, tool, tool.output, live, settled) : null;

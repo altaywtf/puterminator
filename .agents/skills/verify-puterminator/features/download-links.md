@@ -21,7 +21,7 @@ Preconditions:
 
 - **Ask.** Send `download links for my biggest files`. Wait for `getByRole('region', { name: 'download links' })`. The card reads `3 files` and has a `show links` button.
 - **Check the job.** Run `$V writes`. It prints `POST /v2/download_links/create file_ids=1128,1028,1026`.
-- **Show links.** Run `$V pw click "getByRole('region', { name: 'download links' }).getByRole('button', { name: 'show links' })"`, then wait for `getByRole('link', { name: 'Heat.1995.2160p.WEB-DL.mkv' })`. Three links point at `https://dl.example.put.io/files/<id>/<name>`, and a `copy all links` button appears.
+- **Show links.** Run `$V pw click "getByRole('region', { name: 'download links' }).getByRole('button', { name: 'show links' })"`, then wait for `getByRole('link', { name: 'Haze.1995.2160p.WEB-DL.mkv' })`. Three links point at `https://dl.example.put.io/files/<id>/<name>`, and a `copy all links` button appears.
 - **Proof.** Snapshot the `download links` region before and after `show links`, and save the `$V writes` line.
 
 ## Gotchas

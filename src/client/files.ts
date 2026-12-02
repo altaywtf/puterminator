@@ -1,80 +1,36 @@
-import { Option } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import { FileFlag } from "../shared/contract";
 import { has, isFolder, isRegular, libraryIndex, putioUrl } from "./library";
 import type { Index, Node } from "./library";
-import { Message, PLAYER_CLOSE_ID, PLAYER_ID, treeNodeId } from "./main";
+import { Mount } from "effect/ui";
+import { AttachHls, Message, PLAYER_CLOSE_ID, PLAYER_ID, treeNodeId } from "./main";
 import type { Model } from "./main";
 import { bytes, isPlayable } from "./cards";
 import { fmt, size } from "./steps";
 
-type H = HtmlBuilder<Message>;
+type H = Html.H<Message>;
+
+type El = View.Content<Message>;
 
 const TREE_CAP = 300;
 
-const putioLink = (h: H, n: Node): Html =>
+const putioLink = (h: H, n: Node): El =>
   isRegular(n)
-    ? h.a(
-        [
-          h.Href(putioUrl(n.id)),
-          h.Target("_blank"),
-          h.Rel("noopener noreferrer"),
-          h.Class("hit text-fg-4 transition-colors duration-160 hover:text-fg"),
-          h.AriaLabel(`open ${n.name} on put.io`),
-          h.Title("open on put.io"),
-        ],
-        ["↗"],
-      )
-    : h.span([], []);
+    ? h.a.attr("href", putioUrl(n.id)).attr("target", "_blank").attr("rel", "noopener noreferrer").class("hit text-fg-4 transition-colors duration-160 hover:text-fg").attr("aria-label", `open ${n.name} on put.io`).attr("title", "open on put.io").children("↗")
+    : h.span;
 
-const treeRow = (h: H, model: Model, ix: Index, n: Node, prefix: string, last: boolean): Array<Html> => {
+const treeRow = (h: H, model: Model, ix: Index, n: Node, prefix: string, last: boolean): Array<El> => {
   const folder = isFolder(n);
   const open = folder && model.treeExpanded.includes(n.id);
   const focused = model.treeFocus === n.id;
   const note = [...(n.junk > 0 ? [`${fmt(n.junk)} junk`] : []), ...(n.unplayed > 0 && folder ? [`${fmt(n.unplayed)} unplayed`] : [])].join(", ");
 
-  const row = h.div(
-    [
-      h.Id(treeNodeId(n.id)),
-      h.Role("treeitem"),
-      h.AriaLevel(n.depth),
-      ...(folder ? [h.AriaExpanded(open)] : []),
-      h.Tabindex(-1),
-      h.Class(
-        `group grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-4 outline-none hover:bg-hover focus-visible:bg-hover ${focused ? "bg-hover shadow-[inset_2px_0_0_var(--accent)]" : ""}`,
-      ),
-    ],
-    [
-      h.button(
-        [
-          h.Type("button"),
-          h.Class("flex min-w-0 items-baseline text-start whitespace-pre"),
-          h.OnClick(folder ? Message.ToggledTreeNode({ id: n.id }) : Message.RevealedFile({ id: n.id })),
-        ],
-        [
-          h.span([h.Class("flex-none text-fg-4/60"), h.AriaHidden(true)], [`${prefix}${last ? "└─ " : "├─ "}`]),
-          h.span([h.Class("flex-none text-fg-4"), h.AriaHidden(true)], [folder ? (open ? "▾ " : "▸ ") : ""]),
-          h.span([h.Class(`min-w-0 truncate ${folder ? "text-fg" : has(n, FileFlag.junk) ? "text-fg-4" : "text-fg-2"}`)], [folder ? `${n.name}/` : n.name]),
-          ...(note ? [h.span([h.Class("ms-2 min-w-0 shrink-[999] truncate text-fg-4 max-[480px]:hidden")], [`# ${note}`])] : []),
-        ],
-      ),
-      h.div(
-        [h.Class("flex items-baseline gap-3")],
-        [
-          h.span([h.Class("text-fg-3 tabular-nums")], [isRegular(n) ? bytes(n) : "shared"]),
-          ...(isPlayable(n)
+  const row = h.div.id(treeNodeId(n.id)).attr("role", "treeitem").attr("aria-level", String(n.depth)).attr("aria-expanded", folder ? (open ? "true" : "false") : undefined).attr("tabindex", String(-1)).class(`group grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-4 outline-none hover:bg-hover focus-visible:bg-hover ${focused ? "bg-hover shadow-[inset_2px_0_0_var(--accent)]" : ""}`).children(h.button.attr("type", "button").class("flex min-w-0 items-baseline text-start whitespace-pre").on("click", folder ? Message.ToggledTreeNode({ id: n.id }) : Message.RevealedFile({ id: n.id })).children(h.span.class("flex-none text-fg-4/60").attr("aria-hidden", "true").children(`${prefix}${last ? "└─ " : "├─ "}`), h.span.class("flex-none text-fg-4").attr("aria-hidden", "true").children(folder ? (open ? "▾ " : "▸ ") : ""), h.span.class(`min-w-0 truncate ${folder ? "text-fg" : has(n, FileFlag.junk) ? "text-fg-4" : "text-fg-2"}`).children(folder ? `${n.name}/` : n.name), (note ? [h.span.class("ms-2 min-w-0 shrink-[999] truncate text-fg-4 max-[480px]:hidden").children(`# ${note}`)] : [])), h.div.class("flex items-baseline gap-3").children(h.span.class("text-fg-3 tabular-nums").children(isRegular(n) ? bytes(n) : "shared"), (isPlayable(n)
             ? [
-                h.button(
-                  [h.Type("button"), h.Class("hit text-fg-4 transition-colors duration-160 hover:text-accent"), h.AriaLabel(`play ${n.name}`), h.Title("play"), h.OnClick(Message.OpenedPlayer({ id: n.id, name: n.name }))],
-                  ["▶"],
-                ),
+                h.button.attr("type", "button").class("hit text-fg-4 transition-colors duration-160 hover:text-accent").attr("aria-label", `play ${n.name}`).attr("title", "play").on("click", Message.OpenedPlayer({ id: n.id, name: n.name })).children("▶"),
               ]
-            : []),
-          putioLink(h, n),
-        ],
-      ),
-    ],
-  );
+            : []), putioLink(h, n)));
 
   if (!open) return [row];
   const kids = n.children.map((c) => ix.nodes.get(c)).filter((c) => c !== undefined);
@@ -87,10 +43,7 @@ const treeRow = (h: H, model: Model, ix: Index, n: Node, prefix: string, last: b
     ...shown.flatMap((c, i) => treeRow(h, model, ix, c, inner, i === shown.length - 1 && shown.length === kids.length)),
     ...(shown.length < kids.length
       ? [
-          h.button(
-            [h.Type("button"), h.Class("px-4 text-start whitespace-pre text-fg-4 transition-colors duration-160 hover:text-accent"), h.OnClick(Message.ToggledStep({ key: allKey }))],
-            [`${inner}└─ … ${fmt(kids.length - shown.length)} more`],
-          ),
+          h.button.attr("type", "button").class("px-4 text-start whitespace-pre text-fg-4 transition-colors duration-160 hover:text-accent").on("click", Message.ToggledStep({ key: allKey })).children(`${inner}└─ … ${fmt(kids.length - shown.length)} more`),
         ]
       : []),
   ];
@@ -107,43 +60,10 @@ export const treeDrawer = (h: H, model: Model) => {
   return [
     ...(open
       ? [
-          h.button(
-            [
-              h.Type("button"),
-              h.Tabindex(-1),
-              h.AriaLabel("close library"),
-              h.Class("fixed inset-0 z-20 cursor-default bg-black/60 min-[1180px]:hidden"),
-              h.OnClick(Message.ClosedTree()),
-            ],
-            [],
-          ),
+          h.button.attr("type", "button").attr("tabindex", String(-1)).attr("aria-label", "close library").class("fixed inset-0 z-20 cursor-default bg-black/60 min-[1180px]:hidden").on("click", Message.ClosedTree()),
         ]
       : []),
-    h.aside(
-      [
-        h.AriaLabel("library"),
-        h.AriaHidden(!open),
-        ...(open ? [] : [h.Inert(true)]),
-        h.Class(
-          `fixed top-14 right-0 bottom-0 z-30 flex w-[420px] max-w-full flex-col border-s border-t border-line bg-bg shadow-[-16px_0_40px_rgb(0_0_0/0.35)] transition-transform duration-220 ease-snappy ${open ? "translate-x-0" : "translate-x-full"}`,
-        ),
-        h.OnKeyDownPreventDefault((key) => (key === "Escape" && open ? Option.some(Message.ClosedTree()) : Option.none())),
-      ],
-      [
-        h.div(
-          [h.Class("flex items-baseline gap-3 border-b border-line px-4 py-3 font-mono text-mono")],
-          [
-            h.span([h.Class("min-w-0 grow truncate text-fg-2")], [`$ tree ${ix.rootName}`]),
-            h.span([h.Class("flex-none text-fg-4 tabular-nums")], [size(ix.total)]),
-            h.button([h.Type("button"), h.Class("hit text-fg-3 hover:text-fg"), h.AriaLabel("close library"), h.OnClick(Message.ClosedTree())], ["esc"]),
-          ],
-        ),
-        h.div(
-          [h.Role("tree"), h.AriaLabel(`${ix.rootName} tree`), h.Class("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-sunk py-2 font-mono text-mono leading-[1.8]")],
-          tops.flatMap((n, i) => treeRow(h, model, ix, n, "", i === tops.length - 1)),
-        ),
-      ],
-    ),
+    h.aside.attr("aria-label", "library").attr("aria-hidden", (!open ? "true" : "false")).attr("inert", !(open) ? "" : undefined).class(`fixed top-14 right-0 bottom-0 z-30 flex w-[420px] max-w-full flex-col border-s border-t border-line bg-bg shadow-[-16px_0_40px_rgb(0_0_0/0.35)] transition-transform duration-220 ease-snappy ${open ? "translate-x-0" : "translate-x-full"}`).on("keydown", ({ key }) => (key === "Escape" && open ? Message.ClosedTree() : undefined), { preventDefault: true }).children(h.div.class("flex items-baseline gap-3 border-b border-line px-4 py-3 font-mono text-mono").children(h.span.class("min-w-0 grow truncate text-fg-2").children(`$ tree ${ix.rootName}`), h.span.class("flex-none text-fg-4 tabular-nums").children(size(ix.total)), h.button.attr("type", "button").class("hit text-fg-3 hover:text-fg").attr("aria-label", "close library").on("click", Message.ClosedTree()).children("esc")), h.div.attr("role", "tree").attr("aria-label", `${ix.rootName} tree`).class("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-sunk py-2 font-mono text-mono leading-[1.8]").children(tops.flatMap((n, i) => treeRow(h, model, ix, n, "", i === tops.length - 1)))),
   ];
 };
 
@@ -154,39 +74,11 @@ export const playerView = (h: H, model: Model) => {
   if (!p) return [];
 
   return [
-    h.div(
-      [
-        h.Class("fixed inset-0 z-40 grid place-items-center bg-black/80 p-4 max-[520px]:p-0"),
-        h.Role("dialog"),
-        h.AriaModal(true),
-        h.AriaLabel(`playing ${p.name}`),
-        h.OnKeyDownPreventDefault((key) => (key === "Escape" ? Option.some(Message.ClosedPlayer()) : Option.none())),
-      ],
-      [
-        h.button([h.Type("button"), h.Tabindex(-1), h.AriaLabel("close player"), h.Class("absolute inset-0 cursor-default"), h.OnClick(Message.ClosedPlayer())], []),
-        h.div(
-          [h.Class("pop relative grid w-full max-w-[960px] overflow-hidden rounded-xl border border-line bg-bg")],
-          [
-            h.div(
-              [h.Class("flex items-baseline gap-3 border-b border-line px-4 py-2.5 font-mono text-mono")],
-              [
-                h.span([h.Class("min-w-0 grow truncate text-fg-2"), h.Title(p.name)], [`▶ ${p.name}`]),
-                h.a([h.Href(putioUrl(p.id)), h.Target("_blank"), h.Rel("noopener noreferrer"), h.Class("hit text-fg-3 hover:text-fg")], ["put.io ↗"]),
-                h.button([h.Type("button"), h.Id(PLAYER_CLOSE_ID), h.Class("hit text-fg-3 hover:text-fg"), h.AriaLabel("close player"), h.OnClick(Message.ClosedPlayer())], ["esc"]),
-              ],
-            ),
-            h.div(
-              [h.Class("relative aspect-video bg-black")],
-              p.failed
-                ? [h.p([h.Class("absolute inset-0 m-0 grid place-items-center font-mono text-mono text-fg-2")], ["couldn’t load this stream. open it on put.io"])]
+    h.div.class("fixed inset-0 z-40 grid place-items-center bg-black/80 p-4 max-[520px]:p-0").attr("role", "dialog").attr("aria-modal", "true").attr("aria-label", `playing ${p.name}`).on("keydown", ({ key }) => (key === "Escape" ? Message.ClosedPlayer() : undefined), { preventDefault: true }).children(h.button.attr("type", "button").attr("tabindex", String(-1)).attr("aria-label", "close player").class("absolute inset-0 cursor-default").on("click", Message.ClosedPlayer()), h.div.class("pop relative grid w-full max-w-[960px] overflow-hidden rounded-xl border border-line bg-bg").children(h.div.class("flex items-baseline gap-3 border-b border-line px-4 py-2.5 font-mono text-mono").children(h.span.class("min-w-0 grow truncate text-fg-2").attr("title", p.name).children(`▶ ${p.name}`), h.a.attr("href", putioUrl(p.id)).attr("target", "_blank").attr("rel", "noopener noreferrer").class("hit text-fg-3 hover:text-fg").children("put.io ↗"), h.button.attr("type", "button").id(PLAYER_CLOSE_ID).class("hit text-fg-3 hover:text-fg").attr("aria-label", "close player").on("click", Message.ClosedPlayer()).children("esc")), h.div.class("relative aspect-video bg-black").children(p.failed
+                ? [h.p.class("absolute inset-0 m-0 grid place-items-center font-mono text-mono text-fg-2").children("couldn’t load this stream. open it on put.io")]
                 : [
-                    h.video([h.Id(PLAYER_ID), h.Controls(true), h.Playsinline(true), h.Class("absolute inset-0 size-full")], []),
-                    ...(p.src === null ? [h.span([h.Class("absolute inset-0 grid place-items-center font-mono text-mono text-fg-3")], ["loading…"])] : []),
-                  ],
-            ),
-          ],
-        ),
-      ],
-    ),
+                    h.video.id(PLAYER_ID).attr("controls", "").attr("playsinline", "").class("absolute inset-0 size-full").key(p.src ?? "pending").onMount(AttachHls({ src: p.src }).pipe(Mount.map(() => Message.FailedStream({ id: p.id })))),
+                    ...(p.src === null ? [h.span.class("absolute inset-0 grid place-items-center font-mono text-mono text-fg-3").children("loading…")] : []),
+                  ]))),
   ];
 };

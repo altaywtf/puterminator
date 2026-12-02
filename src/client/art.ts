@@ -1,4 +1,5 @@
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 import type { Audit } from "../shared/audit";
 
 export type Mood = "asleep" | "unplugged" | "idle" | "shades" | "dust" | "mop" | "wading" | "flood" | "jar";
@@ -89,9 +90,9 @@ export const moodOf = (a: Audit): Mood =>
               ? "wading"
               : "flood";
 
-const pixels = <M>(h: HtmlBuilder<M>, rows: ReadonlyArray<string>, fills: Record<string, string>, height: number, cls: string): Html => {
+const pixels = <M>(h: Html.H<M>, rows: ReadonlyArray<string>, fills: Record<string, string>, height: number, cls: string): View.Content<M> => {
   const w = Math.max(...rows.map((r) => r.length));
-  const rects: Array<Html> = [];
+  const rects: Array<View.Content<M>> = [];
   rows.forEach((row, y) => {
     for (let x = 0; x < row.length; ) {
       const c = row[x] ?? ".";
@@ -100,26 +101,16 @@ const pixels = <M>(h: HtmlBuilder<M>, rows: ReadonlyArray<string>, fills: Record
       while (row[end] === c) end++;
       const fill = fills[c];
 
-      if (fill) rects.push(h.rect([h.X(`${x}`), h.Y(`${y}`), h.Width(`${end - x}`), h.Height("1"), h.Fill(fill)], []));
+      if (fill) rects.push(h.rect.attr("x", `${x}`).attr("y", `${y}`).attr("width", `${end - x}`).attr("height", "1").attr("fill", fill));
       x = end;
     }
   });
 
-  return h.svg(
-    [
-      h.ViewBox(`0 0 ${w} ${rows.length}`),
-      h.AriaHidden(true),
-      h.Class(`pointer-events-none block flex-none select-none ${cls}`),
-      h.Height(`${height}`),
-      h.Width(`${Math.round((height * w) / rows.length)}`),
-      h.ShapeRendering("crispEdges"),
-    ],
-    rects,
-  );
+  return h.svg.attr("viewBox", `0 0 ${w} ${rows.length}`).attr("aria-hidden", "true").class(`pointer-events-none block flex-none select-none ${cls}`).attr("height", `${height}`).attr("width", `${Math.round((height * w) / rows.length)}`).attr("shape-rendering", "crispEdges").children(rects);
 };
 
 /** `px` is the height; the width follows the sprite, so props never shrink the face. */
-export const art = <M>(h: HtmlBuilder<M>, mood: Mood, px: number): Html => pixels(h, SPRITES[mood], FILL, px, "art");
+export const art = <M>(h: Html.H<M>, mood: Mood, px: number): View.Content<M> => pixels(h, SPRITES[mood], FILL, px, "art");
 
 const ICONS = {
   plus: ["...#...", "...#...", "...#...", "#######", "...#...", "...#...", "...#..."],
@@ -133,4 +124,4 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-export const icon = <M>(h: HtmlBuilder<M>, name: IconName): Html => pixels(h, ICONS[name], { "#": "currentColor" }, 14, "");
+export const icon = <M>(h: Html.H<M>, name: IconName): View.Content<M> => pixels(h, ICONS[name], { "#": "currentColor" }, 14, "");
