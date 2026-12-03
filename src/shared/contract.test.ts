@@ -68,7 +68,7 @@ describe("ServerEvent", () => {
       busy: false,
     };
 
-    expect(Schema.decodeUnknownSync(AgentState)(v1)).toEqual(v1);
+    expect(Schema.decodeSync(AgentState)(v1)).toEqual(v1);
   });
 });
 

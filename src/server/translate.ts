@@ -148,7 +148,7 @@ const askHaiku = (system: string, content: string, schema: JSONOutputFormat["sch
   Effect.gen(function* () {
     const blocked = spend.blocked();
 
-    if (blocked !== null) return yield* Effect.fail(new PutioFailed({ message: blocked, refused: true }));
+    if (blocked !== null) return yield* new PutioFailed({ message: blocked, refused: true });
     const client = yield* AnthropicClient;
     const meter = usageMeter(spend.charge);
 
@@ -253,10 +253,10 @@ const fromOnline = (online: OpenSubtitles, videoId: number, videoPath: string, s
   Effect.gen(function* () {
     const release = parseRelease(nameOf(videoPath));
 
-    if (release === null) return yield* Effect.fail(new PutioFailed({ message: "put.io has no English subtitle for this video, and its name doesn’t say which film or episode it is", refused: true }));
+    if (release === null) return yield* new PutioFailed({ message: "put.io has no English subtitle for this video, and its name doesn’t say which film or episode it is", refused: true });
     const ranked = rankCandidates(nameOf(videoPath), yield* online.search(release));
 
-    if (ranked.length === 0) return yield* Effect.fail(new PutioFailed({ message: "neither put.io nor OpenSubtitles has an English subtitle for this video", refused: true }));
+    if (ranked.length === 0) return yield* new PutioFailed({ message: "neither put.io nor OpenSubtitles has an English subtitle for this video", refused: true });
 
     if (!fetch) return { cues: [], imdbId: null };
     const info = yield* mediaInfo(videoId).pipe(Effect.mapError(nothingWritten));
@@ -268,7 +268,7 @@ const fromOnline = (online: OpenSubtitles, videoId: number, videoPath: string, s
       if (cues.length > 0 && fitsLength(cues, duration) && (yield* belongsTo(videoPath, cues, spend))) return { cues, imdbId: candidate.imdbId };
     }
 
-    return yield* Effect.fail(new PutioFailed({ message: "OpenSubtitles’ English subtitles don’t fit this video’s length or story", refused: true }));
+    return yield* new PutioFailed({ message: "OpenSubtitles’ English subtitles don’t fit this video’s length or story", refused: true });
   });
 
 const pickSource = (videoId: number, videoPath: string, spend: Spend, online: OpenSubtitles | null, fetch: boolean) =>
@@ -277,7 +277,7 @@ const pickSource = (videoId: number, videoPath: string, spend: Spend, online: Op
 
     if (found.cues !== null) return { cues: found.cues, imdbId: null };
 
-    if (online === null) return yield* Effect.fail(new PutioFailed({ message: found.why, refused: true }));
+    if (online === null) return yield* new PutioFailed({ message: found.why, refused: true });
 
     return yield* fromOnline(online, videoId, videoPath, spend, fetch);
   });
@@ -369,7 +369,7 @@ const translateBatch = (sentences: ReadonlyArray<Sentence>, language: string, sp
       missing = missing.filter((s) => !got.has(s.id));
     }
 
-    if (missing.length > sentences.length * MAX_MISSING) return yield* Effect.fail(new PutioFailed({ message: `the translation skipped ${missing.length} of ${sentences.length} sentences`, refused: true }));
+    if (missing.length > sentences.length * MAX_MISSING) return yield* new PutioFailed({ message: `the translation skipped ${missing.length} of ${sentences.length} sentences`, refused: true });
 
     return sentences.flatMap((s) => {
       const text = got.get(s.id);

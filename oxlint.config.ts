@@ -1,8 +1,9 @@
+import { correctness, strict } from "@effect/tsgo/oxlint-presets";
 import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/effect";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
-  extends: [uinaf],
+  extends: [uinaf, correctness, strict],
   env,
   ignorePatterns: [...ignorePatterns, ".alchemy/**", "dist/**", "workshop/**"],
   jsPlugins: ["@xstate/effect/oxlint"],
@@ -37,6 +38,18 @@ export default defineConfig({
     {
       files: ["src/server/worker.ts"],
       rules: { "no-control-regex": "off" },
+    },
+    {
+      files: ["src/server/agent.ts"],
+      rules: { "effecttsgo/return-effect-in-gen": "off" },
+    },
+    {
+      files: ["src/server/routes.ts"],
+      rules: { "effecttsgo/lazy-effect": "off" },
+    },
+    {
+      files: ["src/server/runner.ts"],
+      rules: { "effecttsgo/abort-controller-in-effect": "off" },
     },
   ],
 });

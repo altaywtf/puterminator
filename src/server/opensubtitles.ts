@@ -178,7 +178,7 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
 
     const body = decodeLogin(res.body);
 
-    if (res.status !== 200 || Option.isNone(body)) return yield* Effect.fail(failed(`OpenSubtitles sign-in failed (${res.status})`));
+    if (res.status !== 200 || Option.isNone(body)) return yield* failed(`OpenSubtitles sign-in failed (${res.status})`);
     session = { token: body.value.token, base: body.value.base_url ? `https://${body.value.base_url.replace(/^https?:\/\//, "")}` : OPENSUBTITLES_API, until: now + TOKEN_TTL_MS };
 
     return session;
@@ -192,7 +192,7 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
         const res = yield* call(`${OPENSUBTITLES_API}/api/v1/subtitles?${searchParams(release, page).toString()}`, { method: "GET" });
         const body = decodeSearch(res.body);
 
-        if (res.status !== 200 || Option.isNone(body)) return yield* Effect.fail(failed(`OpenSubtitles search failed (${res.status})`));
+        if (res.status !== 200 || Option.isNone(body)) return yield* failed(`OpenSubtitles search failed (${res.status})`);
         found.push(...body.value.data.map((d) => d.attributes));
         pages = body.value.total_pages ?? 1;
       }
@@ -221,12 +221,12 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
       if (res.status === 406) {
         const reset = Option.flatMapNullishOr(decodeQuota(res.body), (q) => q.reset_time);
 
-        return yield* Effect.fail(failed(`OpenSubtitles’ daily download limit is used up${Option.isSome(reset) ? `; it resets in ${reset.value}` : ""}`));
+        return yield* failed(`OpenSubtitles’ daily download limit is used up${Option.isSome(reset) ? `; it resets in ${reset.value}` : ""}`);
       }
 
       const link = decodeLink(res.body);
 
-      if (res.status !== 200 || Option.isNone(link)) return yield* Effect.fail(failed(`OpenSubtitles download failed (${res.status})`));
+      if (res.status !== 200 || Option.isNone(link)) return yield* failed(`OpenSubtitles download failed (${res.status})`);
 
       const file = yield* Effect.tryPromise({
         try: async (signal) => {
@@ -237,7 +237,7 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
         catch: (e) => failed(`OpenSubtitles download failed: ${e instanceof Error ? e.message : String(e)}`),
       });
 
-      if (!file.ok) return yield* Effect.fail(failed(`OpenSubtitles download failed (${file.status})`));
+      if (!file.ok) return yield* failed(`OpenSubtitles download failed (${file.status})`);
 
       return file.text;
     });
