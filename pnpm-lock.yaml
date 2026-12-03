@@ -204,8 +204,8 @@ importers:
         specifier: 5.3.0
         version: 5.3.0
       '@putdotio/sdk':
-        specifier: 18.1.0
-        version: 18.1.0
+        specifier: 19.2.0
+        version: 19.2.0(effect@4.2.0)
       '@xstate/effect':
         specifier: 1.0.0-beta.4
         version: 1.0.0-beta.4(@oxlint/plugins@1.95.0)(effect@4.2.0)(xstate@6.0.0-beta.7)
@@ -1145,9 +1145,11 @@ packages:
       yauzl:
         optional: true
 
-  '@putdotio/sdk@18.1.0':
-    resolution: {integrity: sha512-fdmuJ54kzhU9j64ET0/2eh2Y3af4rsJBOZsXqWRxZKS8gx5CLMNjaNzbTRG7eqUtaN5Gig8LVGc7UI3o6BUntA==}
+  '@putdotio/sdk@19.2.0':
+    resolution: {integrity: sha512-X4lvroYECgyhj5FuMe8tKLPlnd6worCMGwYn7/rmwHPFmPNeSQaFo2g+/w3Vlisajs18sCJmikwDcG/p6g3xBQ==}
     engines: {node: '>=24.19.0'}
+    peerDependencies:
+      effect: 4.2.0
 
   '@redis/bloom@6.4.0':
     resolution: {integrity: sha512-haBv1OKeJoKxoAxwKEHPDKdoZaLIuWAKNr4VFRF2C3Rjjn7Ese5fijEW6295rMBIyddZfuIOcvH1aZ/yKzy8vQ==}
@@ -3145,7 +3147,7 @@ snapshots:
     optionalDependencies:
       yauzl: 3.4.0
 
-  '@putdotio/sdk@18.1.0':
+  '@putdotio/sdk@19.2.0(effect@4.2.0)':
     dependencies:
       effect: 4.2.0
 
