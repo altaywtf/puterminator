@@ -3,10 +3,10 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { describe, expect, it } from "vitest";
 import type { Feedback } from "../shared/contract";
 import { readConfig } from "./config";
-import { makeHandler } from "./routes";
-import type { UserAgent } from "./routes";
+import { FeedbackFailed, makeHandler } from "./routes";
 import { makeStore } from "./store";
 import { memorySql } from "./testing/sqlite";
+import type { UserAgent } from "./user-agent";
 
 const PUBLIC_URL = "https://puterminator.test";
 
@@ -99,7 +99,7 @@ describe("OAuth callback", () => {
     return Response.json({ status: "ERROR" }, { status: 401 });
   };
 
-  const callback = async (code: string, avatar = gravatar, sendFeedback: (f: Feedback, from: { uid: string; username: string; email: string | null }) => Effect.Effect<void, unknown> = () => Effect.void) => {
+  const callback = async (code: string, avatar = gravatar, sendFeedback: (f: Feedback, from: { uid: string; username: string; email: string | null }) => Effect.Effect<void, FeedbackFailed> = () => Effect.void) => {
     const config = await configFrom(valid);
 
     if (!Exit.isSuccess(config)) throw new Error("config failed");
@@ -192,7 +192,7 @@ describe("OAuth callback", () => {
 
   it("answers 502 when the feedback email fails without using up the daily limit, and 401 without a session", async () => {
     let attempts = 0;
-    const { post } = await callback("good-code", gravatar, () => (++attempts === 1 ? Effect.fail("send_email refused") : Effect.void));
+    const { post } = await callback("good-code", gravatar, () => (++attempts === 1 ? Effect.fail(new FeedbackFailed({ cause: "send_email refused" })) : Effect.void));
     expect((await post("/api/feedback", { kind: "bug", text: "x" })).status).toBe(502);
     expect((await post("/api/feedback", { kind: "bug", text: "x" })).status).toBe(200);
     expect((await post("/api/feedback", { kind: "bug", text: "x" })).status).toBe(200);

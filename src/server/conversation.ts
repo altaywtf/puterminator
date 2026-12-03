@@ -205,13 +205,17 @@ const errorMessage = (e: TurnError) =>
     Match.orElse(() => BROKE),
   );
 
+export class PoolUnavailable extends Schema.TaggedError<PoolUnavailable, { readonly brand: unique symbol }>()("PoolUnavailable", {
+  cause: Schema.Defect(),
+}) {}
+
 export interface AgentDeps {
   readonly store: Store;
   readonly model: string;
   readonly monthlyCredits: number;
   readonly poolBudgetCredits: number;
   /** Records this Durable Object's month total in the shared pool and returns everyone's total; totals only grow, so a retry is harmless. */
-  readonly pool: (month: string, tokens: number) => Effect.Effect<number, unknown>;
+  readonly pool: (month: string, tokens: number) => Effect.Effect<number, PoolUnavailable>;
   readonly unlimitedUsers?: ReadonlyArray<string>;
   readonly anthropic: Layer.Layer<AnthropicClient>;
   /** Sends to every open socket. */

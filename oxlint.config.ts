@@ -44,7 +44,7 @@ export default defineConfig({
       rules: { "effecttsgo/return-effect-in-gen": "off" },
     },
     {
-      files: ["src/server/routes.ts"],
+      files: ["src/server/user-agent.ts"],
       rules: { "effecttsgo/lazy-effect": "off" },
     },
     {

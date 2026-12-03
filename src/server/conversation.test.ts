@@ -3,7 +3,7 @@ import { Effect, Exit, Predicate, Redacted } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { CREDIT_TOKENS, FileFlag } from "../shared/contract";
 import type { ClientEvent, MessageParam, ServerEvent } from "../shared/contract";
-import { makeAgent } from "./conversation";
+import { makeAgent, PoolUnavailable } from "./conversation";
 import type { AgentDeps } from "./conversation";
 import { makeOpenSubtitles } from "./opensubtitles";
 import { makeTmdb } from "./tmdb";
@@ -290,7 +290,7 @@ describe("a turn", () => {
   });
 
   it("refuses new work without calling Claude while the shared pool can't be reached", async () => {
-    const t = await setup([], { pool: () => Effect.fail("down") });
+    const t = await setup([], { pool: () => Effect.fail(new PoolUnavailable({ cause: "down" })) });
     await t.receive(send("hi"));
     expect(t.anthropic.requests).toHaveLength(0);
     expect(t.store.history().at(-1)?.content).toEqual([{ type: "text", text: "can't check credits right now. try again in a minute." }]);

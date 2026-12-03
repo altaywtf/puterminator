@@ -1,11 +1,10 @@
 import { Effect, Option, Redacted, Result, Schema } from "effect";
-import type { HttpServerError } from "effect/http/HttpServerError";
 import type { HttpServerRequest } from "effect/http/HttpServerRequest";
 import { HttpServerResponse } from "effect/http";
 import { Feedback, FEEDBACK_MAX_CHARS, feedbackText } from "../shared/contract";
 import type { Me } from "../shared/contract";
-import type { DownloadLinksResponse } from "../shared/tools";
 import type { AppConfig } from "./config";
+import type { FeedbackSender, UserAgent } from "./user-agent";
 import { accountInfo, authorizeUrl, exchangeCode, putioLayer } from "./putio";
 import {
   cookieOptions,
@@ -17,30 +16,16 @@ import {
   verifySession,
 } from "./session";
 
-/** The Worker's view of one user's Durable Object. */
-export interface UserAgent {
-  /** Stores the token and answers the session generation to sign. */
-  readonly setAuth: (token: string, username: string, avatarUrl: string | null) => Effect.Effect<number>;
-  /** Drops the token and ends every session signed so far. */
-  readonly signOut: () => Effect.Effect<void>;
-  readonly deleteData: () => Effect.Effect<boolean>;
-  readonly sessionGen: () => Effect.Effect<number>;
-  readonly thumbnail: (id: number) => Effect.Effect<string | null>;
-  readonly stream: (id: number) => Effect.Effect<string | null>;
-  readonly downloadLinks: (id: number) => Effect.Effect<DownloadLinksResponse | null>;
-  readonly takeFeedbackSlot: () => Effect.Effect<FeedbackSender | null>;
-  readonly returnFeedbackSlot: () => Effect.Effect<void>;
-  readonly fetch: (request: HttpServerRequest) => Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError>;
-}
+export class FeedbackFailed extends Schema.TaggedError<FeedbackFailed, { readonly brand: unique symbol }>()("FeedbackFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 export interface RouteDeps<R = never> {
   readonly config: AppConfig;
   readonly agentFor: (uid: string) => UserAgent;
   readonly putioFetch?: typeof fetch;
-  readonly sendFeedback?: (feedback: Feedback, from: FeedbackSender & { readonly uid: string }) => Effect.Effect<unknown, unknown, R>;
+  readonly sendFeedback?: (feedback: Feedback, from: FeedbackSender & { readonly uid: string }) => Effect.Effect<unknown, FeedbackFailed, R>;
 }
-
-type FeedbackSender = { readonly username: string; readonly email: string | null };
 
 const decodeFeedback = Schema.decodeUnknownOption(Feedback);
 const FEEDBACK_MAX_BODY = FEEDBACK_MAX_CHARS * 4 + 1024;
