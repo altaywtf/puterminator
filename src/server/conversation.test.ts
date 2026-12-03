@@ -10,7 +10,7 @@ import { makeTmdb } from "./tmdb";
 import { anthropicLayer } from "./runner";
 import { makeStore, month } from "./store";
 import type { StoredRecord } from "./store";
-import { makeFakeAnthropic, textTurn, toolUseTurn } from "./testing/fake-anthropic";
+import { makeFakeAnthropic, refusalTurn, textTurn, toolUseTurn } from "./testing/fake-anthropic";
 import type { Reply } from "./testing/fake-anthropic";
 import { makeFakeOpenSubtitles } from "./testing/fake-opensubtitles";
 import type { FakeOpenSubtitlesOptions } from "./testing/fake-opensubtitles";
@@ -325,6 +325,21 @@ describe("a turn", () => {
     await vi.waitFor(() => expect(t.events.some((e) => e.type === "partial" && JSON.stringify(e.content).includes("half an answer"))).toBe(true));
     await t.receive({ type: "stop" });
     expect(t.store.history().at(-1)).toEqual({ role: "assistant", content: [{ type: "text", text: "half an answer" }] });
+  });
+
+  it("tells the user when the model declines", async () => {
+    const t = await setup([{ kind: "sse", events: refusalTurn({ input: 10, output: 1 }) }]);
+    await t.receive(send("hi"));
+    expect(t.anthropic.requests).toHaveLength(1);
+    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "the model declined that one. try rewording it." }]);
+  });
+
+  it("tells the user when a turn runs out of steps with tool calls still going", async () => {
+    const t = await setup(Array.from({ length: 8 }, (_, i) => tool(`toolu_${i}`, "list_folder", JSON.stringify({ path: `/${i}` }))));
+    await t.receive(send("look around"));
+    expect(t.anthropic.requests).toHaveLength(8);
+    expect(t.store.history().at(-1)?.role).toBe("user");
+    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "stopped after 8 steps. say go on to continue." }]);
   });
 
   it("keeps answering with Claude for a user on the unlimited list after the cap", async () => {
@@ -1242,6 +1257,18 @@ describe("translate subtitles", () => {
     expect(deleted).toHaveLength(1);
     expect(deleted[0]).not.toBe("2");
     expect([uploadedId, charged]).toEqual([undefined, Math.ceil((1 + 1 * 5) / 20) + Math.ceil((1000 + 1000 * 5) / 20)]);
+  });
+
+  it("fails the step with the real reason when Haiku declines to translate", async () => {
+    const t = await setup([...proposeChecking(matches(true)), matches(true), { kind: "sse", events: refusalTurn({ input: 1, output: 1 }) }], {
+      files,
+      subtitles: { 2: [{ key: "k1", language_code: "eng", source: "opensubtitles_rest", name: "English", srt: english }] },
+    });
+
+    await proposeAndApply(t);
+
+    expect(t.putio.uploads).toEqual([]);
+    expect(t.store.plans()[0]?.record.run?.steps.map((s) => [s.state, s.error])).toEqual([["failed", "the model declined to translate this subtitle"]]);
   });
 
   it("translates a sentence split across cues as one and spreads it back over those cues by length, re-asking for any sentence whose echoed English isn't its own", async () => {

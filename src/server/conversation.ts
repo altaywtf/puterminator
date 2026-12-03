@@ -83,7 +83,7 @@ import {
 } from "./putio";
 import type { PutioError } from "./putio";
 import { blockedBy, outOfBudget } from "./credits";
-import { effectTool, runTurn } from "./runner";
+import { effectTool, logUsage, MAX_STEPS, runTurn } from "./runner";
 import type { AnthropicClient, TurnError } from "./runner";
 import { month } from "./store";
 import type { Store, StoredRecord } from "./store";
@@ -196,6 +196,8 @@ const toAnthropic = (m: MessageParam) => m as BetaMessageParam;
 const POOL_DOWN = "can't check credits right now. try again in a minute.";
 const POOL_TIMEOUT = "5 seconds";
 const BROKE = "something broke on my side. try again in a moment.";
+const DECLINED = "the model declined that one. try rewording it.";
+const CAPPED = `stopped after ${MAX_STEPS} steps. say go on to continue.`;
 
 const errorMessage = (e: TurnError) =>
   Match.value(e).pipe(
@@ -1458,7 +1460,8 @@ export const makeAgent = (deps: AgentDeps) =>
         yield* syncPool;
         const credits = yield* refreshCredits;
         const lastAudit = state.lastAudit;
-        const scanAge = lastAudit ? describeAge(scanAgeMs(yield* Clock.currentTimeMillis)) : "";
+        const now = yield* Clock.currentTimeMillis;
+        const scanAge = lastAudit ? describeAge(scanAgeMs(now)) : "";
 
         const context = [
           `Target folder: ${state.folder.name} (id ${state.folder.id}).`,
@@ -1466,6 +1469,7 @@ export const makeAgent = (deps: AgentDeps) =>
             ? `Last scan: ${scanAge}, ${lastAudit.items} items, score ${lastAudit.score}.`
             : "No scan yet.",
           `Credits left this month: ${creditsLeft(credits)}.`,
+          `Today: ${new Date(now).toISOString().slice(0, 10)}.`,
           ...planNews(),
         ].join(" ");
 
@@ -1510,11 +1514,19 @@ export const makeAgent = (deps: AgentDeps) =>
               case "assistant": {
                 streamed = [];
                 yield* refreshCredits;
+                yield* logUsage("chat", event.message);
                 append(toMessage({ role: "assistant", content: event.message.content }));
                 broadcast({ type: "partial", content: null });
 
+                if (event.message.stop_reason === "refusal") broadcast({ type: "error", message: DECLINED });
+
                 return;
               }
+
+              case "capped":
+                broadcast({ type: "error", message: CAPPED });
+
+                return;
 
               case "tool_results":
                 append(toMessage(event.message));

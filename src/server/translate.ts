@@ -8,7 +8,7 @@ import { downloadSubtitle, listSubtitles, mediaInfo, PutioFailed, uploadText } f
 import type { PutioError } from "./putio";
 import { blockedText } from "../shared/contract";
 import { outOfBudget } from "./credits";
-import { AnthropicClient, isSpendLimit, usageMeter } from "./runner";
+import { AnthropicClient, isSpendLimit, logUsage, usageMeter } from "./runner";
 
 const TRANSLATOR = "claude-haiku-5-5";
 const BATCH = 60;
@@ -188,6 +188,9 @@ const askHaiku = (system: string, content: string, schema: JSONOutputFormat["sch
     });
 
     meter.charge(message);
+    yield* logUsage("translate", message);
+
+    if (message.stop_reason === "refusal") return yield* new PutioFailed({ message: "the model declined to translate this subtitle", refused: true });
 
     return { text: message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""), stop: message.stop_reason };
   });

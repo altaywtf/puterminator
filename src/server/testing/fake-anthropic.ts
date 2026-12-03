@@ -46,6 +46,12 @@ export const textTurn = (text: string, usage: { input: number; output: number })
   { type: "message_stop" },
 ];
 
+export const refusalTurn = (usage: { input: number; output: number }): Array<Ev> => [
+  start("msg_3", usage.input),
+  { type: "message_delta", delta: { stop_reason: "refusal", stop_sequence: null }, usage: { output_tokens: usage.output } },
+  { type: "message_stop" },
+];
+
 export type Reply = { kind: "sse"; events: Array<Ev> } | { kind: "hang"; text?: string } | { kind: "error"; status: number; message: string };
 
 type AnthropicRequest = { body: any; headers: Headers };

@@ -40,7 +40,7 @@ const priceVsSonnet = (model: string) => PRICE_VS_SONNET.find(([prefix]) => mode
 
 const weightedTokens = (u: Usage, model: string) =>
   Math.ceil(
-    (u.input_tokens + (u.cache_creation_input_tokens ?? 0) * 1.25 + (u.cache_read_input_tokens ?? 0) * 0.1 + u.output_tokens * 5) * priceVsSonnet(model),
+    (u.input_tokens + (u.cache_creation_input_tokens ?? 0) * 1.25 + (u.cache_read_input_tokens ?? 0) * 0.05 + u.output_tokens * 5) * priceVsSonnet(model),
   );
 
 const CHARS_PER_TOKEN = 4;
@@ -51,6 +51,17 @@ const withStreamedOutput = (u: Usage, streamedChars: number): Usage => ({
 });
 
 type Metered = { readonly usage: Usage; readonly model: string; readonly content: unknown };
+
+export const logUsage = (route: string, m: { readonly model: string; readonly stop_reason: string | null; readonly usage: Usage }) =>
+  Effect.logInfo("anthropic usage", {
+    route,
+    model: m.model,
+    stop: m.stop_reason,
+    input: m.usage.input_tokens,
+    cacheWrite: m.usage.cache_creation_input_tokens ?? 0,
+    cacheRead: m.usage.cache_read_input_tokens ?? 0,
+    output: m.usage.output_tokens,
+  });
 
 /** Pays for one request's weighted tokens as its usage grows. `chargeStreamed` covers a stream that failed before its final usage. */
 export const usageMeter = (pay: (tokens: number) => void) => {
@@ -67,6 +78,8 @@ export const usageMeter = (pay: (tokens: number) => void) => {
 };
 
 const STOP_GRACE_MS = 5000;
+
+export const MAX_STEPS = 8;
 
 const SPEND_LIMIT = /usage limit|spend limit|regain access/i;
 
@@ -202,7 +215,8 @@ export const effectTool = <S extends Schema.Codec<any, any, never, never>, R>(de
 export type TurnEvent =
   | { readonly type: "partial"; readonly content: ReadonlyArray<BetaContentBlock> }
   | { readonly type: "assistant"; readonly message: BetaMessage }
-  | { readonly type: "tool_results"; readonly message: BetaMessageParam };
+  | { readonly type: "tool_results"; readonly message: BetaMessageParam }
+  | { readonly type: "capped" };
 
 type ToolsR<T> = T extends EffectTool<infer R> ? R : never;
 
@@ -251,7 +265,7 @@ export const runTurn = <T extends EffectTool<any>>(
               model: input.model,
               max_tokens: 16_000,
               stream: true,
-              max_iterations: 8,
+              max_iterations: MAX_STEPS,
               thread: false,
               system: input.system,
               messages: [...input.messages],
@@ -264,6 +278,9 @@ export const runTurn = <T extends EffectTool<any>>(
             },
             { signal: abort.signal },
           );
+
+          let lastStop: BetaMessage["stop_reason"] = null;
+          let stopped = false;
 
           for await (const stream of runner) {
             let sent = 0;
@@ -289,19 +306,29 @@ export const runTurn = <T extends EffectTool<any>>(
             const message = await final;
 
             meter.charge(message);
+            lastStop = message.stop_reason;
             Queue.offerUnsafe(queue, { type: "assistant", message });
 
             if (message.stop_reason === "refusal") break;
 
-            if (message.stop_reason === "tool_use" && input.canContinue && !input.canContinue()) break;
+            if (message.stop_reason === "tool_use" && input.canContinue && !input.canContinue()) {
+              stopped = true;
+              break;
+            }
+
             const results = await runner.generateToolResponse();
 
             if (fatal) throw fatal;
 
             if (results) Queue.offerUnsafe(queue, { type: "tool_results", message: results });
 
-            if (input.canContinue && !input.canContinue()) break;
+            if (input.canContinue && !input.canContinue()) {
+              stopped = true;
+              break;
+            }
           }
+
+          if (!stopped && lastStop === "tool_use") Queue.offerUnsafe(queue, { type: "capped" });
         })()),
         catch: (e) => fatal ?? mapAnthropicError(e),
       });
