@@ -146,7 +146,7 @@ export const planMachine = setupEffect({
 
 export type PlanSnapshot = SnapshotFrom<typeof planMachine>;
 
-const planStatus = (snapshot: PlanSnapshot): PlanStatus => Schema.decodeUnknownSync(PlanStatus)(snapshot.value);
+const planStatus = (snapshot: PlanSnapshot): PlanStatus => Schema.decodeSync(PlanStatus)(snapshot.value);
 
 export type PlanEvent = EventFromLogic<typeof planMachine>;
 

@@ -18,17 +18,17 @@ import type { PutioFile } from "./tree";
 const sdk = createPutioSdkEffectClient();
 
 /** put.io rejected the token (401/403). */
-export class PutioUnauthorized extends Schema.TaggedError<PutioUnauthorized>()("PutioUnauthorized", {
+export class PutioUnauthorized extends Schema.TaggedError<PutioUnauthorized, { readonly brand: unique symbol }>()("PutioUnauthorized", {
   status: Schema.Finite,
 }) {}
 
 /** put.io's request window is spent and refills later than a turn should wait. */
-export class PutioRateLimited extends Schema.TaggedError<PutioRateLimited>()("PutioRateLimited", {
+export class PutioRateLimited extends Schema.TaggedError<PutioRateLimited, { readonly brand: unique symbol }>()("PutioRateLimited", {
   retryAfterMs: Schema.Finite,
 }) {}
 
 /** Any other put.io failure: transport, status or decoding. */
-export class PutioFailed extends Schema.TaggedError<PutioFailed>()("PutioFailed", {
+export class PutioFailed extends Schema.TaggedError<PutioFailed, { readonly brand: unique symbol }>()("PutioFailed", {
   message: Schema.String,
   refused: Schema.optionalKey(Schema.Boolean),
 }) {}

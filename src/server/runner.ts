@@ -72,20 +72,20 @@ const SPEND_LIMIT = /usage limit|spend limit|regain access/i;
 
 export const isSpendLimit = (cause: unknown) => cause instanceof Anthropic.APIError && cause.status !== undefined && cause.status >= 400 && cause.status < 500 && SPEND_LIMIT.test(cause.message);
 
-class AnthropicRateLimited extends Schema.TaggedError<AnthropicRateLimited>()("AnthropicRateLimited", {
+class AnthropicRateLimited extends Schema.TaggedError<AnthropicRateLimited, { readonly brand: unique symbol }>()("AnthropicRateLimited", {
   retryAfterSec: Schema.NullOr(Schema.Finite),
 }) {}
 
-class AnthropicOverloaded extends Schema.TaggedError<AnthropicOverloaded>()("AnthropicOverloaded", {}) {}
+class AnthropicOverloaded extends Schema.TaggedError<AnthropicOverloaded, { readonly brand: unique symbol }>()("AnthropicOverloaded", {}) {}
 
-class AnthropicRejected extends Schema.TaggedError<AnthropicRejected>()("AnthropicRejected", {
+class AnthropicRejected extends Schema.TaggedError<AnthropicRejected, { readonly brand: unique symbol }>()("AnthropicRejected", {
   status: Schema.Finite,
   message: Schema.String,
 }) {}
 
-class AnthropicOutOfBudget extends Schema.TaggedError<AnthropicOutOfBudget>()("AnthropicOutOfBudget", {}) {}
+class AnthropicOutOfBudget extends Schema.TaggedError<AnthropicOutOfBudget, { readonly brand: unique symbol }>()("AnthropicOutOfBudget", {}) {}
 
-class AnthropicUnavailable extends Schema.TaggedError<AnthropicUnavailable>()("AnthropicUnavailable", {
+class AnthropicUnavailable extends Schema.TaggedError<AnthropicUnavailable, { readonly brand: unique symbol }>()("AnthropicUnavailable", {
   message: Schema.String,
 }) {}
 

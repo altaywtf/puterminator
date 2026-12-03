@@ -47,6 +47,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
 
       const store = makeStore(sql);
       const runtime = yield* RuntimeContext;
+      const runPromiseExit = Effect.runPromiseExitWith(yield* Effect.context<never>());
       let ruleDue: (rule: string, due: number) => Effect.Effect<void> = () => Effect.void;
       const dueRule = yield* Alchemy.makeCallback(RULE_CALLBACK, (job: { readonly rule: string; readonly due: number }) => ruleDue(job.rule, job.due));
       const scheduled = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie, Effect.asVoid);
@@ -77,7 +78,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
             } catch {}
           }
         },
-        background: (effect) => raw.waitUntil(Effect.runPromiseExit(effect)),
+        background: (effect) => raw.waitUntil(runPromiseExit(effect)),
         schedule: {
           set: (rule, at, due, progress) => scheduled(dueRule.schedule(rule, progress === undefined ? { at, payload: { rule, due } } : { at, payload: { rule, due }, progress })),
           cancel: (rule) => scheduled(dueRule.cancel(rule)),

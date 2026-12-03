@@ -13,7 +13,7 @@ export type AgentUpdate = Data.TaggedEnum<{
 
 export const AgentUpdate = Data.taggedEnum<AgentUpdate>();
 
-export class NotConnected extends Schema.TaggedError<NotConnected>()("NotConnected", {}) {}
+export class NotConnected extends Schema.TaggedError<NotConnected, { readonly brand: unique symbol }>()("NotConnected", {}) {}
 
 const backoff = (attempts: number) => Duration.millis(Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, attempts - 1)));
 

@@ -265,6 +265,7 @@ const describeAge = (ms: number) => {
 export const makeAgent = (deps: AgentDeps) =>
   Effect.gen(function* () {
     const { store, broadcast } = deps;
+    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     let state: AgentState = store.loadState(yield* Clock.currentTimeMillis);
     const sources = { online: deps.openSubtitles ?? null, tmdb: deps.tmdb ?? null };
     const capFor = () => (state.username !== null && (deps.unlimitedUsers ?? []).includes(state.username) ? Number.MAX_SAFE_INTEGER : deps.monthlyCredits * CREDIT_TOKENS);
@@ -480,7 +481,7 @@ export const makeAgent = (deps: AgentDeps) =>
       broadcast({ type: "plan", record: p.record });
     };
 
-    const encodePlan = (snapshot: PlanSnapshot) => Effect.runSync(encodeSnapshot(snapshot));
+    const encodePlan = (snapshot: PlanSnapshot) => runSync(encodeSnapshot(snapshot));
 
     const savePlan = (p: StoredRecord, snapshot: PlanSnapshot) => {
       saveRecord({ ...p, record: recordOf(p.record.plan, snapshot), machine: encodePlan(snapshot) });
@@ -500,7 +501,7 @@ export const makeAgent = (deps: AgentDeps) =>
     };
 
     const savePlanSafely = (id: string) => (snapshot: PlanSnapshot) =>
-      Effect.runSync(Effect.try(() => persistPlan(id)(snapshot)).pipe(Effect.catch((error) => Effect.logError(`couldn't save plan ${id}`, error))));
+      runSync(Effect.try(() => persistPlan(id)(snapshot)).pipe(Effect.catch((error) => Effect.logError(`couldn't save plan ${id}`, error))));
 
     const saved = (id: string, actor: EffectActor<typeof planMachine>) =>
       Effect.suspend(() => {
@@ -840,7 +841,7 @@ export const makeAgent = (deps: AgentDeps) =>
         return;
       }
 
-      store.saveRule(id, Effect.runSync(encodeRuleSnapshot(snapshot)));
+      store.saveRule(id, runSync(encodeRuleSnapshot(snapshot)));
       ruleSnapshots.set(id, snapshot);
       broadcast({ type: "rule", rule: ruleRecordOf(snapshot) });
 
@@ -1677,7 +1678,7 @@ export const makeAgent = (deps: AgentDeps) =>
         return token
           ? accountInfo.pipe(
               Effect.map((info) => info.email),
-              Effect.catch(() => Effect.succeed<string | null>(null)),
+              Effect.orElseSucceed((): string | null => null),
               Effect.provide(putioLayer(token, deps.putioFetch)),
             )
           : Effect.succeed<string | null>(null);
@@ -1696,7 +1697,7 @@ export const makeAgent = (deps: AgentDeps) =>
           return fileMedia(id).pipe(
             Effect.map((f) => f.screenshot),
             Effect.tap((url) => Effect.sync(() => started === epoch && remember(id, url))),
-            Effect.catch(() => Effect.succeed<string | null>(null)),
+            Effect.orElseSucceed((): string | null => null),
             Effect.provide(putioLayer(token, deps.putioFetch)),
           );
         }),
@@ -1707,7 +1708,7 @@ export const makeAgent = (deps: AgentDeps) =>
           if (!token) return Effect.succeed<DownloadLinksResponse | null>(null);
 
           return downloadLinks(id).pipe(
-            Effect.catch(() => Effect.succeed<DownloadLinksResponse | null>(null)),
+            Effect.orElseSucceed((): DownloadLinksResponse | null => null),
             Effect.provide(putioLayer(token, deps.putioFetch)),
           );
         }),
@@ -1728,7 +1729,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
           return (streamToken ? Effect.succeed(streamToken) : fetched).pipe(
             Effect.map((t): string | null => hlsUrl(id, t, deps.putioBase)),
-            Effect.catch(() => Effect.succeed<string | null>(null)),
+            Effect.orElseSucceed((): string | null => null),
             Effect.provide(putioLayer(token, deps.putioFetch)),
           );
         }),

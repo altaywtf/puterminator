@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { Command, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
@@ -23,6 +23,8 @@ export const FetchStream = Command.make("FetchStream", { args: { id: Schema.Fini
   ),
 );
 
+class HlsFailed extends Data.TaggedError("HlsFailed")<{ readonly message: string }> {}
+
 const play = (video: HTMLVideoElement) => void video.play().catch(() => undefined);
 
 const loadHls = (video: HTMLVideoElement, src: string) =>
@@ -36,18 +38,18 @@ const loadHls = (video: HTMLVideoElement, src: string) =>
         (player) => Effect.sync(() => player.destroy()),
       );
 
-      return yield* Effect.callback<never, Error>((resume) => {
+      return yield* Effect.callback<never, HlsFailed>((resume) => {
         player.on(Hls.Events.MANIFEST_PARSED, () => play(video));
-        player.on(Hls.Events.ERROR, (_event, data) => (data.fatal ? resume(Effect.fail(new Error(data.details))) : undefined));
+        player.on(Hls.Events.ERROR, (_event, data) => (data.fatal ? resume(Effect.fail(new HlsFailed({ message: data.details }))) : undefined));
         player.loadSource(src);
         player.attachMedia(video);
       });
     }
 
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      return yield* Effect.callback<never, Error>((resume) => {
+      return yield* Effect.callback<never, HlsFailed>((resume) => {
         const onReady = () => play(video);
-        const onError = () => resume(Effect.fail(new Error("media error")));
+        const onError = () => resume(Effect.fail(new HlsFailed({ message: "media error" })));
 
         video.addEventListener("loadedmetadata", onReady, { once: true });
         video.addEventListener("error", onError);
@@ -62,7 +64,7 @@ const loadHls = (video: HTMLVideoElement, src: string) =>
       });
     }
 
-    return yield* Effect.fail(new Error("no HLS support"));
+    return yield* new HlsFailed({ message: "no HLS support" });
   });
 
 const AttachHls = Mount.make("AttachHls", { args: { src: Schema.String } }, (video: HTMLVideoElement, { src }) =>
