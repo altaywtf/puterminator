@@ -6,7 +6,7 @@ import { ServerFrame } from "../shared/contract";
 import type { ServerEvent } from "../shared/contract";
 import { readConfig } from "./config";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object wires the agent's dependencies here
-import { makeAgent } from "./conversation";
+import { makeAgent, PoolUnavailable } from "./conversation";
 import type { AgentDeps } from "./conversation";
 import { upstreamFetch } from "./dev";
 import { consoleFloor } from "./credits";
@@ -57,7 +57,11 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         model: config.model,
         monthlyCredits: config.monthlyCredits,
         poolBudgetCredits: config.poolBudgetCredits,
-        pool: (m, tokens) => agents.getByName(POOL_NAME).poolReport(m, raw.id.toString(), tokens),
+        pool: (m, tokens) =>
+          agents
+            .getByName(POOL_NAME)
+            .poolReport(m, raw.id.toString(), tokens)
+            .pipe(Effect.catchDefect((cause) => Effect.fail(new PoolUnavailable({ cause })))),
         unlimitedUsers: config.unlimitedUsers,
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,

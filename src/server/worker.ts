@@ -6,7 +6,7 @@ import Puterminator from "./agent";
 import { readConfig } from "./config";
 import { upstreamFetch } from "./dev";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Worker wires route dependencies here
-import { makeHandler } from "./routes";
+import { FeedbackFailed, makeHandler } from "./routes";
 import type { RouteDeps } from "./routes";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 
@@ -51,7 +51,7 @@ export default Cloudflare.Worker(
           text: `${feedback.text}\n\n-- \nput.io user ${from.username} (${from.uid})${from.email ? `, ${from.email}` : ", no email on file"}`,
         };
 
-        return email.send(from.email === null ? message : { ...message, replyTo: from.email });
+        return email.send(from.email === null ? message : { ...message, replyTo: from.email }).pipe(Effect.mapError((cause) => new FeedbackFailed({ cause })));
       },
     };
 
