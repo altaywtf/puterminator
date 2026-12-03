@@ -196,8 +196,8 @@ const toAnthropic = (m: MessageParam) => m as BetaMessageParam;
 const POOL_DOWN = "can't check credits right now. try again in a minute.";
 const POOL_TIMEOUT = "5 seconds";
 const BROKE = "something broke on my side. try again in a moment.";
-const DECLINED = "the model declined that one. try rewording it.";
-const CAPPED = `stopped after ${MAX_STEPS} steps. say go on to continue.`;
+const DECLINED = "the model won't answer that one. try asking another way.";
+const CAPPED = `hit my ${MAX_STEPS}-step limit. say keep going and i'll pick up from here.`;
 
 const errorMessage = (e: TurnError) =>
   Match.value(e).pipe(

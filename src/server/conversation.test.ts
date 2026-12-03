@@ -331,7 +331,7 @@ describe("a turn", () => {
     const t = await setup([{ kind: "sse", events: refusalTurn({ input: 10, output: 1 }) }]);
     await t.receive(send("hi"));
     expect(t.anthropic.requests).toHaveLength(1);
-    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "the model declined that one. try rewording it." }]);
+    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "the model won't answer that one. try asking another way." }]);
   });
 
   it("tells the user when a turn runs out of steps with tool calls still going", async () => {
@@ -339,7 +339,7 @@ describe("a turn", () => {
     await t.receive(send("look around"));
     expect(t.anthropic.requests).toHaveLength(8);
     expect(t.store.history().at(-1)?.role).toBe("user");
-    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "stopped after 8 steps. say go on to continue." }]);
+    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "hit my 8-step limit. say keep going and i'll pick up from here." }]);
   });
 
   it("keeps answering with Claude for a user on the unlimited list after the cap", async () => {
