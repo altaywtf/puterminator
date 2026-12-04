@@ -20,9 +20,7 @@
     "deploy": "pnpm verify && DO_NOT_TRACK=1 alchemy deploy --stage prod",
     "lint": "effect-tsgo oxlint",
     "knip": "knip",
-    "verify": "pnpm typecheck && pnpm lint && pnpm knip && pnpm test && pnpm build",
-    "ex": "node workshop/scripts/ex.ts",
-    "pi": "node workshop/scripts/pi.ts"
+    "verify": "pnpm typecheck && pnpm lint && pnpm knip && pnpm test && pnpm build"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",

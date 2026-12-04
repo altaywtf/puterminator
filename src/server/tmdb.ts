@@ -75,17 +75,35 @@ const charactersOf = (credits: typeof Credits.Type | undefined): Facts["characte
 
 export const makeTmdb = (token: Redacted.Redacted<string>, fetchImpl: typeof fetch): Tmdb => {
   const get = (path: string, query: Record<string, string> = {}) =>
-    Effect.tryPromise({
-      try: async (signal) => {
-        const url = new URL(`${TMDB_API}${path}`);
+    Effect.gen(function* () {
+      const url = new URL(`${TMDB_API}${path}`);
 
-        for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-        const res = await fetchImpl(url, { signal, headers: { Accept: "application/json", Authorization: `Bearer ${Redacted.value(token)}` } });
+      for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
 
-        return res.ok ? await res.text() : "";
-      },
-      catch: () => "",
-    }).pipe(Effect.orElseSucceed(() => ""));
+      const response = yield* Effect.tryPromise({
+        try: async (signal) => {
+          const res = await fetchImpl(url, {
+            signal,
+            headers: { Accept: "application/json", Authorization: `Bearer ${Redacted.value(token)}` },
+          });
+
+          return res.ok ? { ok: true as const, body: await res.text() } : { ok: false as const, status: res.status };
+        },
+        catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+      }).pipe(
+        Effect.catch((error) => Effect.logWarning("tmdb request failed", { path, error }).pipe(Effect.as(null))),
+      );
+
+      if (response === null) return "";
+
+      if (!response.ok) {
+        yield* Effect.logWarning("tmdb non-ok response", { path, status: response.status });
+
+        return "";
+      }
+
+      return response.body;
+    });
 
   const idOf = (release: Release, imdbId: string | null) =>
     Effect.gen(function* () {

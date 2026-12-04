@@ -107,16 +107,18 @@ export type TurnError = AnthropicRateLimited | AnthropicOverloaded | AnthropicOu
 const mapAnthropicError = (cause: unknown): TurnError => {
   if (isSpendLimit(cause)) return new AnthropicOutOfBudget({});
 
-  if (cause instanceof Anthropic.APIError && cause.status !== undefined) {
-    if (cause.status === 429) {
-      const ra = Number(cause.headers?.get("retry-after"));
+  if (cause instanceof Anthropic.APIError && Predicate.isNumber(cause.status)) {
+    const status = cause.status;
+
+    if (status === 429) {
+      const ra = Number(cause.headers instanceof Headers ? cause.headers.get("retry-after") : null);
 
       return new AnthropicRateLimited({ retryAfterSec: Number.isFinite(ra) ? ra : null });
     }
 
-    if (cause.status === 529) return new AnthropicOverloaded({});
+    if (status === 529) return new AnthropicOverloaded({});
 
-    if (cause.status >= 400 && cause.status < 500) return new AnthropicRejected({ status: cause.status, message: cause.message });
+    if (status >= 400 && status < 500) return new AnthropicRejected({ status, message: cause.message });
   }
 
   return new AnthropicUnavailable({ message: cause instanceof Error ? cause.message : String(cause) });
@@ -167,6 +169,7 @@ const strictJsonSchema = (schema: Schema.Top): JsonSchema.JsonSchema => {
   return root;
 };
 
+// oxlint-disable-next-line typescript/no-explicit-any -- existential tool input codec
 export const effectTool = <S extends Schema.Codec<any, any, never, never>, R>(def: {
   name: string;
   description: string;
@@ -220,6 +223,7 @@ export type TurnEvent =
 
 type ToolsR<T> = T extends EffectTool<infer R> ? R : never;
 
+// oxlint-disable-next-line typescript/no-explicit-any -- existential tool requirement union
 export interface TurnInput<T extends EffectTool<any>> {
   readonly model: string;
   readonly system: string;
@@ -236,6 +240,7 @@ export interface TurnInput<T extends EffectTool<any>> {
  * One user turn as a Stream. Interrupting the consumer closes the scope, which aborts the signal
  * Effect.tryPromise hands over, which aborts the runner's HTTP stream and any running tool.
  */
+// oxlint-disable-next-line typescript/no-explicit-any -- existential tool requirement union
 export const runTurn = <T extends EffectTool<any>>(
   input: TurnInput<T>,
 ): Stream.Stream<TurnEvent, TurnError, AnthropicClient | ToolsR<T>> =>

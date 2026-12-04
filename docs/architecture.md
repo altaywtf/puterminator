@@ -102,8 +102,10 @@ flowchart TB
   D --- us[usage: weighted tokens per month]
   D -. "instance named pool" .- ps[pool_spend: each instance's month total]
   D --- me[messages and archived_messages: chat history]
-  D --- fi[files: library snapshot]
+  D --- fi[files and file_mime: library snapshot and MIME types]
   D --- pl[plans: proposals, runs, undo runs, machine snapshots]
+  D --- ru[rules: standing rule machine snapshots]
+  D --- fb[feedback_sent: daily feedback rate-limit count]
 ```
 
-[AGENTS.md](../AGENTS.md#hazards) lists the names that carry users' data across deploys.
+[`store.ts`](../src/server/store.ts) owns the table definitions; [AGENTS.md](../AGENTS.md#hazards) lists the names that carry users' data across deploys.

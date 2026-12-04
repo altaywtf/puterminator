@@ -5,7 +5,7 @@ export const memorySql = (): Sql => {
   const db = new DatabaseSync(":memory:");
 
   return {
-    // SAFETY: readBigInts is off, so node:sqlite returns integers as numbers and every column value fits Row.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: readBigInts is off, so node:sqlite returns integers as numbers and every column value fits Row.
     exec: (query, ...bindings) => db.prepare(query).all(...bindings) as Array<Row>,
     transaction: (body) => {
       db.exec("BEGIN");

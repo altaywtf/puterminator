@@ -21,18 +21,19 @@ import type { Sql } from "./store";
 
 const encodeEvent = Schema.encodeSync(ServerFrame);
 
-const POOL_NAME = "pool";
-const RULE_CALLBACK = "rule-due";
+export const DO_CLASS_NAME = "Puterminator";
+export const POOL_NAME = "pool";
+export const RULE_CALLBACK = "rule-due";
 const FEEDBACK_PER_DAY = 5;
 const today = () => new Date().toISOString().slice(0, 10);
 
 type PoolLedger = { readonly poolReport: (m: string, user: string, tokens: number) => Effect.Effect<number> };
 
 export default class Puterminator extends Cloudflare.DurableObject<Puterminator>()(
-  "Puterminator",
+  DO_CLASS_NAME,
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState;
-    // SAFETY: the scope is this class's own namespace, whose stubs expose the poolReport method returned below.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the scope is this class's own namespace, whose stubs expose the poolReport method returned below.
     const agents = (yield* Cloudflare.DurableObjectScope) as Cloudflare.DurableObject<PoolLedger>;
 
     return Effect.gen(function* () {

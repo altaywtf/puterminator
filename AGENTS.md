@@ -38,10 +38,6 @@ pnpm lab                         # every card in every fixture state on :5174/sr
 pnpm verify                      # the gate: typecheck, lint, knip, test, build
 ```
 
-Every commit runs `pnpm verify` through the lefthook pre-commit hook, and CI runs it again. [`.pi/extensions/hook-guard`](.pi/extensions/hook-guard) blocks bypasses in Pi and Claude Code.
-
-The Tokenmaxx workshop tools live in the git-ignored `workshop/`: `pnpm pi` and `pnpm ex <id> <command>`.
-
 `pnpm dev` runs on :1337 against the real put.io and Anthropic with a local `.env`; `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.
 
 ## Proof map
@@ -60,17 +56,13 @@ Add a test only when it catches something existing coverage misses, and prove it
 
 ## Hazards
 
-- The Durable Object class `Puterminator`, its `putio-<user_id>` instance names, the `pool` instance that sums everyone's credits, and the v1 SQLite tables in [`store.ts`](src/server/store.ts) hold users' data. Renaming any of them strands it.
+- The frozen Durable Object, alarm, and SQLite names tested in [`store.test.ts`](src/server/store.test.ts) and [`routes.test.ts`](src/server/routes.test.ts) hold live users' data and pending alarms; renaming them strands both.
 - Every Anthropic request is charged, stopped ones included, before the next one starts; the shared budget only holds if no path skips the pool.
-- Tool input schemas stay valid under strict tool use: no optional keys, no numeric bounds, closed objects (`Schema.Finite`, not `Schema.Int`).
-- XState `after` timers live in memory and die with the Durable Object. Anything that must outlive eviction uses a Durable Object alarm.
 - A plan snapshot never resumes a run: a run cut off by eviction settles as interrupted on the next activation, and plans saved before the machine load from `record.status`.
 - History is append-only; editing a stored message breaks thinking signatures and the prompt cache.
 - The model only proposes library changes: trash, rename, move, restore and subtitle uploads start from browser frames (`apply`, `retry`, `undo`) or from the alarm of a rule the person approved, once per due time, and are never retried automatically. The one write a tool makes is asking put.io for download links.
-- The `rule-due` callback name in [`agent.ts`](src/server/agent.ts) keys pending alarms; renaming it strands them.
 - A deploy deletes any live secret that [`config.ts`](src/server/config.ts) doesn't read through `Config`.
 - Roll back by redeploying an earlier commit; `wrangler rollback` fails on this script.
-- The `uinaf/no-comments` lint rule fails code comments. Names, types and tests carry intent; the commit message carries the why.
 
 ## Needs the user
 

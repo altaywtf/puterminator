@@ -190,7 +190,7 @@ const toMessage = Schema.decodeUnknownSync(MessageParam);
 const toBlocks = Schema.decodeUnknownSync(Schema.Array(ContentBlock));
 const isToolUse = Schema.is(Schema.Struct({ type: Schema.Literal("tool_use"), id: Schema.String }));
 
-// SAFETY: stored rows are Anthropic's own messages, appended verbatim; the opaque schema keeps every field.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: stored rows are Anthropic's own messages, appended verbatim; the opaque schema keeps every field.
 const toAnthropic = (m: MessageParam) => m as BetaMessageParam;
 
 const POOL_DOWN = "can't check credits right now. try again in a minute.";

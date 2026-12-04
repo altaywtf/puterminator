@@ -1,5 +1,5 @@
 import type { ProposeInput } from "./changes";
-import { Effect, Exit, Predicate, Redacted } from "effect";
+import { Effect, Exit, Predicate, Redacted, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { CREDIT_TOKENS, FileFlag } from "../shared/contract";
 import type { ClientEvent, MessageParam, ServerEvent } from "../shared/contract";
@@ -142,7 +142,7 @@ describe("a turn", () => {
     expect(t.anthropic.requests[1]?.body.messages).toEqual(JSON.parse(JSON.stringify(history.slice(0, 3))));
     const first = t.anthropic.requests[0];
     expect(first?.headers.get("anthropic-beta")).toBe("server-side-fallback-2026-07-01");
-    expect(first?.body.tools.map((x: { name: string; strict: boolean }) => [x.name, x.strict])).toEqual([
+    expect(first?.body.tools?.map((x) => [x.name, x.strict])).toEqual([
       ["scan_library", true],
       ["list_folder", true],
       ["search_files", true],
@@ -159,7 +159,9 @@ describe("a turn", () => {
       ["ask_user", true],
     ]);
     expect(JSON.stringify(first?.body.tools)).not.toMatch(/minimum|maximum/);
-    expect(first?.body.messages[0].content[1].text).toMatch(/^<context>Target folder: Your Files \(id 0\)\. No scan yet\./);
+    const firstContent = first?.body.messages[0]?.content;
+    const contextBlock = firstContent !== undefined && !Predicate.isString(firstContent) ? firstContent[1] : undefined;
+    expect(contextBlock?.text).toMatch(/^<context>Target folder: Your Files \(id 0\)\. No scan yet\./);
 
     const m = month(Date.now());
     const weightedTokens = (120 + 40 * 5) + (300 + 12 * 5);
@@ -237,8 +239,8 @@ describe("a turn", () => {
     });
 
     await t.receive(send("hi"));
-    const sent: Array<{ role: string; content: Array<{ type: string }> }> = t.anthropic.requests[0]?.body.messages;
-    expect(sent.map((m) => [m.role, m.content.map((b) => b.type)])).toEqual([
+    const sent = t.anthropic.requests[0]?.body.messages ?? [];
+    expect(sent.map((m) => [m.role, Predicate.isString(m.content) ? [] : m.content.map((b) => b.type)])).toEqual([
       ["user", ["text"]],
       ["assistant", ["tool_use"]],
       ["user", ["tool_result"]],
@@ -1488,7 +1490,8 @@ describe("translation context", () => {
     await t.receive(send("turkish subtitles for quiet harbor"));
     await t.receive({ type: "apply", plan: t.store.plans()[0]?.record.plan.id ?? "", exclude: [] });
 
-    const translator = t.anthropic.requests.slice(-2).map((r) => ({ system: String(r.body.system), input: JSON.parse(String(r.body.messages.at(-1)?.content)) }));
+    const decodeTranslatorInput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ before: Schema.Array(Schema.String) })));
+    const translator = t.anthropic.requests.slice(-2).map((r) => ({ system: String(r.body.system), input: decodeTranslatorInput(String(r.body.messages.at(-1)?.content)) }));
     const brief = "About this video:\nTitle: Quiet Harbor (2020), Drama\nSynopsis: Two teenagers in a harbor town.\nThis episode: Pilot. Ada meets Bram.\nCharacters, with who plays them as a hint only: Ada Quill (actress), Bram Oake (actor)\nTranslator notes: Ada and Bram use informal sen.";
 
     expect([
@@ -1609,7 +1612,21 @@ describe("free up space", () => {
     );
 
     await t.receive(send("free up space"));
-    const result = JSON.parse(t.toolOutput("toolu_f"));
+
+    const decodeFreeSpace = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          plan: Schema.String,
+          freed: Schema.Finite,
+          left: Schema.Finite,
+          disk: Schema.Unknown,
+          choices: Schema.Unknown,
+          hints: Schema.Array(Schema.Struct({ path: Schema.String })),
+        }),
+      ),
+    );
+
+    const result = decodeFreeSpace(t.toolOutput("toolu_f"));
 
     return { result, plan: t.store.plans().find((p) => p.record.plan.id === result.plan)?.record.plan };
   };
@@ -1628,7 +1645,7 @@ describe("free up space", () => {
       disk: { avail: 5e9, size: 1e12 },
       choices: [{ options: [{ path: "/Movies/Alvex (1979).mkv" }, { path: "/Alvex.1979.720p.WEB.x264-GRP.mkv" }] }],
     });
-    expect(result.hints.map((h: { path: string }) => h.path)).toEqual(["/Movies/Dunmar (2021).mkv"]);
+    expect(result.hints.map((h) => h.path)).toEqual(["/Movies/Dunmar (2021).mkv"]);
   });
 
   it("stops once the target is met", async () => {
@@ -1648,8 +1665,13 @@ describe("media info", () => {
     ]);
 
     await t.receive(send("which files are matroska?"));
-    const mkv = JSON.parse(t.toolOutput("toolu_m"));
-    expect(mkv.items.map((i: { path: string; mime: string }) => [i.path, i.mime])).toEqual([
+
+    const decodeSearch = Schema.decodeUnknownSync(
+      Schema.fromJsonString(Schema.Struct({ items: Schema.Array(Schema.Struct({ path: Schema.String, mime: Schema.String })) })),
+    );
+
+    const mkv = decodeSearch(t.toolOutput("toolu_m"));
+    expect(mkv.items.map((i) => [i.path, i.mime])).toEqual([
       ["/Movies/Haze.1995.1080p.BluRay.x264-GRP.mkv", "video/x-matroska"],
       ["/Alvex (1979).mkv", "video/x-matroska"],
     ]);

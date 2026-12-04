@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { buffer as readBytes, text as readBody } from "node:stream/consumers";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 import type { Json, JsonObject } from "effect/Schema";
 
 let upstream = "http://localhost";
@@ -332,7 +332,87 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
 
 type Block = { readonly type: string; readonly [field: string]: Json };
 
-type Message = { role: string; content: string | Array<Block> };
+type Message = { readonly role: string; readonly content: string | ReadonlyArray<Block> };
+
+const JsonSchema = Schema.Json;
+
+const BlockSchema = Schema.StructWithRest(Schema.Struct({ type: Schema.String }), [Schema.Record(Schema.String, JsonSchema)]);
+
+const MessageSchema = Schema.Struct({
+  role: Schema.String,
+  content: Schema.Union([Schema.String, Schema.Array(BlockSchema)]),
+});
+
+const AnthropicBodySchema = Schema.Struct({
+  model: Schema.String,
+  stream: Schema.optional(Schema.Boolean),
+  system: Schema.optional(Schema.Unknown),
+  tool_choice: Schema.optional(Schema.Struct({ type: Schema.String })),
+  thinking: Schema.optional(Schema.Struct({ type: Schema.String })),
+  tools: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        strict: Schema.optional(Schema.Boolean),
+        input_schema: JsonSchema,
+      }),
+    ),
+  ),
+  messages: Schema.Array(MessageSchema),
+});
+
+type AnthropicBody = typeof AnthropicBodySchema.Type;
+
+const decodeAnthropicBody = Schema.decodeUnknownSync(Schema.fromJsonString(AnthropicBodySchema));
+
+const decodeScanAudit = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      score: Schema.Finite,
+      scores: Schema.Struct({ naming: Schema.Finite }),
+      naming: Schema.Struct({ messy: Schema.Finite, examples: Schema.Array(Schema.String) }),
+      junk: Schema.Struct({ count: Schema.Finite, examples: Schema.Array(Schema.Struct({ path: Schema.String })) }),
+      duplicates: Schema.Struct({ groups: Schema.Finite, wastedBytes: Schema.Finite }),
+    }),
+  ),
+);
+
+const decodePlanResult = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      error: Schema.optional(Schema.String),
+      skipped: Schema.optional(Schema.Finite),
+      freed: Schema.optional(Schema.Finite),
+      choices: Schema.optional(Schema.Array(Schema.Struct({ title: Schema.String }))),
+    }),
+  ),
+);
+
+const decodeListing = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      total: Schema.optional(Schema.Finite),
+      count: Schema.optional(Schema.Finite),
+      items: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            path: Schema.optional(Schema.String),
+            name: Schema.optional(Schema.String),
+            size: Schema.Finite,
+          }),
+        ),
+      ),
+    }),
+  ),
+);
+
+const decodeTranslateInput = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      sentences: Schema.Array(Schema.Struct({ id: Schema.Finite, text: Schema.String })),
+    }),
+  ),
+);
 
 const STRICT_TOOL_FORBIDDEN_KEYWORDS = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern", "$ref"];
 
@@ -347,7 +427,7 @@ const schemaProblems = (node: Json, at: string): Array<string> => {
   return [...own, ...Object.entries(node).flatMap(([k, v]) => schemaProblems(v, `${at}/${k}`))];
 };
 
-const requestProblems = (body: any): Array<string> => {
+const requestProblems = (body: AnthropicBody): Array<string> => {
   const problems: Array<string> = [];
 
   if (body.stream !== true) problems.push("stream must be true");
@@ -380,19 +460,21 @@ const textOf = (m: Message | undefined) => {
   return Predicate.isString(text) ? text : "";
 };
 
-const plan = (messages: Array<Message>): Array<Step> => {
+const blocksOf = (m: Message | undefined): ReadonlyArray<Block> => (m && !Predicate.isString(m.content) ? m.content : []);
+
+const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
   const last = messages.at(-1);
-  const results = Array.isArray(last?.content) ? last.content.filter((b) => b.type === "tool_result") : [];
+  const results = blocksOf(last).filter((b) => b.type === "tool_result");
 
   if (results.length > 0) {
     const prior = messages.at(-2);
-    const call = Array.isArray(prior?.content) ? prior.content.find((b) => b.type === "tool_use") : undefined;
+    const call = blocksOf(prior).find((b) => b.type === "tool_use");
     const raw = String(results[0]?.content ?? "");
 
     if (results[0]?.is_error) return [{ kind: "text", text: `Scan failed: ${raw}`, delayMs: 30 }];
 
     if (call?.name === "scan_library") {
-      const a = JSON.parse(raw);
+      const a = decodeScanAudit(raw);
 
       return [
         { kind: "thinking", text: "Score is in. Naming and junk drag it down; pick real paths as examples." },
@@ -409,13 +491,13 @@ const plan = (messages: Array<Message>): Array<Step> => {
     }
 
     if (call?.name === "propose_changes") {
-      const p = JSON.parse(raw);
+      const p = decodePlanResult(raw);
 
       return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't build that plan: ${p.error}` : "plan's up. untick anything you want to keep." }];
     }
 
     if (call?.name === "propose_rule") {
-      const p = JSON.parse(raw);
+      const p = decodePlanResult(raw);
 
       return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't set that rule: ${p.error}` : "rule's up. approve it and it runs now, then every week." }];
     }
@@ -429,19 +511,19 @@ const plan = (messages: Array<Message>): Array<Step> => {
     if (call?.name === "make_download_links") return [{ kind: "text", delayMs: 40, text: "the links are in the card above." }];
 
     if (call?.name === "propose_translation") {
-      const p = JSON.parse(raw);
+      const p = decodePlanResult(raw);
 
       return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't plan that: ${p.error}` : "plan's up. apply it and i'll translate them." }];
     }
 
     if (call?.name === "plan_subtitles") {
-      const p = JSON.parse(raw);
+      const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `nothing to fix: ${p.error}` : `plan's up. ${p.skipped} subtitles i couldn't place stay where they are.` }];
+      return [{ kind: "text", delayMs: 40, text: p.error ? `nothing to fix: ${p.error}` : `plan's up. ${p.skipped ?? 0} subtitles i couldn't place stay where they are.` }];
     }
 
     if (call?.name === "plan_free_space") {
-      const p = JSON.parse(raw);
+      const p = decodePlanResult(raw);
       const pick = p.choices?.[0];
 
       return [
@@ -450,19 +532,19 @@ const plan = (messages: Array<Message>): Array<Step> => {
           delayMs: 40,
           text: p.error
             ? `couldn't plan that: ${p.error}`
-            : `plan's up: ${(p.freed / GB).toFixed(1)} GB of copies and junk.${pick ? ` ${p.choices.length} titles come in two versions; ask me "which ${pick.title} to keep".` : ""}`,
+            : `plan's up: ${((p.freed ?? 0) / GB).toFixed(1)} GB of copies and junk.${pick ? ` ${p.choices?.length ?? 0} titles come in two versions; ask me "which ${pick.title} to keep".` : ""}`,
         },
       ];
     }
 
     if (call?.name === "plan_layout") {
-      const p = JSON.parse(raw);
+      const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't lay it out: ${p.error}` : `plan's up. ${p.skipped} files i couldn't name stay where they are.` }];
+      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't lay it out: ${p.error}` : `plan's up. ${p.skipped ?? 0} files i couldn't name stay where they are.` }];
     }
 
-    const r = JSON.parse(raw);
-    const lines = (r.items ?? []).slice(0, 5).map((i: any) => `- \`${i.path ?? i.name}\` (${i.size})`);
+    const r = decodeListing(raw);
+    const lines = (r.items ?? []).slice(0, 5).map((i) => `- \`${i.path ?? i.name}\` (${i.size})`);
 
     return [{ kind: "text", delayMs: 40, text: [`${r.total ?? r.count} found, the biggest first; each one opens on put.io from its link.`, "", ...lines].join("\n") }];
   }
@@ -601,7 +683,7 @@ const RESTART_NONCE = randomBytes(3).toString("hex");
 let messageCount = 0;
 
 const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
-  const body = JSON.parse(await readBody(req));
+  const body = decodeAnthropicBody(await readBody(req));
   const problems = requestProblems(body);
 
   if (problems.length > 0) {
@@ -610,9 +692,9 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
     return json(res, 400, { type: "error", error: { type: "invalid_request_error", message: problems.join("; ") } });
   }
 
-  const lines = Predicate.isString(body.system) && body.system.startsWith("Translate English") ? JSON.parse(textOf(body.messages.at(-1))).sentences : null;
+  const lines = Predicate.isString(body.system) && body.system.startsWith("Translate English") ? decodeTranslateInput(textOf(body.messages.at(-1))).sentences : null;
   const verdict = Predicate.isString(body.system) && body.system.startsWith("Subtitle sites") ? [{ kind: "text" as const, text: JSON.stringify({ matches: true }), delayMs: 5 }] : null;
-  const steps: Array<Step> = verdict ?? (Array.isArray(lines) ? [{ kind: "text", text: JSON.stringify({ sentences: lines.map((s: { id: number; text: string }) => ({ id: s.id, english: s.text, text: `[tr] ${s.text}` })) }), delayMs: 5 }] : plan(body.messages));
+  const steps: Array<Step> = verdict ?? (lines !== null ? [{ kind: "text", text: JSON.stringify({ sentences: lines.map((s) => ({ id: s.id, english: s.text, text: `[tr] ${s.text}` })) }), delayMs: 5 }] : plan(body.messages));
   log(`messages model=${body.model} turns=${body.messages.length} → ${steps.map((s) => s.kind).join(",")}`);
   let closed = false;
   res.on("close", () => {

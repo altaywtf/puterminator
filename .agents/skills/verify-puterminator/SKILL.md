@@ -1,6 +1,6 @@
 ---
 name: verify-puterminator
-description: Drive puterminator's browser UI against the local put.io and Anthropic fakes and capture proof. Use to prove a change to chat turns, tool cards, plans (apply, undo, retry), sign-in, or download links the way a user sees it.
+description: Drive puterminator's browser UI against the local put.io and Anthropic fakes and capture proof. Use to prove a change to chat turns, tool cards, plans (apply, undo, retry), standing rules, library audit, sign-in, or download links the way a user sees it. Model-checking plan and rule lifecycles belongs in verify-plan-runs; card visuals belong in pnpm lab.
 ---
 
 # Verify puterminator
@@ -19,7 +19,7 @@ $V up
 
 - Starts `pnpm dev:fake`, which serves this checkout at its own [portless](https://portless.sh) URL, `https://<branch>.puterminator.localhost:1355`, so runs in other worktrees never meet. `.verify/current/run.json` records the run's `url` and `fakePort`.
 - Moves `.alchemy/local/puterminator-Puterminator` (shared with `pnpm dev`) into the run folder and puts it back on `down`, so every run starts with no user, no history and no plans. The fake's library resets on every start.
-- Ready means the log shows `ready at <url>` and `GET /api/me` answers `"configured":true`. `up` waits up to 180 s; on failure it stops what it started and restores the storage.
+- Ready means the log shows `-> <url>` (and the fake's localhost port) and `GET /api/me` answers `"configured":true`. `up` waits up to 180 s; on failure it stops what it started and restores the storage.
 - portless refuses a second `dev:fake` in one checkout, so `up` fails while yours runs. Stop `pnpm dev` here first too: it shares that storage.
 
 ## Doctor
@@ -56,7 +56,7 @@ Stable handles in the UI:
 | Composer | `getByRole('textbox', { name: 'message puterminator' })`, `getByRole('button', { name: 'send' })` |
 | Stop a reply | `getByRole('button', { name: 'stop reply' })` |
 | Turns | `getByRole('article', { name: 'you' })`, `getByRole('article', { name: 'puterminator' })` |
-| Cards | `getByRole('region', { name })`: `plan`, `applying changes`, `undoing changes`, `receipt`, `library score`, `files`, `folder`, `download links`, `feedback draft` |
+| Cards | `getByRole('region', { name })`: `plan`, `applying changes`, `undoing changes`, `receipt`, `rule`, `library score`, `files`, `folder`, `download links`, `feedback draft` |
 | Credits | `getByRole('meter', { name: 'credits left this month' })` |
 | Account menu | `getByRole('button', { name: 'account: altay' })` |
 

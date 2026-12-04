@@ -42,13 +42,14 @@ const toolInput = (b: ContentBlock) =>
   Option.getOrElse(Option.orElse(toJson(b.input), () => toJson(JSON.parse(JSON.stringify(b.input ?? {})))), () => ({}));
 
 const isTextBlock = Schema.is(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }));
+const isUnknownArray = Schema.is(Schema.Array(Schema.Unknown));
 
 const resultText = (b: ContentBlock) => {
   const content = b.content;
 
   if (Predicate.isString(content)) return content;
 
-  return Array.isArray(content) ? content.map((c) => (isTextBlock(c) ? c.text : "")).join("") : "";
+  return isUnknownArray(content) ? content.map((c) => (isTextBlock(c) ? c.text : "")).join("") : "";
 };
 
 /**

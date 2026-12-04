@@ -1,4 +1,4 @@
-import { Predicate } from "effect";
+import { Schema } from "effect";
 import type { Json } from "effect/Schema";
 
 type Ev = { readonly type: string; readonly [field: string]: Json };
@@ -54,7 +54,35 @@ export const refusalTurn = (usage: { input: number; output: number }): Array<Ev>
 
 export type Reply = { kind: "sse"; events: Array<Ev> } | { kind: "hang"; text?: string } | { kind: "error"; status: number; message: string };
 
-type AnthropicRequest = { body: any; headers: Headers };
+const AnthropicBlock = Schema.StructWithRest(
+  Schema.Struct({
+    type: Schema.String,
+    text: Schema.optional(Schema.String),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+
+const AnthropicMessage = Schema.Struct({
+  role: Schema.String,
+  content: Schema.Union([Schema.String, Schema.Array(AnthropicBlock)]),
+});
+
+const AnthropicTool = Schema.Struct({
+  name: Schema.String,
+  strict: Schema.optional(Schema.Boolean),
+  input_schema: Schema.optional(Schema.Unknown),
+});
+
+const AnthropicRequestBody = Schema.Struct({
+  model: Schema.optional(Schema.String),
+  system: Schema.optional(Schema.Unknown),
+  messages: Schema.Array(AnthropicMessage),
+  tools: Schema.optional(Schema.Array(AnthropicTool)),
+});
+
+const decodeRequestBody = Schema.decodeUnknownSync(Schema.fromJsonString(AnthropicRequestBody));
+
+type AnthropicRequest = { body: typeof AnthropicRequestBody.Type; headers: Headers };
 
 export const makeFakeAnthropic = (replies: Array<Reply>) => {
   const requests: Array<AnthropicRequest> = [];
@@ -66,9 +94,9 @@ export const makeFakeAnthropic = (replies: Array<Reply>) => {
   });
 
   const fetchImpl = async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const request = { body: JSON.parse(String(init?.body)), headers: new Headers(init?.headers) };
+    const request = { body: decodeRequestBody(String(init?.body)), headers: new Headers(init?.headers) };
     requests.push(request);
-    const model: string = Predicate.isString(request.body?.model) ? request.body.model : DEFAULT_MODEL;
+    const model: string = request.body.model ?? DEFAULT_MODEL;
     const reply = replies.shift();
 
     if (!reply) throw new Error("fake anthropic: no reply scripted");

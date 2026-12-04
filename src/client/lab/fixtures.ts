@@ -193,11 +193,13 @@ const steps = (states: Array<Run["steps"][number]["state"]>, fail: Record<number
 const run = (id: string, s: Run["steps"]): Run => ({ id, title: "clean up Downloads", changes: cleanup, steps: s });
 const N = cleanup.length;
 
+const fillDone = (n: number): Array<Run["steps"][number]["state"]> => Array.from({ length: n }, () => "done");
+
 export const runs: Array<[string, Run, Array<string>]> = [
-  ["running", run("r1", steps([...Array(13).fill("done"), "running"])), []],
-  ["running, one failed", run("r2", steps([...Array(9).fill("done"), "failed", "done", "done", "done", "running"], { 9: "put.io said the file is locked by a transfer" })), []],
-  ["done", run("r3", steps(Array(N).fill("done"))), []],
-  ["done, one failed, opened", run("r4", steps([...Array(N - 1).fill("done"), "failed"], { [N - 1]: "the target folder already exists" })), ["run.r4.diff"]],
+  ["running", run("r1", steps([...fillDone(13), "running"])), []],
+  ["running, one failed", run("r2", steps([...fillDone(9), "failed", "done", "done", "done", "running"], { 9: "put.io said the file is locked by a transfer" })), []],
+  ["done", run("r3", steps(fillDone(N))), []],
+  ["done, one failed, opened", run("r4", steps([...fillDone(N - 1), "failed"], { [N - 1]: "the target folder already exists" })), ["run.r4.diff"]],
 ];
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -220,9 +222,9 @@ const undoRun = (id: string, states: Array<Run["steps"][number]["state"]>, fail:
 });
 
 export const undos: Array<[string, Run, Array<string>]> = [
-  ["undoing", undoRun("u1", [...Array(5).fill("done"), "running"]), []],
-  ["undone", undoRun("u2", Array(N).fill("done")), []],
-  ["undone, one failed", undoRun("u3", [...Array(N - 1).fill("done"), "failed"], { [N - 1]: "put.io: not in the trash any more" }), []],
+  ["undoing", undoRun("u1", [...fillDone(5), "running"]), []],
+  ["undone", undoRun("u2", fillDone(N)), []],
+  ["undone, one failed", undoRun("u3", [...fillDone(N - 1), "failed"], { [N - 1]: "put.io: not in the trash any more" }), []],
 ];
 
 export const plans: Array<[string, Plan, Array<string>]> = [

@@ -4,18 +4,7 @@ Recipes for proving each user-facing feature. [`SKILL.md`](../SKILL.md) owns `$V
 
 ## Baseline
 
-Each recipe starts here unless its preconditions say otherwise.
-
-- `$V up` and `$V doctor` pass. Drive only an instance this run started.
-- Signed in: `$V pw open "$U/"`, `$V pw click "getByRole('link', { name: 'continue with put.io' })"`, then wait for `getByRole('heading', { name: /^hi altay/ })`.
-- Scanned: wait for `locator('[role=tree]').first()` with `state: 'attached'`. The heading shows about 2 s before the sign-in scan lands, and a plan or link request sent earlier works from an empty snapshot.
-- The fake library is the seed in [`dev-fake.ts`](../../../../src/server/testing/dev-fake.ts): Movies, Series, Downloads with six RARBG release folders, loose junk at the root.
-
-## Sending a message
-
-- Wait for `getByRole('button', { name: 'send' })`. While a reply streams, that button is `stop reply`.
-- Run `$V pw fill "getByRole('textbox', { name: 'message puterminator' })" "<text>"`, then `$V pw click "getByRole('button', { name: 'send' })"`. Send the recipe's text as written.
-- Wait on a locator with `$V pw run-code "async page => { await <locator>.waitFor({ timeout: 30000 }); }"`.
+Start from [`SKILL.md#drive`](../SKILL.md#drive) (`$V up`, `$V doctor`, signed in, library tree attached, using the composer handles there). The fake library seed in [`dev-fake.ts`](../../../../src/server/testing/dev-fake.ts) holds Movies, Series, Downloads with six RIPGROVE release folders, and loose junk at the root.
 
 ## Reporting
 
