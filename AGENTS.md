@@ -2,26 +2,6 @@
 
 puterminator is a chat agent for one person's put.io library, live at <https://puterminator.com>. The brand is always lowercase. How the pieces fit: [docs/architecture.md](docs/architecture.md).
 
-## Where code goes
-
-| Change | Owner |
-| --- | --- |
-| Routes, OAuth, session cookies | [`routes.ts`](src/server/routes.ts), [`session.ts`](src/server/session.ts) |
-| Conversation, tools, system prompt, plan run steps | [`conversation.ts`](src/server/conversation.ts) |
-| Plan lifecycle: states, stop, retry, undo, restart | [`plan-machine.ts`](src/server/plan-machine.ts) |
-| What the Durable Object is doing: turn, rescan, plan run | [`activity-machine.ts`](src/server/activity-machine.ts) |
-| Standing rules: matching, cap and share checks (pure) | [`rules.ts`](src/server/rules.ts) |
-| Rule lifecycle: preview, approve, due, pause, restart | [`rule-machine.ts`](src/server/rule-machine.ts); its alarm is registered in [`agent.ts`](src/server/agent.ts) |
-| Tool loop on the Anthropic SDK | [`runner.ts`](src/server/runner.ts) |
-| put.io calls and error mapping | [`putio.ts`](src/server/putio.ts) |
-| Scoring rules (pure) | [`audit.ts`](src/server/audit.ts) |
-| Credits: pace line, caps, what blocks a turn (pure) | [`credits.ts`](src/server/credits.ts) |
-| Plan validation, apply and undo steps | [`changes.ts`](src/server/changes.ts) |
-| Durable Object SQLite | [`store.ts`](src/server/store.ts) |
-| Wire frames and tool outputs | [`src/shared`](src/shared) |
-| UI: update in [`main.ts`](src/client/main.ts), view in [`view.ts`](src/client/view.ts), tool cards in the `CARDS` registry of [`cards.ts`](src/client/components/cards.ts), the socket and its reconnects in [`agent.ts`](src/client/agent/agent.ts), dialogs on `effect/ui/kit` | [`src/client`](src/client) |
-| Infra, secrets, domain | [`alchemy.run.ts`](alchemy.run.ts), [`worker.ts`](src/server/worker.ts), [`config.ts`](src/server/config.ts) |
-
 ## Skills
 
 - Effect code: read `node_modules/effect/AGENTS.md` first, then `node_modules/effect/src`. Keep the pinned `effect` version.

@@ -44,9 +44,9 @@ $V pw snapshot
 ```
 
 - Sign-in goes through the fake OAuth with no form: the click lands back on `/` signed in as `altay` (user id 4242). The library tree attaches once the sign-in scan lands; tools answer from that snapshot, so wait for it before asking for anything.
-- Wait with `run-code` and `locator.waitFor`. Replies stream word by word.
+- Wait with `run-code` and `locator.waitFor`. Replies stream word by word. Card action buttons (`apply`, `undo`, `retry`) stay disabled via `held(ctx)` in [`actions.ts`](../../../src/client/components/actions.ts) while a reply streams or a run is `applying`/`undoing`: wait for `getByRole('button', { name: 'stop reply' })` to be `{ state: 'detached' }` before clicking them.
 - `$V pw snapshot` prints the accessibility tree with refs. `$V pw find "<text or regexp>"` searches it.
-- The fake picks the model's reply from keywords in your message, so the message decides the journey. [`dev-fake.ts`](../../../src/server/testing/dev-fake.ts) `plan()` holds the keyword table. Each feature file names the exact message to send.
+- [`dev-fake.ts`](../../../src/server/testing/dev-fake.ts) seeds `Movies`, `Series`, `Downloads` (six `RIPGROVE` release folders), and loose root junk, and picks the model's reply from keywords in `plan()` (non-keyword messages stream ~10 s for stop tests; writes to filenames containing `locked` fail).
 - A phone layout: `$V pw resize 375 812` before driving.
 
 Stable handles in the UI:
@@ -56,7 +56,10 @@ Stable handles in the UI:
 | Composer | `getByRole('textbox', { name: 'message puterminator' })`, `getByRole('button', { name: 'send' })` |
 | Stop a reply | `getByRole('button', { name: 'stop reply' })` |
 | Turns | `getByRole('article', { name: 'you' })`, `getByRole('article', { name: 'puterminator' })` |
-| Cards | `getByRole('region', { name })`: `plan`, `applying changes`, `undoing changes`, `receipt`, `rule`, `library score`, `files`, `folder`, `download links`, `feedback draft` |
+| Plan cards | `getByRole('region', { name })`: `plan` (`apply`, `discard`), `applying changes`, `undoing changes`, `receipt` (`undo`, `retry`) |
+| Rule card | `getByRole('region', { name: 'rule' })` (`approve`, `pause`, `preview again`) |
+| Audit card | `getByRole('region', { name: 'library score' })` (with `img` `/^library score \d+ out of 100/`), plus `getByRole('tree', { name: 'Your Files tree' })` |
+| Other cards | `getByRole('region', { name })`: `files`, `folder`, `download links`, `feedback draft` |
 | Credits | `getByRole('meter', { name: 'credits left this month' })` |
 | Account menu | `getByRole('button', { name: 'account: altay' })` |
 
@@ -77,7 +80,3 @@ $V down
 ```
 
 Closes the browser, stops every process `up` started, puts the stashed storage back, and drops `.verify/current`. A run that stopped any other way stays `current`; run `down` before the next `up`. The run folder stays, with `server.log` and `evidence/`; delete old runs by hand.
-
-## Feature map
-
-[`features/README.md`](features/README.md) indexes the user-facing features and the journey that proves each. Prove a change on every entry point its feature file lists.
