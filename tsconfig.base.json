@@ -15,7 +15,9 @@
         "name": "@effect/language-service",
         "allowedUnstableApis": [
           "effect/Arbitrary",
-          "effect/http",
+          "effect/http"
+        ],
+        "allowedExperimentalApis": [
           "effect/ui"
         ]
       }

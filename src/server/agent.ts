@@ -126,6 +126,6 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         returnFeedbackSlot: () => Effect.sync(() => store.returnFeedbackSlot(today())),
         poolReport: (m: string, user: string, tokens: number) => Effect.sync(() => Math.max(store.poolReport(m, user, tokens), consoleFloor(config.consoleSpend, m))),
       };
-    });
+    }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks));
   }),
 ) {}
