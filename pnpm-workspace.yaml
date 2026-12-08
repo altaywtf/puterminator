@@ -1,8 +1,8 @@
 catalog:
-  effect: 4.2.0
-  "@effect/platform-node": 4.2.0
-  "@effect/platform-node-shared": 4.2.0
-  "@effect/sql-d1": 4.2.0
+  effect: 4.2.1
+  "@effect/platform-node": 4.2.1
+  "@effect/platform-node-shared": 4.2.1
+  "@effect/sql-d1": 4.2.1
 overrides:
   effect: "catalog:"
   "@effect/platform-node": "catalog:"
