@@ -32,7 +32,7 @@ pnpm verify                      # the gate: typecheck, lint, knip, test, build
 | Plan run engine | [`verify-plan-runs`](.agents/skills/verify-plan-runs/SKILL.md), plus Vitest |
 | Deployed behaviour | CI's smoke step after deploy, then a read-only look at the live site |
 
-Add a test only when it catches something existing coverage misses, and prove it fails with the fix reverted.
+Iterate on root Vitest suites with `pnpm test -- --since-last-run`, then finish with `pnpm verify`. Add a test only when it catches something existing coverage misses, and prove it fails with the fix reverted.
 
 ## Hazards
 
