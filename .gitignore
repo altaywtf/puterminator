@@ -7,3 +7,4 @@ dist
 .wrangler
 .verify
 workshop
+.worktrees/ .claude/worktrees/
