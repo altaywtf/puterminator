@@ -15,24 +15,20 @@
   <img src=".github/readme/cleanup.png" width="49%" alt="A cleanup plan shown as a diff" />
 </p>
 
-- Scores a folder for junk, duplicates, release names and wrapper folders.
-- Finds files, plays videos and makes download links.
-- Translates subtitles.
-- Proposes renames, moves and trash as a diff. Nothing changes until you apply it.
+Try **clean up my downloads**. Review the proposed renames, moves and trash
+before you apply them. You can also approve a recurring cleanup.
 
-## Run it locally
+Ask for a file, play a video, get a download link or translate subtitles.
+
+## Run locally
+
+Use Node 26 or later. The demo uses a sample library and needs no credentials.
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev:fake
 ```
 
-Opens `https://<branch>.puterminator.localhost:1355` with put.io and Anthropic faked. Needs Node 26.
+Open the local URL printed in the terminal.
 
-For the real APIs, fill `.env` from `.env.example` and run `pnpm dev`. The put.io OAuth app's callback is `<origin>/auth/callback`.
-
-To deploy on Cloudflare Workers, set your domain in [`worker.ts`](src/server/worker.ts), attach it to the Worker, and run `pnpm deploy`.
-
-## Contributing
-
-Run `pnpm verify` before you push. [AGENTS.md](AGENTS.md) maps the code.
+[Use real APIs or deploy](CONTRIBUTING.md) · [Architecture](docs/architecture.md)
