@@ -66,7 +66,7 @@ export const ruleMachine = setupEffect({
       PREVIEWED: Schema.Struct({ preview: RulePreview, guards: FolderGuards }),
       APPROVE: Schema.Struct({ now: Schema.Finite, preview: Schema.String }),
       STARTING: Schema.Struct({ plan: Schema.String }),
-      DUE: Schema.Struct({ due: Schema.Finite }),
+      DUE: Schema.Struct({ due: Schema.Finite, now: Schema.Finite }),
       RUN_SETTLED: Schema.Struct({ plan: Schema.String, failed: Schema.Boolean }),
       PAUSE: Schema.Struct({ why: Schema.String }),
       DELETE: Schema.Struct({}),
@@ -92,8 +92,14 @@ export const ruleMachine = setupEffect({
       states: {
         waiting: {
           on: {
-            DUE: ({ context, event }) =>
-              event.due === context.nextAt ? { target: "checking", context: { ...context, nextAt: event.due + intervalMs(context.criteria.every) } } : undefined,
+            DUE: ({ context, event }) => {
+              if (event.due !== context.nextAt || event.now < event.due) return undefined;
+              const interval = intervalMs(context.criteria.every);
+              const elapsed = Math.floor((event.now - event.due) / interval);
+              const nextAt = event.due + (elapsed + 1) * interval;
+
+              return { target: "checking", context: { ...context, nextAt } };
+            },
           },
         },
         checking: {

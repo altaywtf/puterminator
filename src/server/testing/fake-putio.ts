@@ -54,6 +54,7 @@ export type FakePutioOptions = {
   unauthorizedAfter?: number;
   swapAfter?: { listings: number; files: ReadonlyArray<ReturnType<typeof file>> };
   trashEnabled?: boolean;
+  unauthorizedWrites?: ReadonlyArray<number>;
   failWrites?: ReadonlyArray<number>;
   failRenames?: ReadonlyArray<number>;
   loseWriteAnswers?: ReadonlyArray<number>;
@@ -96,15 +97,15 @@ export const makeFakePutio = (opts: FakePutioOptions) => {
 
     if (opts.swapAfter && url.pathname === "/v2/files/list" && listings === opts.swapAfter.listings + 1) tree = [...opts.swapAfter.files];
 
+    if (url.pathname === "/v2/files/list" && opts.holdFirstListing && !heldListing) {
+      heldListing = true;
+      await opts.holdFirstListing;
+    }
+
     if (opts.unauthorized || (opts.unauthorizedAfter !== undefined && listings > opts.unauthorizedAfter)) return json(401, { status: "ERROR", error_type: "invalid_grant", status_code: 401 });
 
     if (url.pathname === "/v2/files/list") {
       const snapshot = tree.filter((f) => !lagging.has(f.id));
-
-      if (opts.holdFirstListing && !heldListing) {
-        heldListing = true;
-        await opts.holdFirstListing;
-      }
 
       listing = snapshot;
 
@@ -158,6 +159,8 @@ export const makeFakePutio = (opts: FakePutioOptions) => {
     }
 
     const target = Number(body.get("file_ids") ?? body.get("file_id") ?? Number.NaN);
+
+    if (opts.unauthorizedWrites?.includes(target)) return json(401, { status: "ERROR", error_type: "invalid_grant", status_code: 401 });
     const fails = (opts.failWrites ?? []).includes(target);
 
     if (url.pathname === "/v2/trash/restore" && !fails && opts.restoreLagListings) lagging.set(target, opts.restoreLagListings);

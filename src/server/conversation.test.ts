@@ -46,10 +46,11 @@ type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
   online?: FakeOpenSubtitlesOptions;
   tmdb?: Parameters<typeof makeFakeTmdb>[0];
   failSchedule?: boolean;
+  holdCancel?: () => Promise<void>;
 };
 
 const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
-  const { cap, budget, pool, unlimited, history, seed, files, online, tmdb, failSchedule, ...putioOptions } = opts;
+  const { cap, budget, pool, unlimited, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
   const sql = memorySql();
   const store = makeStore(sql);
   const poolStore = makeStore(memorySql());
@@ -84,7 +85,11 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       restoreRecheckMs: 0,
       schedule: {
         set: (rule, at, due) => (failSchedule ? Effect.die(new Error("alarm storage failed")) : Effect.sync(() => void (jobs.set(rule, due), wakes.set(rule, at)))),
-        cancel: (rule) => Effect.sync(() => void (jobs.delete(rule), wakes.delete(rule))),
+        cancel: (rule) => Effect.gen(function* () {
+          if (holdCancel) yield* Effect.promise(holdCancel);
+          jobs.delete(rule);
+          wakes.delete(rule);
+        }),
       },
   };
 
@@ -262,6 +267,23 @@ describe("a turn", () => {
     expect(t.agent.state().busy).toBe(false);
     expect(t.events.some((e) => e.type === "error")).toBe(false);
     expect(t.store.history().map((m) => m.role)).toEqual(["user"]);
+  });
+
+  it("keeps a new sign-in when a previous session's scan returns unauthorized", async () => {
+    let release = () => {};
+
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const t = await setup([tool("toolu_old", "scan_library")], { holdFirstListing: slow, unauthorized: true });
+    await Effect.runPromise(t.agent.receive(send("scan")));
+    await vi.waitFor(() => expect(t.putio.log.some((r) => r.url.pathname === "/v2/files/list")).toBe(true));
+    await Effect.runPromise(t.agent.setAuth("replacement", "altay", null));
+    release();
+    await t.settle();
+    expect(t.store.token() === "replacement").toBe(true);
+    expect(t.disconnects()).toBe(0);
   });
 
   it("ends the turn when put.io rejects the token, closing the unanswered tool_use", async () => {
@@ -582,6 +604,28 @@ describe("plans", () => {
     failWrites.length = 0;
     await cold.receive({ ...retry, operation: "undo", revision: 1 });
     expect(writes(t)).toHaveLength(after + 1);
+  });
+
+  it("stops a partial undo on expiry and retries only unfinished writes after signing in", async () => {
+    const unauthorizedWrites: Array<number> = [];
+    const t = await setup(proposeTurn(), { unauthorizedWrites });
+    await t.receive(send("clean up"));
+    const plan = planOf(t).plan.id;
+    await t.receive({ type: "apply", plan, exclude: [] });
+    unauthorizedWrites.push(2);
+    const before = writes(t).length;
+    await t.receive({ type: "undo", plan });
+    const undo = planOf(t).undo;
+    expect(undo?.steps.map((s) => s.state)).toEqual(["done", "failed", "failed"]);
+    expect(undo?.steps[1]?.maybeApplied).not.toBe(true);
+    expect(writes(t).slice(before)).toHaveLength(2);
+    expect(t.store.token() === null).toBe(true);
+    unauthorizedWrites.length = 0;
+    const cold = await t.restart();
+    await Effect.runPromise(cold.agent.setAuth("replacement", "altay", null));
+    await cold.receive({ type: "retry", operation: "undo", revision: 0, plan });
+    expect(planOf(t).undo?.steps.map((s) => s.state)).toEqual(["done", "done", "done"]);
+    expect(writes(t).slice(before).filter(([path]) => path === "/v2/trash/restore")).toHaveLength(1);
   });
 
   it("reports a failed post-write scan after restart without losing the successful write", async () => {
@@ -2124,6 +2168,85 @@ describe("standing rules", () => {
     expect(t.jobs.has(id)).toBe(false);
   });
 
+  it("preserves the new alarm when cancellation finishes after a second approval", async () => {
+    let release = () => {};
+
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    let delayed = false;
+    let started = false;
+
+    const { t, id } = await approved(proposeRule(), { holdCancel: async () => {
+      if (!delayed) return;
+      started = true;
+      await gate;
+    } });
+
+    delayed = true;
+    const sendFrame = (action: "pause" | "resume" | "approve") => Effect.runPromise(t.agent.receive(frame(ruleFrame(t, id, action))));
+    await sendFrame("pause");
+
+    await vi.waitFor(() => expect(started).toBe(true));
+    await sendFrame("resume");
+    const reapprove = Promise.all([sendFrame("approve"), sendFrame("approve")]);
+
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    release();
+    await reapprove;
+    await t.settle();
+    expect(ruleOf(t).status).toBe("active");
+    expect(t.jobs.get(id)).toBe(Date.parse(ruleOf(t).nextAt ?? ""));
+  });
+
+  it("forgets expired authorization during a fresh preview and keeps the rule paused", async () => {
+    const { t, id } = await approved(proposeRule(), { unauthorizedAfter: 1 });
+    await t.receive(ruleFrame(t, id, "pause"));
+    await t.receive(ruleFrame(t, id, "resume"));
+    expect(t.store.token() === null).toBe(true);
+    expect(ruleOf(t).status).toBe("paused");
+    expect(t.jobs.has(id)).toBe(false);
+  });
+
+  it("drops an expired token when final preflight refuses a scheduled run", async () => {
+    const { t, id } = await approved(proposeRule(), { unauthorizedAfter: 2 });
+    await fire(t, id);
+    expect(t.store.token() === null).toBe(true);
+    expect(ruleOf(t).status).toBe("paused");
+    expect(deletes(t)).toEqual([]);
+  });
+
+  it("does not scan when the correct weekly alarm is delivered early", async () => {
+    const { t, id } = await approved();
+    await fire(t, id);
+    const next = t.jobs.get(id);
+    const calls = t.putio.log.length;
+
+    await fire(t, id);
+    expect(t.putio.log.length).toBe(calls);
+    expect(t.jobs.get(id)).toBe(next);
+  });
+
+  it("skips missed weeks after one late check without changing the weekday", async () => {
+    const { t, id } = await approved();
+    const due = t.jobs.get(id) ?? 0;
+    const week = 7 * 86_400_000;
+
+    vi.useFakeTimers({ toFake: ["Date"], now: due + 2 * week + 1000 });
+
+    try {
+      await fire(t, id);
+      expect(deletes(t)).toEqual(["10", "11"]);
+      expect(t.jobs.get(id)).toBe(due + 3 * week);
+      expect(ruleOf(t).nextAt).toBe(new Date(due + 3 * week).toISOString());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("re-arms the due time it is waiting for when a stale or early alarm arrives", async () => {
     const { t, id } = await approved();
     const due = t.jobs.get(id) ?? 0;
@@ -2185,7 +2308,10 @@ describe("standing rules", () => {
 
   it("pauses every rule and forgets the token when an alarm finds put.io signed out", async () => {
     const { t, id } = await approved(proposeRule(), { unauthorizedAfter: 1 });
+    const gen = await Effect.runPromise(t.agent.sessionGen);
     await fire(t, id);
+    expect(await Effect.runPromise(t.agent.sessionGen)).toBe(gen + 1);
+    expect(t.disconnects()).toBe(1);
     expect(ruleOf(t)).toMatchObject({ status: "paused", why: "put.io signed you out; sign in again" });
     expect(t.store.token()).toBeNull();
   });

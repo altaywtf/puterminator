@@ -22,14 +22,14 @@ const input = {
 
 const [previewed] = initialTransition(ruleMachine, input);
 const active = transition(ruleMachine, previewed, { type: "APPROVE", now: 1000, preview: input.preview.at })[0];
-const checking = transition(ruleMachine, active, { type: "DUE", due: 1000 })[0];
+const checking = transition(ruleMachine, active, { type: "DUE", now: 1000, due: 1000 })[0];
 const starting = transition(ruleMachine, checking, { type: "STARTING", plan: "p1" })[0];
 const applying = ruleMachine.resolveState({ value: { active: "applying" }, context: { ...checking.context, runs: ["p1"] } });
 
 const checkWith = (outcome: CheckOutcome) =>
   Effect.gen(function* () {
     const actor = yield* createEffectActor(ruleMachine, { snapshot: ruleMachine.getPersistedSnapshot(active) });
-    yield* sendAndAwait(actor, { type: "DUE", due: 1000 });
+    yield* sendAndAwait(actor, { type: "DUE", now: 1000, due: 1000 });
 
     return yield* waitFor(actor, (s) => !s.matches({ active: "checking" }));
   }).pipe(Effect.provideService(RuleChecks, { check: () => Effect.succeed(outcome) }), Effect.scoped, Effect.runPromise);
@@ -42,7 +42,7 @@ const reloaded = async (snapshot: typeof previewed) => {
 
 describe("rule machine", () => {
   it("ignores an alarm for any time but the next due one", () => {
-    expect(transition(ruleMachine, active, { type: "DUE", due: 999 })[0].value).toEqual({ active: "waiting" });
+    expect(transition(ruleMachine, active, { type: "DUE", now: 1000, due: 999 })[0].value).toEqual({ active: "waiting" });
     expect(checking.value).toEqual({ active: "checking" });
     expect(checking.context.nextAt).toBe(1000 + 86_400_000);
   });

@@ -26,7 +26,6 @@ import {
   encodeRuleSnapshot,
   isApplying,
   isDeleted,
-  isWaiting,
   ruleAccepts,
   ruleCodec,
   RuleChecks,
@@ -35,7 +34,9 @@ import {
   settleRuleAfterRestart,
 } from "./rule-machine";
 import type { CheckOutcome, RuleEvent, RuleSnapshot } from "./rule-machine";
-import { changedFolder, checkRule, folderGuards, intervalMs, RuleInput, validateRule } from "./rules";
+import { BUSY_RETRY_MS, ruleAlarms } from "./rule-alarms";
+import type { RuleSchedule } from "./rule-alarms";
+import { changedFolder, checkRule, folderGuards, RuleInput, validateRule } from "./rules";
 import {
   accepts,
   fromRecord,
@@ -258,14 +259,10 @@ export interface AgentDeps {
   /** put.io makes download links in the background; ask again this often while it works. */
   readonly linksPollMs?: number;
   /** Durable per-rule alarms: `set` replaces the rule's pending alarm, which calls `ruleDue(rule, due)` at `at`. */
-  readonly schedule: {
-    readonly set: (rule: string, at: number, due: number, progress?: number) => Effect.Effect<void>;
-    readonly cancel: (rule: string) => Effect.Effect<void>;
-  };
+  readonly schedule: RuleSchedule;
 }
 
 const MINUTE_MS = 60_000;
-const BUSY_RETRY_MS = 5 * MINUTE_MS;
 const FAILED_LISTING_RETRY_MS = 60 * MINUTE_MS;
 const PARALLEL_TRANSLATIONS = 3;
 const SOURCE_CHECKS = 6;
@@ -489,7 +486,11 @@ export const makeAgent = (deps: AgentDeps) =>
     const refresh = Effect.suspend(() => {
       const token = store.token();
 
-      return token ? scan.pipe(Effect.asVoid, Effect.catch((error) => Effect.logWarning("background refresh failed", error._tag)), Effect.provide(putioLayer(token, deps.putioFetch))) : Effect.void;
+      return token ? scan.pipe(
+        Effect.asVoid,
+        Effect.catch((error) => Predicate.isTagged(error, "PutioUnauthorized") ? Effect.sync(() => expireAuthorization(token)) : Effect.logWarning("background refresh failed", error._tag)),
+        Effect.provide(putioLayer(token, deps.putioFetch)),
+      ) : Effect.void;
     });
 
     const refreshStaleSnapshot = Effect.gen(function* () {
@@ -648,7 +649,12 @@ export const makeAgent = (deps: AgentDeps) =>
           const queued = run.steps.filter((s) => s.state === "queued");
           const checked = yield* Effect.result(scanFolder(folder));
 
-          if (Result.isFailure(checked)) return yield* finish(`couldn’t check put.io first: ${stepMessage(checked.failure)}`);
+          if (Result.isFailure(checked)) {
+            if (Predicate.isTagged(checked.failure, "PutioUnauthorized")) expireAuthorization(token);
+
+            return yield* finish(`couldn’t check put.io first: ${stepMessage(checked.failure)}`);
+          }
+
           const listed = checked.success.files;
           const replaced = !undoing && first.guards ? changedFolder(listed, first.guards) : undefined;
 
@@ -669,7 +675,13 @@ export const makeAgent = (deps: AgentDeps) =>
           if (stale.length > 0) return yield* finish(`the library changed since this plan (${stale[0]}); ${changed}`);
           const folders = folderIds(listed, folder.id, original);
           const needsTrash = queued.some((s) => changeOf.get(s.change)?.op === "trash");
-          const trashOn = needsTrash ? yield* trashEnabled.pipe(Effect.orElseSucceed(() => false)) : true;
+          const trash = needsTrash ? yield* Effect.result(trashEnabled) : Result.succeed(true);
+
+          if (Result.isFailure(trash)) {
+            if (Predicate.isTagged(trash.failure, "PutioUnauthorized")) expireAuthorization(token);
+
+            return yield* finish(`couldn’t check trash settings: ${stepMessage(trash.failure)}`);
+          }
 
           const translate = (step: (typeof queued)[number]) =>
             Effect.gen(function* () {
@@ -720,7 +732,7 @@ export const makeAgent = (deps: AgentDeps) =>
               continue;
             }
 
-            if (change.op === "trash" && !trashOn) {
+            if (change.op === "trash" && !trash.success) {
               yield* setStep(step.change, "failed", "trash is off in your put.io settings, so this would delete for good");
               continue;
             }
@@ -730,8 +742,16 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (Exit.isSuccess(exit)) yield* setStep(step.change, "done");
             else {
-              failedVideos.add(step.change);
               yield* failStep(step.change, exit);
+              const error = Exit.findErrorOption(exit);
+
+              if (Option.isSome(error) && Predicate.isTagged(error.value, "PutioUnauthorized")) {
+                expireAuthorization(token);
+
+                return yield* finish(stepMessage(error.value));
+              }
+
+              failedVideos.add(step.change);
             }
           }
 
@@ -757,6 +777,7 @@ export const makeAgent = (deps: AgentDeps) =>
             latest = yield* rescan;
           }
 
+          if (Result.isFailure(latest) && Predicate.isTagged(latest.failure, "PutioUnauthorized")) expireAuthorization(token);
           yield* finish(null, Result.isSuccess(latest) && latest.success.saved && !missing());
         });
 
@@ -859,7 +880,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const ruleSnapshots = new Map<string, RuleSnapshot>();
     const ruleActors = new Map<string, EffectActor<typeof ruleMachine>>();
-    const arm = (id: string, due: number, at = due) => deps.schedule.set(id, at, due);
+    const alarms = yield* ruleAlarms(deps.schedule, ruleSnapshots);
 
     const pauseRules = (why: string, except?: string) =>
       Effect.forEach(
@@ -867,6 +888,19 @@ export const makeAgent = (deps: AgentDeps) =>
         ([id]) => tellRule(id, { type: "PAUSE", why }),
         { discard: true },
       );
+
+    const endSession = () => {
+      store.deleteToken();
+      streamToken = null;
+      store.setSecret("session_gen", String(sessionGen() + 1));
+      deps.disconnect();
+    };
+
+    const expireAuthorization = (token: string | null, except?: string) => {
+      if (!token || store.token() !== token) return;
+      endSession();
+      deps.background("pause rules", pauseRules("put.io signed you out", except));
+    };
 
     const saveRule = (snapshot: RuleSnapshot) => {
       const { id } = snapshot.context;
@@ -876,7 +910,7 @@ export const makeAgent = (deps: AgentDeps) =>
         ruleSnapshots.delete(id);
         ruleActors.delete(id);
         broadcast({ type: "ruleDeleted", id });
-        deps.background("cancel rule", deps.schedule.cancel(id));
+        deps.background("cancel rule", alarms.cancel(id));
 
         return;
       }
@@ -885,7 +919,7 @@ export const makeAgent = (deps: AgentDeps) =>
       ruleSnapshots.set(id, snapshot);
       broadcast({ type: "rule", rule: ruleRecordOf(snapshot) });
 
-      if (!snapshot.matches("active")) deps.background("cancel rule", deps.schedule.cancel(id));
+      if (!snapshot.matches("active")) deps.background("cancel rule", alarms.cancel(id));
     };
 
     const runFailed = (planId: string) => {
@@ -941,16 +975,17 @@ export const makeAgent = (deps: AgentDeps) =>
         if (!rule) return { kind: "none" } satisfies CheckOutcome;
         const { criteria, folder, preview } = rule.context;
         const now = yield* Clock.currentTimeMillis;
-        const later = (retryAt: number) => arm(id, retryAt).pipe(Effect.as<CheckOutcome>({ kind: "later", retryAt }));
+        const later = (retryAt: number) => alarms.retry(id, retryAt).pipe(Effect.as<CheckOutcome>({ kind: "later", retryAt }));
 
-        if (!store.token()) return stopCheck("put.io signed you out; sign in again");
+        const token = store.token();
+
+        if (!token) return stopCheck("put.io signed you out; sign in again");
 
         if (!isIdle(activity.getSnapshot())) return yield* later(now + BUSY_RETRY_MS);
         const listed = yield* Effect.result(scanFolder(folder));
 
         const signedOut = () => {
-          store.deleteToken();
-          deps.background("pause rules", pauseRules("put.io signed you out", id));
+          expireAuthorization(token, id);
 
           return stopCheck("put.io signed you out; sign in again");
         };
@@ -1054,11 +1089,19 @@ export const makeAgent = (deps: AgentDeps) =>
       Effect.gen(function* () {
         const rule = ruleSnapshots.get(id);
 
-        if (!rule || !(rule.matches("paused") || rule.matches("previewed")) || !store.token()) return;
+        const token = store.token();
+
+        if (!rule || !(rule.matches("paused") || rule.matches("previewed")) || !token) return;
         const gen = sessionGen();
         const listed = yield* Effect.result(scanFolder(rule.context.folder));
 
-        if (gen !== sessionGen()) return;
+        if (gen !== sessionGen() || store.token() !== token) return;
+
+        if (Result.isFailure(listed) && Predicate.isTagged(listed.failure, "PutioUnauthorized")) {
+          expireAuthorization(token, id);
+
+          return yield* tellRule(id, { type: "PAUSE", why: "put.io signed you out; sign in again" });
+        }
 
         if (Result.isFailure(listed)) return yield* tellRule(id, { type: "PAUSE", why: `couldn’t read put.io for a fresh preview (${stepMessage(listed.failure)}); try again` });
         const now = Math.max(yield* Clock.currentTimeMillis, (Date.parse(rule.context.preview.at) || 0) + 1);
@@ -1079,14 +1122,10 @@ export const makeAgent = (deps: AgentDeps) =>
       Match.value(action).pipe(
         Match.when("approve", () =>
           Effect.gen(function* () {
-            const rule = ruleSnapshots.get(id);
+            if (lastRunRunning(id)) return;
+            const actor = yield* ruleActor(id);
 
-            if (lastRunRunning(id) || !rule || !ruleAccepts(rule, { type: "APPROVE", now: 0, preview })) return;
-            const now = yield* Clock.currentTimeMillis;
-            const armed = yield* Effect.exit(arm(id, now));
-
-            if (Exit.isFailure(armed)) return yield* Effect.logError("couldn’t arm a rule's first run", armed.cause);
-            yield* tellRule(id, { type: "APPROVE", now, preview });
+            if (actor) yield* alarms.approve(actor, preview);
           }),
         ),
         Match.when("pause", () => tellRule(id, { type: "PAUSE", why: "paused by you" })),
@@ -1097,18 +1136,9 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const ruleDue = (id: string, due: number) =>
       Effect.gen(function* () {
-        const actor = yield* ruleActor(id);
-        const rule = actor?.getSnapshot();
+        const actor = yield* frames.withPermits(1)(ruleActor(id));
 
-        if (!actor || !rule?.matches("active")) return;
-        const { nextAt } = rule.context;
-        const now = yield* Clock.currentTimeMillis;
-
-        if (!ruleAccepts(rule, { type: "DUE", due })) return nextAt === null ? undefined : yield* arm(id, nextAt, Math.max(nextAt, isWaiting(rule) ? now : now + BUSY_RETRY_MS));
-        const next = due + intervalMs(rule.context.criteria.every);
-        yield* sendAndAwait(actor, { type: "DUE", due }).pipe(Effect.orDie);
-        yield* deps.schedule.set(id, next, next, next);
-        yield* waitFor(actor, (s) => !s.matches({ active: "checking" })).pipe(Effect.ignore);
+        if (actor) yield* alarms.deliver(actor, due);
       });
 
     const proposeGenerated = (
@@ -1552,6 +1582,8 @@ export const makeAgent = (deps: AgentDeps) =>
           canContinue: () => !asked && poolTotal !== null && blockedAt(Date.now()) === null,
         });
 
+        const token = store.token();
+
         yield* Stream.runForEach(events, (event) =>
           Effect.gen(function* () {
             switch (event.type) {
@@ -1583,7 +1615,10 @@ export const makeAgent = (deps: AgentDeps) =>
                 return;
             }
           }),
-        ).pipe(Effect.provide(Layer.merge(deps.anthropic, putioLayer(store.token() ?? undefined, deps.putioFetch))));
+        ).pipe(
+          Effect.provide(Layer.merge(deps.anthropic, putioLayer(token ?? undefined, deps.putioFetch))),
+          Effect.tapError((error) => Predicate.isTagged(error, "PutioUnauthorized") ? Effect.sync(() => expireAuthorization(token)) : Effect.void),
+        );
       });
 
     const turn = ({ text, folder }: { readonly text: string; readonly folder: Folder }) =>
@@ -1610,10 +1645,7 @@ export const makeAgent = (deps: AgentDeps) =>
       }).pipe(
         Effect.catch((error: TurnError) =>
           Effect.gen(function* () {
-            if (Predicate.isTagged(error, "PutioUnauthorized")) {
-              store.deleteToken();
-              yield* pauseRules("put.io signed you out");
-            } else yield* Effect.logError("turn failed", error);
+            if (!Predicate.isTagged(error, "PutioUnauthorized")) yield* Effect.logError("turn failed", error);
             broadcast({ type: "error", message: errorMessage(error) });
           }),
         ),
@@ -1717,11 +1749,8 @@ export const makeAgent = (deps: AgentDeps) =>
           return sessionGen();
         }),
       signOut: Effect.gen(function* () {
-        store.deleteToken();
-        store.setSecret("session_gen", String(sessionGen() + 1));
-
+        endSession();
         yield* pauseRules("you signed out");
-        deps.disconnect();
       }),
       deleteData: frames.withPermits(1)(Effect.gen(function* () {
         if (!isIdle(activity.getSnapshot())) return false;
@@ -1731,7 +1760,7 @@ export const makeAgent = (deps: AgentDeps) =>
         yield* Effect.forEach(actorScopes.values(), (own) => Scope.close(own, Exit.void), { discard: true });
         actorScopes.clear();
         planActors.clear();
-        const alarms = [...ruleSnapshots.keys()];
+        const alarmIds = [...ruleSnapshots.keys()];
         ruleActors.clear();
         ruleSnapshots.clear();
         snapshots.clear();
@@ -1743,7 +1772,7 @@ export const makeAgent = (deps: AgentDeps) =>
         state = { ...initialAgentState(state.credits.month), credits: state.credits };
         deps.disconnect();
 
-        for (const id of alarms) yield* Effect.exit(deps.schedule.cancel(id));
+        for (const id of alarmIds) yield* Effect.exit(alarms.cancel(id));
 
         return true;
       })),
