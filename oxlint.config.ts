@@ -21,6 +21,15 @@ export default defineConfig({
   },
   overrides: [
     {
+      files: ["**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}", "**/__tests__/**/*.{ts,tsx,mts,cts}"],
+      rules: {
+        "typescript/no-explicit-any": "error",
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-member-access": "error",
+      },
+    },
+    {
       files: ["scripts/**", "src/server/testing/**", "src/client/agent/agent.ts"],
       rules: { "no-console": "off" },
     },

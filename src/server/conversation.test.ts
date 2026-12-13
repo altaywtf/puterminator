@@ -1,5 +1,5 @@
 import type { ProposeInput } from "./changes";
-import { Effect, Exit, Predicate, Redacted, Schema } from "effect";
+import { Cause, Effect, Exit, Predicate, Redacted, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { CREDIT_TOKENS, FileFlag } from "../shared/contract";
 import type { ClientEvent, MessageParam, ServerEvent } from "../shared/contract";
@@ -18,6 +18,13 @@ import { file, makeFakePutio } from "./testing/fake-putio";
 import type { FakePutioOptions } from "./testing/fake-putio";
 import { makeFakeTmdb } from "./testing/fake-tmdb";
 import { memorySql } from "./testing/sqlite";
+
+const decodeOutput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
+
+const decodeAudit = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  totals: Schema.Struct({ items: Schema.Finite }),
+  junk: Schema.Struct({ count: Schema.Finite }),
+})));
 
 const library = [
   file(1, 0, "Movies", "FOLDER"),
@@ -54,7 +61,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
   const opensubtitles = makeFakeOpenSubtitles(online ?? { subtitles: [] });
   const movieDb = makeFakeTmdb(tmdb ?? {});
   const events: Array<ServerEvent> = [];
-  const turns: Array<Promise<unknown>> = [];
+  const turns: Array<Promise<Exit.Exit<void, unknown>>> = [];
   const jobs = new Map<string, number>();
   const wakes = new Map<string, number>();
   let disconnects = 0;
@@ -72,7 +79,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       tmdb: tmdb ? makeTmdb(Redacted.make("tmdb-token"), movieDb.fetch) : null,
       broadcast: (e) => events.push(e),
       disconnect: () => disconnects++,
-      background: (effect) => turns.push(Effect.runPromiseExit(effect)),
+      background: (_operation, effect) => turns.push(Effect.runPromiseExit(effect)),
       partialEveryMs: 0,
       restoreRecheckMs: 0,
       schedule: {
@@ -83,7 +90,10 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
 
   const settle = async (): Promise<void> => {
     const seen = turns.length;
-    await Promise.all(turns);
+
+    for (const exit of await Promise.all(turns)) {
+      if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) throw Cause.squash(exit.cause);
+    }
 
     if (turns.length !== seen) await settle();
   };
@@ -118,6 +128,32 @@ const tool = (id: string, name: string, input = "{}", usage = { input: 10, outpu
 const say = (text: string, usage = { input: 10, output: 5 }): Reply => ({ kind: "sse", events: textTurn(text, usage) });
 
 describe("a turn", () => {
+  it("keeps invalid stored thinking blocks out of Anthropic requests", async () => {
+    const t = await setup([say("unexpected")], {
+      history: [{ role: "assistant", content: [{ type: "thinking", thinking: "unsigned" }] }],
+    });
+
+    await t.receive(send("next"));
+    expect(t.anthropic.requests).toHaveLength(0);
+    expect(t.events).toContainEqual({ type: "error", message: "something broke on my side. try again in a moment." });
+  });
+
+  it("replays signed, redacted and fallback blocks without dropping opaque fields", async () => {
+    const history: Array<MessageParam> = [{
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "summary", signature: "signed", extra: { keep: true } },
+        { type: "redacted_thinking", data: "encrypted" },
+        { type: "fallback", from: { model: "a" }, to: { model: "b" }, trigger: { reason: "busy" } },
+      ],
+    }];
+
+    const t = await setup([say("ok")], { history });
+
+    await t.receive(send("next"));
+    expect(t.anthropic.requests[0]?.body.messages[0]).toEqual(history[0]);
+  });
+
   it("runs a tool call to end_turn: history in order, strict tools, weighted credits, the library frame", async () => {
     const t = await setup([
       { kind: "sse", events: toolUseTurn({ id: "toolu_1", name: "scan_library", inputJsonChunks: ["{", "}"] }, { input: 120, output: 40 }) },
@@ -134,12 +170,12 @@ describe("a turn", () => {
       ["assistant", "text"],
     ]);
     expect(history[1]?.content[0]).toMatchObject({ signature: "c2lnLTE=" });
-    const audit = JSON.parse(t.toolOutput("toolu_1"));
+    const audit = decodeAudit(t.toolOutput("toolu_1"));
     expect(audit.totals.items).toBe(4);
     expect(audit.junk.count).toBeGreaterThan(0);
 
     expect(t.anthropic.requests).toHaveLength(2);
-    expect(t.anthropic.requests[1]?.body.messages).toEqual(JSON.parse(JSON.stringify(history.slice(0, 3))));
+    expect(t.anthropic.requests[1]?.body.messages).toEqual(history.slice(0, 3));
     const first = t.anthropic.requests[0];
     expect(first?.headers.get("anthropic-beta")).toBe("server-side-fallback-2026-07-01");
     expect(first?.body.tools?.map((x) => [x.name, x.strict])).toEqual([
@@ -308,7 +344,7 @@ describe("a turn", () => {
   it("says the user is out of credits when Anthropic refuses for the workspace spend limit", async () => {
     const t = await setup([{ kind: "error", status: 400, message: "You have reached your specified workspace API usage limits. You will regain access on 2026-12-01 at 00:00 UTC." }]);
     await t.receive(send("hi"));
-    expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: expect.stringMatching(/^out of credits until [a-z]{3} 1\.$/) }]);
+    expect(t.events.filter((e) => e.type === "error").map((e) => e.message)).toEqual([expect.stringMatching(/^out of credits until [a-z]{3} 1\.$/)]);
   });
 
   it("charges a stopped turn for the text it streamed, before the stop returns", async () => {
@@ -476,10 +512,11 @@ describe("plans", () => {
     await t.receive(send("clean up"));
     const { plan } = planOf(t);
     await t.receive({ type: "apply", plan: plan.id, exclude: ["c2"] });
+    const folderId: unknown = expect.any(String);
     expect(writes(t)).toEqual([
       ["/v2/files/delete", { file_ids: "3" }],
       ["/v2/files/create-folder", { name: "Alvex (1979)", parent_id: "1" }],
-      ["/v2/files/move", { file_ids: "4", parent_id: expect.any(String) }],
+      ["/v2/files/move", { file_ids: "4", parent_id: folderId }],
     ]);
     const record = planOf(t);
     expect(record.status).toBe("done");
@@ -1100,10 +1137,16 @@ describe("plans", () => {
       const run = saved.record.run ?? expect.fail("no run");
       const cutOff = ["done", "running", "queued"] as const;
       const cut = { ...run, steps: run.steps.map((s, i) => ({ ...s, state: cutOff[i] ?? "queued", error: null })) };
-      const persisted = JSON.parse(old.machine ?? "{}");
-      const applying = { ...persisted, snapshot: { ...persisted.snapshot, value: "applying", context: { ...persisted.snapshot?.context, run: cut } } };
       const record = { ...old.record, status: "applying" as const, run: cut };
-      t.store.savePlan(legacy ? { ...old, record } : { ...old, machine: JSON.stringify(applying) });
+
+      if (legacy) t.store.savePlan({ ...old, record });
+      else {
+        const snapshot = Schema.StructWithRest(Schema.Struct({ context: Schema.JsonObject }), [Schema.JsonObject]);
+        const persisted = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.StructWithRest(Schema.Struct({ snapshot }), [Schema.JsonObject])))(old.machine);
+
+        const applying = { ...persisted, snapshot: { ...persisted.snapshot, value: "applying", context: { ...persisted.snapshot.context, run: cut } } };
+        t.store.savePlan({ ...old, machine: JSON.stringify(applying) });
+      }
 
       const before = writes(t).length;
       const evicted = await t.restart();
@@ -1352,7 +1395,7 @@ describe("translate subtitles", () => {
 
     await proposeAndApply(t);
     expect([
-      JSON.parse(t.toolOutput("toolu_t")).already_translated,
+      decodeOutput(t.toolOutput("toolu_t")).already_translated,
       t.putio.uploads.toSorted((a, b) => a.name.localeCompare(b.name)).map((u) => [u.name, u.parentId]),
       t.store.plans()[0]?.record.status,
     ]).toEqual([
@@ -1388,7 +1431,7 @@ describe("translate subtitles", () => {
 
     await proposeAndApply(t);
 
-    expect([JSON.parse(String(t.anthropic.requests.at(-3)?.body.messages.at(-1)?.content)), t.putio.uploads.map((u) => u.text)]).toEqual([
+    expect([decodeOutput(t.anthropic.requests.at(-3)?.body.messages.at(-1)?.content), t.putio.uploads.map((u) => u.text)]).toEqual([
       { video: "/Movies/Haze (1995).mkv", lines: ["Put it down now!"] },
       ["1\n00:00:01,000 --> 00:00:02,000\nMerhaba.\n\n2\n00:00:03,000 --> 00:00:04,500\n<i>Koş!</i>\n"],
     ]);
@@ -1408,7 +1451,7 @@ describe("translate subtitles", () => {
     });
 
     await t.receive(send("turkish subtitles for my movies"));
-    const out = JSON.parse(t.toolOutput("toolu_t"));
+    const out = decodeOutput(t.toolOutput("toolu_t"));
 
     expect([out.cant_translate, t.store.plans()[0]?.record.plan.changes.map((c) => c.path), t.putio.uploads]).toEqual([
       [
@@ -1489,7 +1532,7 @@ describe("translate with a subtitle from OpenSubtitles", () => {
 
     await t.receive(send("turkish subtitles for quiet harbor"));
 
-    expect(JSON.parse(t.toolOutput("toolu_t")).cant_translate).toEqual([
+    expect(decodeOutput(t.toolOutput("toolu_t")).cant_translate).toEqual([
       { path: `/Quiet Harbor/${video}`, why: "neither put.io nor OpenSubtitles has an English subtitle for this video" },
     ]);
   });
@@ -1572,7 +1615,7 @@ describe("tidy subtitles", () => {
     );
 
     await t.receive(send("fix my subtitles"));
-    const result = JSON.parse(t.toolOutput("toolu_t"));
+    const result = decodeOutput(t.toolOutput("toolu_t"));
 
     return { result, plan: t.store.plans().find((p) => p.record.plan.id === result.plan)?.record.plan };
   };
@@ -1711,7 +1754,7 @@ describe("media info", () => {
       ["/Movies/Haze.1995.1080p.BluRay.x264-GRP.mkv", "video/x-matroska"],
       ["/Alvex (1979).mkv", "video/x-matroska"],
     ]);
-    expect(JSON.parse(t.toolOutput("toolu_a")).byMime).toEqual([
+    expect(decodeOutput(t.toolOutput("toolu_a")).byMime).toEqual([
       { mime: "video/x-matroska", count: 2, bytes: "2.0 GB" },
       { mime: "text/plain", count: 1, bytes: "1 KB" },
     ]);
@@ -1726,7 +1769,7 @@ describe("media info", () => {
     ]);
 
     await t.receive(send("what codecs?"));
-    expect(JSON.parse(t.toolOutput("toolu_i"))).toEqual({
+    expect(decodeOutput(t.toolOutput("toolu_i"))).toEqual({
       files: [
         {
           path: "/Alvex (1979).mkv",
@@ -1759,7 +1802,7 @@ describe("download links", () => {
     ]);
 
     await t.receive(send("download links please"));
-    expect(JSON.parse(t.toolOutput("toolu_l"))).toEqual({ id: 70, files: 3 });
+    expect(decodeOutput(t.toolOutput("toolu_l"))).toEqual({ id: 70, files: 3 });
     expect(JSON.stringify(t.anthropic.requests)).not.toContain("dl.put.io");
     expect(await Effect.runPromise(t.agent.downloadLinks(70))).toEqual({
       status: "done",

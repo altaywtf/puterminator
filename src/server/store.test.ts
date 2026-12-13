@@ -1,6 +1,8 @@
+import { makeRpcStub } from "@alchemy.run/cloudflare/Workers";
+import { Cause, Effect, Exit, Logger, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { activityMachine } from "./activity-machine";
-import Puterminator, { DO_CLASS_NAME, POOL_NAME, RULE_CALLBACK } from "./agent";
+import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, reportPool, RULE_CALLBACK } from "./agent";
 import { planMachine } from "./plan-machine";
 import { ruleMachine } from "./rule-machine";
 import { makeStore } from "./store";
@@ -31,6 +33,33 @@ const afterStates = (node: MachineStateNode): Array<string> => [
   ...(node.after.length > 0 || node.config.after !== undefined ? [node.id] : []),
   ...Object.values(node.states).flatMap(afterStates),
 ];
+
+it("accepts only finite credit totals from the pool RPC proxy", async () => {
+  const proxy = makeRpcStub<Parameters<typeof reportPool>[0]>({
+    poolReport: async (month: string, user: string, tokens: number) => month === "2026-01" && user === "user" ? tokens + 10 : "bad total",
+  });
+
+  expect(await Effect.runPromise(reportPool(proxy, "2026-01", "user", 42))).toBe(52);
+  const invalid = await Effect.runPromiseExit(reportPool(proxy, "2026-02", "user", 42));
+  expect(Exit.isFailure(invalid) && Predicate.isTagged(Cause.squash(invalid.cause), "PoolUnavailable")).toBe(true);
+});
+
+it("reports background failures once through the captured logger and keeps the original exits", async () => {
+  const reports: Array<unknown> = [];
+  const logger = Logger.make(({ logLevel, message, cause }) => reports.push([logLevel, message, Cause.squash(cause)]));
+  const run = await Effect.runPromise(backgroundRunner.pipe(Effect.provide(Logger.layer([logger]))));
+  const crash = new Error("storage failed");
+
+  expect(Exit.isFailure(await run("cancel rule", Effect.die(crash)))).toBe(true);
+  expect(Exit.isFailure(await run("refresh", Effect.fail("failed")))).toBe(true);
+  await run("stop", Effect.interrupt);
+  await run("done", Effect.void);
+
+  expect(reports).toEqual([
+    ["Error", ["background cancel rule failed"], crash],
+    ["Error", ["background refresh failed"], "failed"],
+  ]);
+});
 
 describe("store", () => {
   it("keeps the v1 files table writable by an earlier release while snapshots carry MIME types", () => {

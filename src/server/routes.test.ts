@@ -1,6 +1,7 @@
-import { ConfigProvider, Effect, Exit } from "effect";
+import { ConfigProvider, Effect, Exit, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { describe, expect, it } from "vitest";
+import { Me } from "../shared/contract";
 import type { Feedback } from "../shared/contract";
 import { readConfig } from "./config";
 import { FeedbackFailed, makeHandler } from "./routes";
@@ -146,7 +147,7 @@ describe("OAuth callback", () => {
       return HttpServerResponse.toWeb(await Effect.runPromise(handle(HttpServerRequest.fromWeb(request), PUBLIC_URL)));
     };
 
-    return { response, calls, session, get, post, me: await (await get("/api/me")).json() };
+    return { response, calls, session, get, post, me: Schema.decodeUnknownSync(Me)(await (await get("/api/me")).json(), { onExcessProperty: "error" }) };
   };
 
   it("exchanges the code, stores the token in the user's object and sets an HttpOnly, Secure session cookie", async () => {

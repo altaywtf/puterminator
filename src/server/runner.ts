@@ -104,6 +104,8 @@ class AnthropicUnavailable extends Schema.TaggedError<AnthropicUnavailable, { re
 
 export type TurnError = AnthropicRateLimited | AnthropicOverloaded | AnthropicOutOfBudget | AnthropicRejected | AnthropicUnavailable | PutioUnauthorized;
 
+const decodeRetryAfter = Schema.decodeUnknownOption(Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0)));
+
 const mapAnthropicError = (cause: unknown): TurnError => {
   if (isSpendLimit(cause)) return new AnthropicOutOfBudget({});
 
@@ -111,9 +113,9 @@ const mapAnthropicError = (cause: unknown): TurnError => {
     const status = cause.status;
 
     if (status === 429) {
-      const ra = Number(cause.headers instanceof Headers ? cause.headers.get("retry-after") : null);
+      const ra = decodeRetryAfter(cause.headers instanceof Headers ? cause.headers.get("retry-after") : null);
 
-      return new AnthropicRateLimited({ retryAfterSec: Number.isFinite(ra) ? ra : null });
+      return new AnthropicRateLimited({ retryAfterSec: Option.getOrNull(ra) });
     }
 
     if (status === 529) return new AnthropicOverloaded({});
@@ -169,8 +171,7 @@ const strictJsonSchema = (schema: Schema.Top): JsonSchema.JsonSchema => {
   return root;
 };
 
-// oxlint-disable-next-line typescript/no-explicit-any -- existential tool input codec
-export const effectTool = <S extends Schema.Codec<any, any, never, never>, R>(def: {
+export const effectTool = <S extends Schema.Codec<unknown, unknown>, R>(def: {
   name: string;
   description: string;
   input: S;
@@ -221,14 +222,11 @@ export type TurnEvent =
   | { readonly type: "tool_results"; readonly message: BetaMessageParam }
   | { readonly type: "capped" };
 
-type ToolsR<T> = T extends EffectTool<infer R> ? R : never;
-
-// oxlint-disable-next-line typescript/no-explicit-any -- existential tool requirement union
-export interface TurnInput<T extends EffectTool<any>> {
+export interface TurnInput<R> {
   readonly model: string;
   readonly system: string;
   readonly messages: ReadonlyArray<BetaMessageParam>;
-  readonly tools: ReadonlyArray<T>;
+  readonly tools: ReadonlyArray<EffectTool<R>>;
   readonly partialEveryMs: number;
   /** Weighted tokens as each request streams in, so a stopped or failed turn is still paid for. */
   readonly onUsage?: (weightedTokens: number) => void;
@@ -240,14 +238,13 @@ export interface TurnInput<T extends EffectTool<any>> {
  * One user turn as a Stream. Interrupting the consumer closes the scope, which aborts the signal
  * Effect.tryPromise hands over, which aborts the runner's HTTP stream and any running tool.
  */
-// oxlint-disable-next-line typescript/no-explicit-any -- existential tool requirement union
-export const runTurn = <T extends EffectTool<any>>(
-  input: TurnInput<T>,
-): Stream.Stream<TurnEvent, TurnError, AnthropicClient | ToolsR<T>> =>
-  Stream.callback<TurnEvent, TurnError, AnthropicClient | ToolsR<T>>((queue) =>
+export const runTurn = <R>(
+  input: TurnInput<R>,
+): Stream.Stream<TurnEvent, TurnError, AnthropicClient | R> =>
+  Stream.callback<TurnEvent, TurnError, AnthropicClient | R>((queue) =>
     Effect.gen(function* () {
       const client = yield* AnthropicClient;
-      const context = yield* Effect.context<ToolsR<T>>();
+      const context = yield* Effect.context<R>();
       const abort = new AbortController();
       let fatal: PutioUnauthorized | null = null;
 

@@ -5,7 +5,7 @@ import type { WalkedFile } from "./tree";
 
 type SqlValue = string | number | null;
 
-export type Row = Record<string, SqlValue | ArrayBuffer | Uint8Array>;
+type Row = Record<string, SqlValue | ArrayBuffer | Uint8Array>;
 
 /**
  * Synchronous SQLite, as Durable Object storage and node:sqlite both are. One statement per call.

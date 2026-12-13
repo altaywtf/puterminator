@@ -190,8 +190,30 @@ const toMessage = Schema.decodeUnknownSync(MessageParam);
 const toBlocks = Schema.decodeUnknownSync(Schema.Array(ContentBlock));
 const isToolUse = Schema.is(Schema.Struct({ type: Schema.Literal("tool_use"), id: Schema.String }));
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: stored rows are Anthropic's own messages, appended verbatim; the opaque schema keeps every field.
-const toAnthropic = (m: MessageParam) => m as BetaMessageParam;
+const TextBlock = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
+const FallbackModel = Schema.Struct({ model: Schema.String });
+
+const ReplayBlock = Schema.Union([
+  TextBlock,
+  Schema.Struct({ type: Schema.Literal("thinking"), thinking: Schema.String, signature: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("redacted_thinking"), data: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("fallback"), from: FallbackModel, to: FallbackModel }),
+  Schema.Struct({ type: Schema.Literal("tool_use"), id: Schema.String, name: Schema.String, input: Schema.Json }),
+  Schema.Struct({
+    type: Schema.Literal("tool_result"),
+    tool_use_id: Schema.String,
+    content: Schema.optionalKey(Schema.Union([Schema.String, Schema.mutable(Schema.Array(TextBlock))])),
+    is_error: Schema.optionalKey(Schema.Boolean),
+  }),
+]);
+
+const isReplayContent = Schema.is(Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]));
+
+const toAnthropic = ({ role, content }: MessageParam): BetaMessageParam => {
+  if (!isReplayContent(content)) throw new Error("Invalid stored Anthropic content");
+
+  return { role, content };
+};
 
 const POOL_DOWN = "can't check credits right now. try again in a minute.";
 const POOL_TIMEOUT = "5 seconds";
@@ -225,7 +247,7 @@ export interface AgentDeps {
   /** Closes every open socket. */
   readonly disconnect: () => void;
   /** Keeps the host alive until the effect settles. */
-  readonly background: (effect: Effect.Effect<void>) => void;
+  readonly background: <E>(operation: string, effect: Effect.Effect<void, E>) => void;
   readonly putioFetch?: typeof fetch;
   /** Where translations find an English subtitle put.io lacks; null leaves those videos out. */
   readonly openSubtitles?: OpenSubtitles | null;
@@ -327,7 +349,13 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const syncPool = Effect.gen(function* () {
       const m = month(yield* Clock.currentTimeMillis);
-      const total = yield* deps.pool(m, store.used(m)).pipe(Effect.timeout(POOL_TIMEOUT), Effect.option);
+
+      const total = yield* deps.pool(m, store.used(m)).pipe(
+        Effect.timeout(POOL_TIMEOUT),
+        Effect.tapError((error) => Effect.logWarning("pool sync failed", error._tag)),
+        Effect.option,
+      );
+
       poolTotal = Option.getOrNull(total);
     });
 
@@ -347,7 +375,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
       if (syncing) return;
       syncing = true;
-      deps.background(pushPool);
+      deps.background("pool sync", pushPool);
     };
 
     const spendFor = (m: string) => ({
@@ -459,7 +487,7 @@ export const makeAgent = (deps: AgentDeps) =>
     const refresh = Effect.suspend(() => {
       const token = store.token();
 
-      return token ? scan.pipe(Effect.ignore, Effect.provide(putioLayer(token, deps.putioFetch))) : Effect.void;
+      return token ? scan.pipe(Effect.asVoid, Effect.catch((error) => Effect.logWarning("background refresh failed", error._tag)), Effect.provide(putioLayer(token, deps.putioFetch))) : Effect.void;
     });
 
     const refreshStaleSnapshot = Effect.gen(function* () {
@@ -468,7 +496,7 @@ export const makeAgent = (deps: AgentDeps) =>
       if (scannedHere() && scanAgeMs(yield* Clock.currentTimeMillis) <= STALE_AFTER_MS) return;
 
       if (!isRescanning(yield* tellActivity({ type: "REFRESH" }))) return;
-      yield* waitFor(activity, (a) => !isRescanning(a)).pipe(Effect.ignore);
+      yield* waitFor(activity, (a) => !isRescanning(a));
     });
 
     const plans = new Map(store.plans().map((p) => [p.record.plan.id, p]));
@@ -503,7 +531,7 @@ export const makeAgent = (deps: AgentDeps) =>
       if (!p.rule) return;
       settleRuleRun(p.rule, id);
 
-      if (snapshot.matches("undoing") && ruleSnapshots.get(p.rule)?.matches("active")) deps.background(tellRule(p.rule, { type: "PAUSE", why: "you undid its last run" }));
+      if (snapshot.matches("undoing") && ruleSnapshots.get(p.rule)?.matches("active")) deps.background("pause rule", tellRule(p.rule, { type: "PAUSE", why: "you undid its last run" }));
     };
 
     const savePlanSafely = (id: string) => (snapshot: PlanSnapshot) =>
@@ -584,7 +612,7 @@ export const makeAgent = (deps: AgentDeps) =>
             Effect.flatMap((s) => (isRunning(s) ? Effect.void : Effect.interrupt)),
           );
 
-        const rescanLater = () => deps.background(scanFolder(folder).pipe(Effect.ignore, Effect.provide(putioLayer(token ?? undefined, deps.putioFetch))));
+        const rescanLater = () => deps.background("rescan", scanFolder(folder).pipe(Effect.asVoid, Effect.provide(putioLayer(token ?? undefined, deps.putioFetch))));
 
         const refused =
           !token ? "put.io signed you out; sign in again"
@@ -730,11 +758,11 @@ export const makeAgent = (deps: AgentDeps) =>
           Effect.catchDefect((defect) => Effect.logError("run crashed", defect).pipe(Effect.andThen(Effect.sync(rescanLater)), Effect.andThen(finish("stopped")))),
           Effect.onInterrupt(() => Effect.sync(() => finished || rescanLater())),
         );
-      }).pipe(Effect.ensuring(Effect.sync(() => deps.background(runEnded(planId, runIds.get(planId) ?? "")))));
+      }).pipe(Effect.ensuring(Effect.sync(() => deps.background("finish run", runEnded(planId, runIds.get(planId) ?? "")))));
 
     const runEnded = (planId: string, run: string) => {
       const actor = planActors.get(planId);
-      const settled = actor ? waitFor(actor, (s) => !isRunning(s)).pipe(Effect.andThen(saved(planId, actor)), Effect.ignoreCause) : Effect.void;
+      const settled = actor ? waitFor(actor, (s) => !isRunning(s)).pipe(Effect.andThen(saved(planId, actor))) : Effect.void;
 
       return settled.pipe(Effect.ensuring(tellActivity({ type: "RUN_ENDED", run })), Effect.asVoid);
     };
@@ -760,7 +788,7 @@ export const makeAgent = (deps: AgentDeps) =>
         );
 
         if (!started) return yield* tellActivity({ type: "RUN_ENDED", run: runId }).pipe(Effect.as(false));
-        deps.background(waitFor(activity, (a) => runOf(a) !== runId).pipe(Effect.ignore));
+        deps.background("wait for run", waitFor(activity, (a) => runOf(a) !== runId).pipe(Effect.asVoid));
 
         return true;
       }));
@@ -841,7 +869,7 @@ export const makeAgent = (deps: AgentDeps) =>
         ruleSnapshots.delete(id);
         ruleActors.delete(id);
         broadcast({ type: "ruleDeleted", id });
-        deps.background(deps.schedule.cancel(id));
+        deps.background("cancel rule", deps.schedule.cancel(id));
 
         return;
       }
@@ -850,7 +878,7 @@ export const makeAgent = (deps: AgentDeps) =>
       ruleSnapshots.set(id, snapshot);
       broadcast({ type: "rule", rule: ruleRecordOf(snapshot) });
 
-      if (!snapshot.matches("active")) deps.background(deps.schedule.cancel(id));
+      if (!snapshot.matches("active")) deps.background("cancel rule", deps.schedule.cancel(id));
     };
 
     const runFailed = (planId: string) => {
@@ -865,6 +893,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     function settleRuleRun(id: string, planId?: string) {
       deps.background(
+        "settle rule",
         Effect.gen(function* () {
           const actor = yield* ruleActor(id);
           const rule = actor?.getSnapshot();
@@ -875,7 +904,7 @@ export const makeAgent = (deps: AgentDeps) =>
           if (isApplying(rule) && latest !== undefined) {
             const failed = runFailed(latest);
 
-            if (failed !== null) yield* sendAndAwait(actor, { type: "RUN_SETTLED", plan: latest, failed }).pipe(Effect.ignore);
+            if (failed !== null) yield* sendAndAwait(actor, { type: "RUN_SETTLED", plan: latest, failed });
 
             return;
           }
@@ -915,7 +944,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
         const signedOut = () => {
           store.deleteToken();
-          deps.background(pauseRules("put.io signed you out", id));
+          deps.background("pause rules", pauseRules("put.io signed you out", id));
 
           return stopCheck("put.io signed you out; sign in again");
         };
@@ -1583,7 +1612,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     return {
       state: () => state,
-      connected: () => deps.background(refreshStaleSnapshot),
+      connected: () => deps.background("refresh", refreshStaleSnapshot),
       greeting: (): Array<ServerEvent> => {
         const lib = library();
 
@@ -1639,7 +1668,7 @@ export const makeAgent = (deps: AgentDeps) =>
               if (!activity.getSnapshot().matches({ chat: "idle" })) return;
               yield* Effect.uninterruptible(
                 tellActivity({ type: "SEND", text: e.text, folder: e.folder }).pipe(
-                  Effect.andThen(Effect.sync(() => deps.background(waitFor(activity, (a) => a.matches({ chat: "idle" })).pipe(Effect.ignore)))),
+                  Effect.andThen(Effect.sync(() => deps.background("wait for turn", waitFor(activity, (a) => a.matches({ chat: "idle" })).pipe(Effect.asVoid)))),
                 ),
               );
 

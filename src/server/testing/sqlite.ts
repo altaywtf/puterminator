@@ -1,12 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
-import type { Row, Sql } from "../store";
+import { Schema } from "effect";
+import type { Sql } from "../store";
+
+const decodeRow = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite, Schema.Null, Schema.Uint8Array])));
 
 export const memorySql = (): Sql => {
   const db = new DatabaseSync(":memory:");
 
   return {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: readBigInts is off, so node:sqlite returns integers as numbers and every column value fits Row.
-    exec: (query, ...bindings) => db.prepare(query).all(...bindings) as Array<Row>,
+    exec: (query, ...bindings) => db.prepare(query).all(...bindings).map((row) => decodeRow(row)),
     transaction: (body) => {
       db.exec("BEGIN");
 

@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Effect, Predicate, Schema } from "effect";
+import { Cause, Effect, Predicate, Schema } from "effect";
 import { ServerFrame } from "../shared/contract";
 import type { ServerEvent } from "../shared/contract";
 import { readConfig } from "./config";
@@ -27,14 +27,33 @@ export const RULE_CALLBACK = "rule-due";
 const FEEDBACK_PER_DAY = 5;
 const today = () => new Date().toISOString().slice(0, 10);
 
-type PoolLedger = { readonly poolReport: (m: string, user: string, tokens: number) => Effect.Effect<number> };
+type PoolLedger = { readonly poolReport: (month: string, user: string, tokens: number) => Effect.Effect<unknown> };
+
+const decodeLedger = Schema.decodeUnknownSync(Schema.declare<PoolLedger>((stub): stub is PoolLedger =>
+  Predicate.isObject(stub) && Predicate.isFunction(stub.poolReport),
+));
+
+const decodePoolTotal = Schema.decodeUnknownEffect(Schema.Finite);
+
+export const reportPool = (stub: ReturnType<Cloudflare.DurableObject["getByName"]>, month: string, user: string, tokens: number) =>
+  Effect.suspend(() => {
+    const call = decodeLedger(stub).poolReport(month, user, tokens);
+
+    return Effect.isEffect(call) ? call : Effect.die(new Error("Invalid pool RPC effect"));
+  }).pipe(Effect.flatMap(decodePoolTotal), Effect.catchCause((cause) => Effect.fail(new PoolUnavailable({ cause }))));
+
+export const backgroundRunner = Effect.gen(function* () {
+  const run = Effect.runPromiseExitWith(yield* Effect.context<never>());
+
+  return <E>(operation: string, effect: Effect.Effect<void, E>) =>
+    run(effect.pipe(Effect.tapCause((cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`background ${operation} failed`, cause))));
+});
 
 export default class Puterminator extends Cloudflare.DurableObject<Puterminator>()(
   DO_CLASS_NAME,
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState;
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the scope is this class's own namespace, whose stubs expose the poolReport method returned below.
-    const agents = (yield* Cloudflare.DurableObjectScope) as Cloudflare.DurableObject<PoolLedger>;
+    const agents = yield* Cloudflare.DurableObjectScope;
 
     return Effect.gen(function* () {
       const config = yield* readConfig.pipe(Effect.orDie);
@@ -48,7 +67,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
 
       const store = makeStore(sql);
       const runtime = yield* RuntimeContext;
-      const runPromiseExit = Effect.runPromiseExitWith(yield* Effect.context<never>());
+      const runBackground = yield* backgroundRunner;
       let ruleDue: (rule: string, due: number) => Effect.Effect<void> = () => Effect.void;
       const dueRule = yield* Alchemy.makeCallback(RULE_CALLBACK, (job: { readonly rule: string; readonly due: number }) => ruleDue(job.rule, job.due));
       const scheduled = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie, Effect.asVoid);
@@ -58,11 +77,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         model: config.model,
         monthlyCredits: config.monthlyCredits,
         poolBudgetCredits: config.poolBudgetCredits,
-        pool: (m, tokens) =>
-          agents
-            .getByName(POOL_NAME)
-            .poolReport(m, raw.id.toString(), tokens)
-            .pipe(Effect.catchDefect((cause) => Effect.fail(new PoolUnavailable({ cause })))),
+        pool: (m, tokens) => reportPool(agents.getByName(POOL_NAME), m, raw.id.toString(), tokens),
         unlimitedUsers: config.unlimitedUsers,
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
@@ -83,7 +98,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
             } catch {}
           }
         },
-        background: (effect) => raw.waitUntil(runPromiseExit(effect)),
+        background: (operation, effect) => raw.waitUntil(runBackground(operation, effect)),
         schedule: {
           set: (rule, at, due, progress) => scheduled(dueRule.schedule(rule, progress === undefined ? { at, payload: { rule, due } } : { at, payload: { rule, due }, progress })),
           cancel: (rule) => scheduled(dueRule.cancel(rule)),
