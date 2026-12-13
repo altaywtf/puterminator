@@ -230,7 +230,7 @@ export const undos: Array<[string, Run, Array<string>]> = [
 
 export const plans: Array<[string, Plan, Array<string>]> = [
   ["proposed", { id: "d1", title: "clean up Downloads", changes: cleanup }, []],
-  ["two lines and the moves left out", { id: "d2", title: "clean up Downloads", changes: cleanup }, ["plan.d2.off.t0c", "plan.d2.off.r1", "plan.d2.hunkoff.moves"]],
+  ["two lines and a folder left out", { id: "d2", title: "clean up Downloads", changes: cleanup }, ["plan.d2.off.t0c", "plan.d2.off.r1", `plan.d2.hunkoff.${FILMS_DL[2]?.dir}`]],
   [
     "translations",
     {

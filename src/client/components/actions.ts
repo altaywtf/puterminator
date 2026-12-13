@@ -70,15 +70,18 @@ const videoOf = (c: Change) => c.id.replace(/s\d+$/, "");
 type Hunk = { key: string; title: string; changes: Array<Change> };
 
 const hunks = (plan: Plan): Array<Hunk> => {
+  const folders = new Set(plan.changes.map((c) => parentOf(c.path)));
   const byDir = new Map<string, Array<Change>>();
 
-  for (const c of plan.changes.filter((c) => c.op !== "move")) byDir.set(parentOf(c.path), [...(byDir.get(parentOf(c.path)) ?? []), c]);
-  const moves = plan.changes.filter((c) => c.op === "move");
+  for (const c of plan.changes) {
+    const dir = folders.has(c.path) ? c.path : parentOf(c.path);
+    const group = byDir.get(dir);
 
-  return [
-    ...[...byDir].map(([dir, changes]): Hunk => ({ key: dir, title: dir, changes })),
-    ...(moves.length > 0 ? [{ key: "moves", title: "move", changes: moves }] : []),
-  ];
+    if (group) group.push(c);
+    else byDir.set(dir, [c]);
+  }
+
+  return [...byDir].map(([dir, changes]) => ({ key: dir, title: dir, changes }));
 };
 
 const hunkOffKey = (plan: Plan, hunk: Hunk) => `plan.${plan.id}.hunkoff.${hunk.key}`;
@@ -91,11 +94,21 @@ const SIGN = { del: ["-", "bg-danger/8", "text-danger"], add: ["+", "bg-ok/8", "
 const line = (h: H, kind: "del" | "add", text: string, meta: string, active: boolean) => {
   const [sign, bg, fg] = SIGN[kind];
 
-  return h.span.class(`grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${active ? bg : "opacity-40"}`).children(h.span.class(`select-none ${active ? fg : "text-fg-4"}`).attr("aria-hidden", "true").children(sign), h.span.class(`min-w-0 [overflow-wrap:anywhere] ${active ? "text-fg" : "text-fg-3 line-through decoration-fg-4"}`).children(text), h.span.class("text-fg-4 tabular-nums").children(meta));
+  return h.span.class(`grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 px-2 py-0.5 ${active ? bg : "opacity-40"}`).children(h.span.class(`select-none ${active ? fg : "text-fg-4"}`).attr("aria-hidden", "true").children(sign), h.span.class(`min-w-0 [overflow-wrap:anywhere] ${active ? "text-fg" : "text-fg-3 line-through decoration-fg-4"}`).children(text), h.span.class("text-fg-4 tabular-nums").children(meta));
 };
 
 const slash = (c: Change, path: string) => (c.items === undefined ? path : `${path}/`);
 const weight = (c: Change) => [...(c.items === undefined ? [] : [`${fmt(c.items)} ${c.items === 1 ? "item" : "items"}`]), ...(c.bytes > 0 ? [size(c.bytes)] : [])].join(" · ");
+
+const folderLabel = (h: H, path: string) =>
+  h.span.class("min-w-0 [overflow-wrap:anywhere]").children(
+    h.span.class("max-[480px]:hidden").attr("aria-hidden", "true").children("@@ "),
+    path,
+    h.span.class("max-[480px]:hidden").attr("aria-hidden", "true").children(" @@"),
+  );
+
+const mark = (h: H, selected: boolean, partial = false) =>
+  h.span.attr("aria-hidden", "true").class(`grid size-3.5 place-items-center rounded-[3px] border text-[11px] leading-none ${selected ? "border-accent/55 text-accent" : "border-fg-4"}`).children(partial ? "−" : selected ? "✓" : "");
 
 const diffChange = (h: H, ctx: Ctx, plan: Plan, hunk: Hunk, c: Change) => {
   const active = lineOn(ctx, plan, hunk, c);
@@ -110,27 +123,44 @@ const diffChange = (h: H, ctx: Ctx, plan: Plan, hunk: Hunk, c: Change) => {
     Match.exhaustive,
   );
 
-  return h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (active ? "true" : "false")).disabled(locked).attr("aria-label", `${c.op} ${slash(c, c.path)}${c.to ? ` to ${slash(c, c.to)}` : ""}`).attr("title", locked ? "follows what it belongs to" : active ? "click to leave this out" : "click to put it back").class("grid w-full text-start transition-[filter] duration-160 enabled:hover:brightness-125").on("click", toggle(offKey(plan, c.id))).children(lines);
+  return h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (active ? "true" : "false")).disabled(locked).attr("aria-label", `${c.op} ${slash(c, c.path)}${c.to ? ` to ${slash(c, c.to)}` : ""}`).attr("title", locked ? "follows what it belongs to" : active ? "click to leave this out" : "click to put it back").class("grid min-h-6 w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-3 ps-3 text-start transition-colors duration-160 enabled:hover:bg-hover max-[480px]:min-h-11").on("click", toggle(offKey(plan, c.id))).children(mark(h, active), h.span.class("grid min-w-0 self-stretch").children(lines));
 };
 
-/** The plan as a unified diff: a hunk per folder, - for what goes, + for what it becomes. Click a line
-    or a hunk header to leave it out; the stat line and the apply button count what's left. */
-export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
+export const reviewPlan = (ctx: Ctx, plan: Plan) => {
   const hs = hunks(plan);
   const picked = hs.flatMap((hk) => hk.changes.filter((c) => lineOn(ctx, plan, hk, c)));
+
+  const selected = new Set(picked);
+
+  return { hs, picked, exclude: plan.changes.filter((c) => !selected.has(c)).map((c) => c.id) };
+};
+
+export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
+  const { hs, picked, exclude } = reviewPlan(ctx, plan);
   const stat = statLine(picked);
 
   return panel(h, "plan", live, [
-    cardHead(h, plan.title, `${fmt(hs.length)} ${hs.length === 1 ? "hunk" : "hunks"}`),
+    h.div.attr("data-plan-review", plan.id).class("grid gap-1").children(
+      cardHead(h, plan.title, `${fmt(hs.length)} ${hs.length === 1 ? "group" : "groups"}`),
+      h.span.class("text-meta text-fg-3").children("uncheck a folder or change to leave it out."),
+    ),
     term(
       h,
       hs.map((hk) => {
         const off = on(ctx, hunkOffKey(plan, hk));
+        const selected = hk.changes.filter((c) => lineOn(ctx, plan, hk, c)).length;
+        const partial = selected > 0 && selected < hk.changes.length;
+        const checked = selected > 0 ? "true" : "false";
 
-        return h.div.class("grid").children(h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (!off ? "true" : "false")).class(`truncate px-3 pt-2 text-start transition-colors duration-160 ${off ? "text-fg-4 line-through" : "text-accent/60 hover:text-accent"}`).on("click", toggle(hunkOffKey(plan, hk))).children(`@@ ${hk.title} @@`), hk.changes.map((c) => diffChange(h, ctx, plan, hk, c)));
+        const header = h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", partial ? "mixed" : checked)
+          .class(`grid min-h-8 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-1.5 text-start transition-colors duration-160 hover:bg-hover max-[480px]:min-h-11 ${off ? "text-fg-4 line-through" : "text-accent/80"}`)
+          .on("click", !off && !selected ? Message.RestoredGroup({ keys: hk.changes.map((c) => offKey(plan, c.id)) }) : toggle(hunkOffKey(plan, hk)))
+          .children(mark(h, selected > 0, partial), folderLabel(h, hk.title));
+
+        return h.div.class("grid").children(header, hk.changes.map((c) => diffChange(h, ctx, plan, hk, c)));
       }),
     ),
-    h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(h.span.class("font-mono text-mono text-fg-3").children(picked.length === 0 ? "nothing to apply" : stat), h.span.class("flex items-center gap-2").children(h.button.attr("type", "button").class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClickedDiscard({ plan: plan.id })).children("discard"), runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude: plan.changes.filter((c) => !picked.includes(c)).map((c) => c.id) }), true, picked.length === 0))),
+    h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(h.span.class("font-mono text-mono text-fg-3").children(picked.length === 0 ? "nothing to apply" : stat), h.span.class("flex items-center gap-2").children(h.button.attr("type", "button").class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClickedDiscard({ plan: plan.id })).children("discard"), runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude }), true, picked.length === 0))),
   ]);
 };
 
@@ -167,7 +197,7 @@ const runLine = (h: H, state: State, kind: "del" | "add", text: string, meta: st
     Match.exhaustive,
   );
 
-  return h.span.class(`grid grid-cols-[1rem_1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${rowCls}`).children(h.span.class(`select-none ${glyphCls}`).attr("aria-hidden", "true").children(glyph), h.span.class(`select-none ${state === "queued" ? "text-fg-4" : fg}`).attr("aria-hidden", "true").children(sign), h.span.class("truncate text-fg").children(text), h.span.class("text-fg-4 tabular-nums").children(meta));
+  return h.span.class(`grid grid-cols-[1rem_1.25rem_minmax(0,1fr)_auto] gap-x-2 px-3 ${rowCls}`).children(h.span.class(`select-none ${glyphCls}`).attr("aria-hidden", "true").children(glyph), h.span.class(`select-none ${state === "queued" ? "text-fg-4" : fg}`).attr("aria-hidden", "true").children(sign), h.span.class("min-w-0 [overflow-wrap:anywhere] text-fg").children(text), h.span.class("text-fg-4 tabular-nums").children(meta));
 };
 
 const runChange = (h: H, c: Change, state: State, error: string | null) => {
@@ -227,7 +257,7 @@ export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable
       return cs.length === 0
         ? []
         : [
-            h.span.class("truncate px-3 pt-2 text-accent/60").children(`@@ ${hk.title} @@`),
+            h.span.class("min-w-0 px-3 pt-2 text-accent/80").children(folderLabel(h, hk.title)),
             ...cs.map((c) => runChange(h, c, stateOf(c), step.get(c.id)?.error ?? null)),
           ];
     });

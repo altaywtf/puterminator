@@ -493,7 +493,7 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
     if (call?.name === "propose_changes") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't build that plan: ${p.error}` : "plan's up. untick anything you want to keep." }];
+      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't build that plan: ${p.error}` : "plan's up." }];
     }
 
     if (call?.name === "propose_rule") {
@@ -513,7 +513,7 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
     if (call?.name === "propose_translation") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't plan that: ${p.error}` : "plan's up. apply it and i'll translate them." }];
+      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't plan that: ${p.error}` : "plan's up." }];
     }
 
     if (call?.name === "plan_subtitles") {

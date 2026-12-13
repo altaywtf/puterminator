@@ -148,6 +148,7 @@ export const Message = UiSchema.TaggedEnum({
   ArmedStop: {},
   SentFrame: {},
   FailedFrame: { error: Schema.String, unsent: Schema.NullOr(Schema.String) },
+  RestoredGroup: { keys: Schema.Array(Schema.String) },
   ToggledStep: { key: Schema.String },
   ClickedSignOut: {},
   ClickedDeleteData: {},
@@ -378,7 +379,12 @@ const ScrollThread = Command.make("ScrollThread", { args: { force: Schema.Boolea
 
         if (!el) return;
 
-        if (force || previousScrollHeight - el.scrollTop - el.clientHeight < STICK_TO_BOTTOM_PX) el.scrollTop = el.scrollHeight;
+        if (force || previousScrollHeight - el.scrollTop - el.clientHeight < STICK_TO_BOTTOM_PX) {
+          const plan = el.querySelector('article[data-role="assistant"]:last-of-type [data-plan-review]')?.closest("section");
+          const top = plan ? plan.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
+          el.scrollTop = plan && !force ? el.scrollTop + Math.max(0, top - 28) : el.scrollHeight;
+        }
+
         previousScrollHeight = el.scrollHeight;
       }),
     ),
@@ -456,6 +462,7 @@ export const update = AppDef.update({
   SentFrame: ($) => $.model,
   FailedFrame: ($, { error, unsent }) =>
     $.evolve({ error, sending: false, stopping: false, draft: (d) => (d === "" && unsent !== null ? unsent : d) }),
+  RestoredGroup: ($, { keys }) => $.evolve({ expanded: (ks) => ks.filter((k) => !keys.includes(k)) }),
   ToggledStep: ($, { key }) => $.evolve({ expanded: (ks) => (ks.includes(key) ? ks.filter((k) => k !== key) : [...ks, key]) }),
   ReceivedLibrary: ($, { library }) => $.evolve({ library }),
   ReceivedPlan: ($, { record }) => $.evolve({ plans: (ps) => ({ ...ps, [record.plan.id]: record }) }),
