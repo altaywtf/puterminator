@@ -2,7 +2,7 @@ import { Context, Effect, Match, Schema } from "effect";
 import { createEffectLogic, createSnapshotCodec, setupEffect } from "@xstate/effect";
 import { isUnhandled, transition } from "xstate";
 import type { EventFromLogic, SnapshotFrom } from "xstate";
-import { PlanRecord, Run, StepState } from "../shared/actions";
+import { PlanRecord, Receipt, Run, StepState } from "../shared/actions";
 import type { Plan } from "../shared/actions";
 
 type Step = Run["steps"][number];
@@ -52,7 +52,18 @@ const failUnfinished = (run: Run, error: string): Run => ({
   ),
 });
 
-const requeueFailed = (run: Run): Run => ({ ...run, steps: run.steps.map((s) => (s.state === "failed" ? { ...s, state: "queued", error: null } : s)) });
+const canRetry = (run: Run | null, revision: number) =>
+  run !== null && (run.revision ?? 0) === revision && run.steps.some((s) => s.state === "failed");
+
+const requeueFailed = (run: Run): Run => ({
+  ...run,
+  revision: (run.revision ?? 0) + 1,
+  rescanned: false,
+  steps: run.steps.map((s) => (s.state === "failed" ? { ...s, state: "queued", error: null } : s)),
+});
+
+const finishRun = (run: Run, error: string | null, rescanned: boolean): Run =>
+  error === null ? { ...run, rescanned } : failUnfinished(run, error);
 
 const setStep = (run: Run, event: typeof StepEvent.Type): Run => ({
   ...run,
@@ -80,10 +91,10 @@ export const planMachine = setupEffect({
     events: {
       APPLY: Schema.Struct({ run: Run }),
       DISCARD: Schema.Struct({}),
-      RETRY: Schema.Struct({}),
+      RETRY: Receipt,
       UNDO: Schema.Struct({ undo: Run }),
       STEP: StepEvent,
-      FINISH: Schema.Struct({ error: Schema.NullOr(Schema.String) }),
+      FINISH: Schema.Struct({ rescanned: Schema.Boolean, error: Schema.NullOr(Schema.String) }),
       STOP: Schema.Struct({}),
       INTERRUPTED: Schema.Struct({}),
     },
@@ -111,15 +122,17 @@ export const planMachine = setupEffect({
       },
       on: {
         STEP: ({ context, event }) => ({ context: withRun(context, (r) => setStep(r, event)) }),
-        FINISH: ({ context, event }) => ({ target: "done", context: event.error === null ? context : withRun(context, (r) => failUnfinished(r, event.error ?? "")) }),
+        FINISH: ({ context, event }) => ({ target: "done", context: withRun(context, (r) => finishRun(r, event.error, event.rescanned)) }),
         STOP: ({ context }) => ({ target: "done", context: withRun(context, (r) => failUnfinished(r, "stopped")) }),
         INTERRUPTED: ({ context }) => ({ target: "done", context: withRun(context, (r) => failUnfinished(r, "interrupted")) }),
       },
     },
     done: {
       on: {
-        RETRY: ({ context }) => ({ target: "applying", context: { ...withRun(context, requeueFailed), eitherEnd: true } }),
-        UNDO: ({ context, event }) => (event.undo.steps.length > 0 ? { target: "undoing", context: { ...context, undo: event.undo, eitherEnd: true } } : undefined),
+        RETRY: ({ context, event }) => event.operation === "apply" && canRetry(context.run, event.revision)
+          ? { target: "applying", context: { ...withRun(context, requeueFailed), eitherEnd: true } }
+          : undefined,
+        UNDO: ({ context, event }) => (event.undo.steps.length > 0 ? { target: "undoing", context: { ...context, undo: { ...event.undo, revision: context.run?.revision ?? 0 }, eitherEnd: true } } : undefined),
       },
     },
     undoing: {
@@ -131,14 +144,16 @@ export const planMachine = setupEffect({
       },
       on: {
         STEP: ({ context, event }) => ({ context: withUndo(context, (r) => setStep(r, event)) }),
-        FINISH: ({ context, event }) => ({ target: "undone", context: event.error === null ? context : withUndo(context, (r) => failUnfinished(r, event.error ?? "")) }),
+        FINISH: ({ context, event }) => ({ target: "undone", context: withUndo(context, (r) => finishRun(r, event.error, event.rescanned)) }),
         STOP: ({ context }) => ({ target: "undone", context: withUndo(context, (r) => failUnfinished(r, "stopped")) }),
         INTERRUPTED: ({ context }) => ({ target: "undone", context: withUndo(context, (r) => failUnfinished(r, "interrupted")) }),
       },
     },
     undone: {
       on: {
-        RETRY: ({ context }) => ({ target: "undoing", context: { ...withUndo(context, requeueFailed), eitherEnd: true } }),
+        RETRY: ({ context, event }) => event.operation === "undo" && canRetry(context.undo, event.revision)
+          ? { target: "undoing", context: { ...withUndo(context, requeueFailed), eitherEnd: true } }
+          : undefined,
       },
     },
   },

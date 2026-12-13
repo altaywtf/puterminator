@@ -47,7 +47,9 @@ Apply ==
   /\ fiber' = "precheck" /\ eitherEnd' = FALSE
   /\ UNCHANGED <<maybe, ustep, umaybe, lib, inflight, skip, writes, retries>>
 
-Retry ==
+Retry(receipt, revision) ==
+  /\ receipt = status /\ revision = retries
+  /\ \E i \in Steps : Cur[i] = "failed"
   /\ status \in {"done", "undone"} /\ fiber = "idle" /\ retries < MaxRetries
   /\ status' = IF status = "undone" THEN "undoing" ELSE "applying"
   /\ SetCur([i \in Steps |-> IF Cur[i] = "failed" THEN "queued" ELSE Cur[i]], CurMaybe)
@@ -134,7 +136,8 @@ Halt ==
   /\ UNCHANGED <<skip, eitherEnd, writes, grants, retries>>
 
 Next ==
-  \/ Apply \/ Retry \/ Undo
+  \/ Apply \/ Undo
+  \/ \E receipt \in {"done", "undone"}, revision \in 0..MaxRetries : Retry(receipt, revision)
   \/ PrecheckPass \/ PrecheckFail
   \/ StartStep \/ WriteOk \/ WriteRefused \/ WriteLost
   \/ LoopDone \/ Finish \/ Halt
@@ -147,6 +150,10 @@ TypeOK ==
   /\ maybe \in [Steps -> BOOLEAN] /\ umaybe \in [Steps -> BOOLEAN]
   /\ lib \in [Steps -> {"orig", "changed"}]
   /\ fiber \in {"idle", "precheck", "writing", "awaiting", "final"}
+
+CurrentReceiptOnly ==
+  \A receipt \in {"done", "undone"}, revision \in 0..MaxRetries :
+    ENABLED Retry(receipt, revision) => receipt = status /\ revision = retries
 
 NoSilentWrite == \A i \in Steps : writes[i] <= grants[i]
 

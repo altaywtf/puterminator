@@ -198,6 +198,7 @@ const fillDone = (n: number): Array<Run["steps"][number]["state"]> => Array.from
 export const runs: Array<[string, Run, Array<string>]> = [
   ["running", run("r1", steps([...fillDone(13), "running"])), []],
   ["running, one failed", run("r2", steps([...fillDone(9), "failed", "done", "done", "done", "running"], { 9: "put.io said the file is locked by a transfer" })), []],
+  ["stopped mid-write", run("stopped", cleanup.map((c, i) => i === 0 ? { change: c.id, state: "done", error: null } : { change: c.id, state: "failed", error: "stopped", maybeApplied: i === 1 })), []],
   ["done", run("r3", steps(fillDone(N))), []],
   ["done, one failed, opened", run("r4", steps([...fillDone(N - 1), "failed"], { [N - 1]: "the target folder already exists" })), ["run.r4.diff"]],
 ];

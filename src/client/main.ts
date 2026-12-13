@@ -13,7 +13,7 @@ import {
   MessageParam,
   ROOT_FOLDER,
 } from "../shared/contract";
-import { PlanRecord, RuleRecord } from "../shared/actions";
+import { PlanRecord, Receipt, RuleRecord } from "../shared/actions";
 import { DownloadLinksResponse } from "../shared/tools";
 import { Agent } from "./agent/agent";
 import type { AgentUpdate } from "./agent/agent";
@@ -126,7 +126,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedApply: { plan: Schema.String, exclude: Schema.Array(Schema.String) },
   ClickedDiscard: { plan: Schema.String },
   ClickedStopRun: { plan: Schema.String },
-  ClickedRetryRun: { plan: Schema.String },
+  ClickedRetryRun: { plan: Schema.String, ...Receipt.fields },
   ClickedUndoRun: { plan: Schema.String },
   ClickedNewThread: {},
   ToggledTree: {},
@@ -466,7 +466,7 @@ export const update = AppDef.update({
   ClickedApply: ($, { plan, exclude }) => $.run(sendFrame({ type: "apply", plan, exclude })),
   ClickedDiscard: ($, { plan }) => $.run(sendFrame({ type: "discard", plan })),
   ClickedStopRun: ($, { plan }) => $.run(sendFrame({ type: "stopRun", plan })),
-  ClickedRetryRun: ($, { plan }) => $.run(sendFrame({ type: "retry", plan })),
+  ClickedRetryRun: ($, { plan, operation, revision }) => $.run(sendFrame({ type: "retry", plan, operation, revision })),
   ClickedUndoRun: ($, { plan }) => $.run(sendFrame({ type: "undo", plan })),
   ClickedNewThread: ($) => $.run(sendFrame({ type: "newThread" })),
   ToggledTree: ($) => $.evolve({ treeOpen: !$.model.treeOpen }).run(FocusDrawer.make({ open: !$.model.treeOpen, node: $.model.treeFocus })),

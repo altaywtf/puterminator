@@ -504,8 +504,43 @@ describe("plans", () => {
     await t.receive({ type: "apply", plan: id, exclude: [] });
     expect(planOf(t).run?.steps.map((s) => s.state)).toEqual(["done", "failed", "done"]);
     const before = writes(t).length;
-    await t.receive({ type: "retry", plan: id });
+    await t.receive({ type: "retry", plan: id, operation: "apply", revision: 0 });
     expect(writes(t).slice(before)).toEqual([["/v2/files/rename", { file_id: "2", name: "Haze (1995).mkv" }]]);
+  });
+
+  it("rejects a replayed retry after restart and an apply retry after a failed undo", async () => {
+    const failWrites = [2];
+    const t = await setup(proposeTurn(), { failWrites });
+    await t.receive(send("clean up"));
+    const plan = planOf(t).plan.id;
+    await t.receive({ type: "apply", plan, exclude: [] });
+    const retry = { type: "retry", plan, operation: "apply", revision: 0 } as const;
+    await t.receive(retry);
+    const cold = await t.restart();
+    const before = writes(t).length;
+    await cold.receive(retry);
+    expect(writes(t)).toHaveLength(before);
+    failWrites.push(4);
+    await cold.receive({ type: "undo", plan });
+    expect(planOf(t).undo?.steps.some((s) => s.state === "failed")).toBe(true);
+    const after = writes(t).length;
+    await cold.receive({ ...retry, revision: 1 });
+    expect(writes(t)).toHaveLength(after);
+    failWrites.length = 0;
+    await cold.receive({ ...retry, operation: "undo", revision: 1 });
+    expect(writes(t)).toHaveLength(after + 1);
+  });
+
+  it("reports a failed post-write scan after restart without losing the successful write", async () => {
+    const t = await setup([...proposeTurn(), say("ok")], { unauthorizedAfter: 2 });
+    await t.receive(send("clean up"));
+    await t.receive({ type: "apply", plan: planOf(t).plan.id, exclude: ["c2", "c3"] });
+    expect(planOf(t).run?.steps.map((s) => s.state)).toEqual(["done"]);
+    const cold = await t.restart();
+    await cold.receive(send("what changed?"));
+    const context = JSON.stringify(t.store.history().filter((m) => m.role === "user").at(-1)?.content);
+    expect(context).toContain("1 done, 0 failed");
+    expect(context).toContain("snapshot may be stale");
   });
 
   it("undoes the done steps last first, once: restore from trash, rename and move back", async () => {
@@ -659,7 +694,7 @@ describe("plans", () => {
     const { t, id } = await applied(proposal, { loseWriteAnswers: [2], failWrites });
     expect(planOf(t).run?.steps[1]).toMatchObject({ change: "c2", state: "failed", maybeApplied: true });
     failWrites.push(2);
-    await t.receive({ type: "retry", plan: id });
+    await t.receive({ type: "retry", plan: id, operation: "apply", revision: 0 });
     expect(planOf(t).run?.steps[1]).toMatchObject({ state: "failed", error: "put.io /files/rename → 400", maybeApplied: true });
     await t.receive({ type: "undo", plan: id });
     expect(writes(t).at(-2)).toEqual(["/v2/files/rename", { file_id: "2", name: "Haze.1995.1080p.BluRay.x264-GRP.mkv" }]);
@@ -671,7 +706,7 @@ describe("plans", () => {
     expect(planOf(t).run?.steps.map((s) => s.state)).toEqual(["failed", "failed", "done"]);
     failWrites.length = 0;
     const before = writes(t).length;
-    await t.receive({ type: "retry", plan: id });
+    await t.receive({ type: "retry", plan: id, operation: "apply", revision: 0 });
     expect(planOf(t).run?.steps.map((s) => s.state)).toEqual(["done", "done", "done"]);
     expect(writes(t).slice(before)).toEqual([["/v2/files/rename", { file_id: "2", name: "Haze (1995).mkv" }]]);
   });
@@ -892,7 +927,7 @@ describe("plans", () => {
     await t.receive({ type: "apply", plan: b, exclude: [] });
     const before = writes(t).length;
 
-    await t.receive({ type: "retry", plan: a });
+    await t.receive({ type: "retry", plan: a, operation: "apply", revision: 0 });
     expect(writes(t).length).toBe(before);
     expect(recordOf(t, a)?.run?.steps[0]?.error).toBe("the library changed since this plan (/Movies/Haze (1995).mkv is taken); ask for a new one");
   });
@@ -945,7 +980,7 @@ describe("plans", () => {
       { failRenames: [2] },
     );
 
-    await t.receive({ type: "retry", plan: first });
+    await t.receive({ type: "retry", plan: first, operation: "apply", revision: 0 });
     expect(writes(t).length).toBe(before);
     expect(recordOf(t, first)?.run?.steps[0]?.error).toBe(`the library changed since this plan (${haze} moved or is gone); ask for a new one`);
   });
@@ -1104,6 +1139,7 @@ describe("plans", () => {
     await t.receive(send("thanks"));
     const lastUser = t.store.history().filter((m) => m.role === "user").at(-1);
     const context = JSON.stringify(lastUser?.content);
+    expect(context).toContain("The snapshot was rescanned.");
     expect(context).toContain(String.raw`applied plan \"clean up Movies\": 2 done, 0 failed`);
   });
 
@@ -2023,7 +2059,7 @@ describe("standing rules", () => {
     expect(ruleOf(t).status).toBe("active");
 
     const cold = await t.restart();
-    await cold.receive({ type: "retry", plan: failedRun });
+    await cold.receive({ type: "retry", plan: failedRun, operation: "apply", revision: 0 });
     expect(ruleOf(t)).toMatchObject({ status: "paused", why: "a run of it had failed steps; check the receipt" });
   });
 

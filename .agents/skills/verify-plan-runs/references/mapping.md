@@ -11,7 +11,7 @@
 | `Pause`, `Preview`, `Approve` | `PAUSE` (frame; `pauseRules` on sign-out or a rejected token, previewed rules included); `resumeRule` and `PREVIEWED`; `APPROVE` with the shown `preview.at`, armed before it commits, refused while the latest run is running (`ruleFrame`) |
 | `Delete`, `UndoRun` | `DELETE`, refused while the latest run is running; an undo of a rule plan pausing the rule in `persistPlan` |
 | `Evict` | `settleRuleAfterRestart` |
-| `Apply`, `Retry`, `Undo` | `APPLY`, `RETRY`, `UNDO` in [`plan-machine.ts`](../../../../src/server/plan-machine.ts); `startRun`, `apply`, `retry`, `undo` and their `receive` cases (`apply`, `retry`, `undo`, `stopRun`) in [`conversation.ts`](../../../../src/server/conversation.ts) |
+| `Apply`, `Retry`, `Undo` | `APPLY`, `RETRY`, `UNDO` in [`plan-machine.ts`](../../../../src/server/plan-machine.ts); `startRun`, `apply`, `undo` and their `receive` cases (`apply`, `retry`, `undo`, `stopRun`) in [`conversation.ts`](../../../../src/server/conversation.ts) |
 | `InUndo` | `undoChanges` in [`changes.ts`](../../../../src/server/changes.ts) |
 | `PrecheckPass`, `PrecheckFail` | `runPlan`: `refused`, the opening `scanFolder(folder)` and its listing, `trashed`, `staleChanges`, `trashEnabled`, `finish(error)` |
 | `StartStep`, `WriteOk`, `WriteRefused`, `WriteLost` | `runPlan` loop: `setStep(…, "running")` (a `STEP` the plan's actor acknowledges before the write), `applyChange`, `failStep`; `maybeApplied` and the 4xx-means-refused rule in [`putio.ts`](../../../../src/server/putio.ts) |
@@ -26,6 +26,7 @@ After editing a model, break the matching action in a scratch copy and confirm t
 | Break | Invariant that catches it |
 | --- | --- |
 | `FailUnfinishedMaybe(s, m) == m` (stop forgets a running write) | `UndoSeesEveryWrite` |
+| `Retry` drops the receipt status or revision guard | `CurrentReceiptOnly` |
 | `Retry` re-queues failed steps with `maybe` cleared | `UndoSeesEveryWrite` |
 | `InUndo(st, mb) == st = "done"` | `UndoLeavesNothing` |
 | `WriteLost` sets the step back to `"queued"` | `NoSilentWrite` |

@@ -439,7 +439,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
       const scanned = auditOf(picked);
 
-      if (started !== epoch) return scanned;
+      if (started !== epoch) return { ...scanned, saved: false };
       const shown = state.folder.id === picked.id ? scanned : auditOf(state.folder);
       store.saveSnapshot(shown.files, state.folder.id);
       setState({ ...state, lastAudit: { at: shown.audit.at, rootName: shown.audit.rootName, score: shown.audit.score, items: shown.audit.totals.items } });
@@ -447,7 +447,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
       if (lib) broadcast({ type: "library", library: lib });
 
-      return scanned;
+      return { ...scanned, saved: true };
     }));
 
     const scan = scanIn(() => state.folder).pipe(Effect.map((s) => s.audit));
@@ -577,7 +577,7 @@ export const makeAgent = (deps: AgentDeps) =>
         const changed = undoing ? "undo it by hand" : "ask for a new one";
         const tell = (event: PlanEvent) => tellPlan(planId, actor, event);
         let finished = false;
-        const finish = (error: string | null) => Effect.sync(() => (finished = true)).pipe(Effect.andThen(tell({ type: "FINISH", error })));
+        const finish = (error: string | null, rescanned = false) => Effect.sync(() => (finished = true)).pipe(Effect.andThen(tell({ type: "FINISH", error, rescanned })));
 
         const setStep = (change: string, state: Run["steps"][number]["state"], error: string | null = null, maybeApplied = false) =>
           tell({ type: "STEP", change, state, error, maybeApplied }).pipe(
@@ -700,9 +700,8 @@ export const makeAgent = (deps: AgentDeps) =>
             }
           }
 
-          let latest = listed;
-          const rescan = scanFolder(folder).pipe(Effect.match({ onFailure: () => {}, onSuccess: (s) => void (latest = s.files) }));
-          yield* rescan;
+          const rescan = Effect.result(scanFolder(folder));
+          let latest = yield* rescan;
 
           const restored = new Set(
             (currentRun(actor.getSnapshot(), undoing)?.steps ?? []).flatMap((s) => {
@@ -713,17 +712,17 @@ export const makeAgent = (deps: AgentDeps) =>
           );
 
           const missing = () => {
-            const have = new Set(latest.map((f) => f.id));
+            const have = new Set(Result.isSuccess(latest) ? latest.success.files.map((f) => f.id) : []);
 
             return [...restored].some((id) => !have.has(id));
           };
 
           for (let i = 0; i < 3 && missing(); i++) {
             yield* Effect.sleep(deps.restoreRecheckMs ?? 5000);
-            yield* rescan;
+            latest = yield* rescan;
           }
 
-          yield* finish(null);
+          yield* finish(null, Result.isSuccess(latest) && latest.success.saved && !missing());
         });
 
         return work.pipe(
@@ -782,8 +781,6 @@ export const makeAgent = (deps: AgentDeps) =>
         return { type: "APPLY", run: queuedRun(planId, p.record.plan.title, changes) };
       });
 
-    const retry = (planId: string) => startRun(planId, () => ({ type: "RETRY" }));
-
     const undo = (planId: string) =>
       startRun(planId, (snapshot, p) => {
         const run = snapshot.context.run;
@@ -806,13 +803,15 @@ export const makeAgent = (deps: AgentDeps) =>
         saveRecord({ ...p, reported: true });
 
         if (status === "discarded") return p.rule ? [] : [`The user discarded plan "${p.record.plan.title}".`];
-        const steps = (p.record.undo ?? p.record.run)?.steps ?? [];
+        const run = p.record.undo ?? p.record.run;
+        const steps = run?.steps ?? [];
+        const freshness = run?.rescanned ? "The snapshot was rescanned." : "The snapshot may be stale. Scan again before relying on it.";
         const failed = steps.filter((s) => s.state === "failed");
         const verb = status === "undone" ? "undid" : "applied";
         const who = p.rule ? `Standing-rule plan "${p.record.plan.title}" was ${status === "undone" ? "undone" : "applied"}` : `The user ${verb} plan "${p.record.plan.title}"`;
 
         return [
-          `${who}: ${steps.length - failed.length} done, ${failed.length} failed${failed[0]?.error ? ` (${failed[0].error})` : ""}. The snapshot was rescanned.`,
+          `${who}: ${steps.length - failed.length} done, ${failed.length} failed${failed[0]?.error ? ` (${failed[0].error})` : ""}. ${freshness}`,
         ];
       });
 
@@ -1612,7 +1611,7 @@ export const makeAgent = (deps: AgentDeps) =>
             case "apply":
               return yield* apply(e.plan, e.exclude);
             case "retry":
-              return yield* retry(e.plan);
+              return yield* startRun(e.plan, () => ({ type: "RETRY", operation: e.operation, revision: e.revision }));
             case "undo":
               return yield* undo(e.plan);
             case "discard":

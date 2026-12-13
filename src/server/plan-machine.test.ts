@@ -28,10 +28,11 @@ const at = (value: (typeof STATUSES)[number], context: Partial<PlanSnapshot["con
 const events: ReadonlyArray<[string, PlanEvent]> = [
   ["APPLY", { type: "APPLY", run: run(["queued"]) }],
   ["DISCARD", { type: "DISCARD" }],
-  ["RETRY", { type: "RETRY" }],
+  ["RETRY", { type: "RETRY", operation: "apply", revision: 0 }],
+  ["RETRY", { type: "RETRY", operation: "undo", revision: 0 }],
   ["UNDO", { type: "UNDO", undo: run(["queued"]) }],
   ["STEP", { type: "STEP", change: "c0", state: "running", error: null, maybeApplied: false }],
-  ["FINISH", { type: "FINISH", error: null }],
+  ["FINISH", { type: "FINISH", error: null, rescanned: true }],
   ["STOP", { type: "STOP" }],
   ["INTERRUPTED", { type: "INTERRUPTED" }],
 ];
@@ -86,7 +87,7 @@ describe("plan machine", () => {
       allowed.push(await settleWithRunner(value, "runner done", Effect.void), await settleWithRunner(value, "runner error", Effect.die(new Error("crash"))));
     }
 
-    expect(planMachine.events.filter((e) => !e.startsWith("xstate.")).sort()).toEqual(events.map(([name]) => name).sort());
+    expect(planMachine.events.filter((e) => !e.startsWith("xstate.")).sort()).toEqual([...new Set(events.map(([name]) => name))].sort());
     expect(allowed.sort()).toEqual([...MODEL, ...OUTSIDE_MODEL].map(([, from, event, to]) => `${from} --${event}--> ${to}`).sort());
   });
 
@@ -122,7 +123,7 @@ describe("plan machine", () => {
 
   it("keeps a lost write's maybeApplied through a retry, and requeues only failed steps", () => {
     const steps = run(["done", "failed", "failed"], [false, true, false]);
-    const [next] = transition(planMachine, at("done", { run: steps }), { type: "RETRY" });
+    const [next] = transition(planMachine, at("done", { run: steps }), { type: "RETRY", operation: "apply", revision: 0 });
 
     expect([next.value, next.context.eitherEnd, stepsOf(next, false)]).toEqual([
       "applying",

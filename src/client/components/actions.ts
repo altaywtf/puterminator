@@ -134,12 +134,22 @@ export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
   ]);
 };
 
-type State = Run["steps"][number]["state"];
+type State = Run["steps"][number]["state"] | "unconfirmed" | "not started";
+
+const displayState = (step: Run["steps"][number]): State => {
+  if (step.state !== "failed") return step.state;
+
+  if (step.maybeApplied) return "unconfirmed";
+
+  return step.error === "stopped" || step.error === "interrupted" ? "not started" : "failed";
+};
 
 const MARK: Record<State, [glyph: string, cls: string]> = {
   queued: ["", ""],
   running: ["›", "text-accent"],
   done: ["✓", "text-ok"],
+  unconfirmed: ["?", "text-warn"],
+  "not started": ["–", "text-fg-4"],
   failed: ["✗", "text-danger"],
 };
 
@@ -151,6 +161,8 @@ const runLine = (h: H, state: State, kind: "del" | "add", text: string, meta: st
     Match.when("queued", () => "opacity-40"),
     Match.when("running", () => "bg-accent/10"),
     Match.when("failed", () => "bg-danger/12"),
+    Match.when("unconfirmed", () => "bg-warn/10"),
+    Match.when("not started", () => "text-fg-4"),
     Match.when("done", () => bg),
     Match.exhaustive,
   );
@@ -170,7 +182,10 @@ const runChange = (h: H, c: Change, state: State, error: string | null) => {
     Match.exhaustive,
   );
 
-  return h.div.class("grid").attr("aria-label", `${c.op} ${name}: ${state}`).children(lines, (error ? [h.span.class("truncate ps-[3.75rem] pe-3 text-danger/80").children(`# ${error}`)] : []));
+  const label = state === "unconfirmed" ? "unconfirmed" : error;
+  const tone = state === "unconfirmed" ? "text-warn" : "text-danger/80";
+
+  return h.div.class("grid").attr("aria-label", `${c.op} ${name}: ${state}`).children(lines, (label && state !== "not started" ? [h.span.class(`ps-[3.75rem] pe-3 ${tone}`).children(`# ${label}`)] : []));
 };
 
 const statLine = (changes: ReadonlyArray<Change>) => {
@@ -191,12 +206,19 @@ const statLine = (changes: ReadonlyArray<Change>) => {
 /** Running: the plan's diff with a status per line. Finished: a commit line, failures, and the diff on tap.
     `undoable`: the receipt offers undo. `undo`: this run reverses an earlier one. */
 export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable?: boolean; undo?: boolean } = {}): El => {
-  const step = new Map(run.steps.map((s) => [s.change, s]));
+  const step = new Map(run.steps.map((s) => [s.change, { state: displayState(s), error: s.error }]));
   const stateOf = (c: Change): State => step.get(c.id)?.state ?? "queued";
-  const settled = run.steps.filter((s) => s.state === "done" || s.state === "failed").length;
-  const finished = settled === run.steps.length;
-  const failed = run.changes.filter((c) => stateOf(c) === "failed");
   const done = run.changes.filter((c) => stateOf(c) === "done");
+
+  const outstanding = (c: Change) => {
+    const state = stateOf(c);
+
+    return state === "failed" || state === "unconfirmed" || state === "not started";
+  };
+
+  const failed = run.changes.filter(outstanding);
+  const settled = done.length + failed.length;
+  const finished = settled === run.steps.length;
 
   const hunkLines = (filter: (c: Change) => boolean) =>
     hunks(run).flatMap((hk) => {
@@ -218,18 +240,32 @@ export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable
       h.div.class("flex items-center justify-between gap-4").children(h.span.class("font-mono text-mono text-fg-3").children(`${opts.undo ? "undoing" : "applying"}… ${fmt(done.length)} done${failed.length > 0 ? `, ${fmt(failed.length)} failed` : ""}`), h.button.attr("type", "button").class("btn btn-sm").on("click", Message.ClickedStopRun({ plan: run.id })).children("stop")),
     ]);
 
+  const unconfirmed = failed.filter((c) => stateOf(c) === "unconfirmed").length;
+  const notStarted = failed.filter((c) => stateOf(c) === "not started").length;
+  const other = failed.length - unconfirmed - notStarted;
+
+  const summary = [
+    ...(done.length > 0 ? [statLine(done)] : []),
+    ...(unconfirmed ? [`${fmt(unconfirmed)} unconfirmed`] : []),
+    ...(notStarted ? [`${fmt(notStarted)} not started`] : []),
+    ...(other ? [`${fmt(other)} failed`] : []),
+  ].join(" · ");
+
+  const retryLabel = `${unconfirmed ? "check and retry" : "retry"} ${fmt(failed.length)}`;
   const openKey = `run.${run.id}.${opts.undo ? "undo" : "diff"}`;
   const open = on(ctx, openKey);
 
   return panel(h, "receipt", live, [
-    h.p.class("m-0 font-mono text-mono leading-[1.7] text-fg-2").children(h.span.class("text-accent").children(opts.undo ? `[undo ${run.title}] ` : `[${run.title}] `), statLine(done)),
-    ...(failed.length > 0 ? [term(h, hunkLines((c) => stateOf(c) === "failed"))] : []),
+    h.p.class("m-0 font-mono text-mono leading-[1.7] text-fg-2").children(h.span.class("text-accent").children(opts.undo ? `[undo ${run.title}] ` : `[${run.title}] `), summary),
+    ...(failed.length > 0 ? [term(h, hunkLines(outstanding))] : []),
     ...(open ? [term(h, hunkLines((c) => stateOf(c) === "done"))] : []),
-    h.div.class("flex items-center justify-between gap-4").children(h.button.attr("type", "button").attr("aria-expanded", (open ? "true" : "false")).class("hit font-mono text-mono text-fg-3 transition-colors duration-160 hover:text-fg").on("click", toggle(openKey)).children(open ? "hide diff" : "show diff"), h.span.class("flex items-center gap-2").children((failed.length > 0
-          ? [runButton(h, ctx, `retry ${fmt(failed.length)}`, Message.ClickedRetryRun({ plan: run.id }))]
-          : []), (opts.undoable && run.steps.some((s) => s.state === "done" || s.maybeApplied)
-          ? [runButton(h, ctx, "undo", Message.ClickedUndoRun({ plan: run.id }))]
-          : []))),
+    h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+      ...(done.length ? [h.button.attr("type", "button").attr("aria-expanded", open ? "true" : "false").class("hit font-mono text-mono text-fg-3 transition-colors duration-160 hover:text-fg").on("click", toggle(openKey)).children(open ? "hide diff" : "show diff")] : []),
+      h.span.class("ms-auto flex flex-wrap items-center gap-2").children(
+        ...(failed.length ? [runButton(h, ctx, retryLabel, Message.ClickedRetryRun({ plan: run.id, operation: opts.undo ? "undo" : "apply", revision: run.revision ?? 0 }))] : []),
+        ...(opts.undoable && (done.length || unconfirmed) ? [runButton(h, ctx, "undo", Message.ClickedUndoRun({ plan: run.id }))] : []),
+      ),
+    ),
   ]);
 };
 

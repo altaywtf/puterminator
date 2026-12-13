@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { PlanRecord, RuleRecord } from "./actions";
+import { PlanRecord, Receipt, RuleRecord } from "./actions";
 
 /** Wire contract between the Worker, the Puterminator Durable Object and the browser. */
 
@@ -87,7 +87,7 @@ export const ClientEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("apply"), plan: Schema.String, exclude: Schema.Array(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("discard"), plan: Schema.String }),
   Schema.Struct({ type: Schema.Literal("stopRun"), plan: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("retry"), plan: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("retry"), plan: Schema.String, ...Receipt.fields }),
   Schema.Struct({ type: Schema.Literal("undo"), plan: Schema.String }),
   Schema.Struct({ type: Schema.Literal("newThread") }),
   Schema.Struct({ type: Schema.Literal("rule"), rule: Schema.String, action: Schema.Literals(["approve", "pause", "resume", "delete"]), preview: Schema.String }),
