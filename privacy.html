@@ -25,7 +25,7 @@
         <ul class="m-0 grid list-disc gap-1 ps-5 marker:text-fg-4">
           <li>Your put.io username, avatar and put.io token.</li>
           <li>A snapshot of your file list: names, sizes, dates, checksums and whether each file was played.</li>
-          <li>Your chats and plans.</li>
+          <li>Your chats, plans, scheduled rules and run receipts.</li>
           <li>All of it lives in a Cloudflare database that only your account can reach.</li>
           <li>This month’s credit use, under a random id with no name on it, in a shared total that keeps everyone’s free credits within budget.</li>
         </ul>
@@ -46,8 +46,8 @@
       <section class="grid gap-2">
         <h2 class="m-0 font-mono text-meta font-normal text-accent"># what it changes</h2>
         <ul class="m-0 grid list-disc gap-1 ps-5 marker:text-fg-4">
-          <li>Nothing changes until you apply a plan. The model can propose a plan but can’t apply one.</li>
-          <li>Trashed files go to your put.io trash. Translated subtitles are uploaded next to their video. Undo reverses a plan you applied.</li>
+          <li>You can apply a plan once or approve a recurring rule. A rule checks your library immediately, then daily or weekly. It can trash new matches without asking again.</li>
+          <li>Trashed files go to your put.io trash. Translated subtitles are uploaded next to their video. Use the receipt to undo a run. Pausing or deleting a rule stops future runs but does not restore files.</li>
           <li>If trash is off in your put.io settings, puterminator won’t trash anything.</li>
           <li>puterminator comes as is, with no warranty. The model can be wrong about a file, so read every plan before you apply it.</li>
         </ul>
@@ -56,8 +56,8 @@
       <section class="grid gap-2">
         <h2 class="m-0 font-mono text-meta font-normal text-accent"># your data</h2>
         <ul class="m-0 grid list-disc gap-1 ps-5 marker:text-fg-4">
-          <li>Sign out ends every session and deletes your put.io token.</li>
-          <li><strong class="font-medium text-fg-strong">forget me</strong> in the account menu deletes your chats, plans, file list snapshot, put.io token, username and avatar, then signs you out everywhere. It keeps only this month’s credit use, so deleting doesn’t reset your credits. Your put.io files stay as they are.</li>
+          <li>Sign out pauses your rules, ends every session and deletes your put.io token.</li>
+          <li><strong class="font-medium text-fg-strong">forget me</strong> in the account menu deletes your chats, plans, rules, receipts, file list snapshot, put.io token, username and avatar, then signs you out everywhere. It keeps only this month’s credit use, so deleting doesn’t reset your credits. Your put.io files stay as they are.</li>
           <li>To cut access for good, revoke puterminator in your put.io account settings.</li>
           <li>Questions: <a class="text-accent" href="mailto:dev@uinaf.dev">dev@uinaf.dev</a></li>
         </ul>

@@ -266,7 +266,7 @@ const baseRule: RuleRecord = {
   folder: "Your Files",
   status: "previewed",
   why: null,
-  preview: { at: "2026-11-21T12:00:00.000Z", count: 7, bytes: 31_000_000_000, sample: ["Haze (1995).mkv", "Alvex (1979).mkv", "Dunmar (2021).mkv", "Bekir (2003).mkv", "Ostra (2014).mkv"], ids: [1, 2, 3, 4, 5, 6, 7] },
+  preview: { at: "2026-11-21T12:00:00.000Z", count: 7, bytes: 31_000_000_000, paths: ["Haze (1995)", "Alvex (1979)", "Dunmar (2021)", "Bekir (2003)", "Ostra (2014)", "A very long title with a second edition (2026)", "Arrowmere (2002)"].map((title) => `/Movies/${title}/${title}.mkv`), sample: ["Haze (1995).mkv", "Alvex (1979).mkv", "Dunmar (2021).mkv", "Bekir (2003).mkv", "Ostra (2014).mkv"], ids: [1, 2, 3, 4, 5, 6, 7] },
   nextAt: null,
   runs: [],
 };
