@@ -24,6 +24,20 @@ export const Criteria = RuleCriteria;
 
 export type Criteria = RuleCriteria;
 
+export const FolderGuards = Schema.Array(Schema.Struct({ path: Schema.String, id: Schema.Finite }));
+
+export const folderGuards = (files: ReadonlyArray<WalkedFile>, criteria: Criteria) => {
+  const paths = new Set([...criteria.within, ...criteria.protect]);
+
+  return files.flatMap((f) => f.file_type === "FOLDER" && paths.has(f.path) ? [{ path: f.path, id: f.id }] : []);
+};
+
+export const changedFolder = (files: ReadonlyArray<WalkedFile>, guards: typeof FolderGuards.Type) => {
+  const folders = new Map(files.flatMap((f) => f.file_type === "FOLDER" ? [[f.path, f.id] as const] : []));
+
+  return guards.find((g) => folders.get(g.path) !== g.id)?.path;
+};
+
 export type Check =
   | { readonly kind: "none" }
   | { readonly kind: "plan"; readonly input: ProposeInput; readonly ids: ReadonlyArray<number>; readonly bytes: number }

@@ -70,7 +70,7 @@ describe("rule machine", () => {
   it("runs again only after a fresh preview is approved", () => {
     const paused = transition(ruleMachine, active, { type: "PAUSE", why: "paused by you" })[0];
     expect(transition(ruleMachine, paused, { type: "APPROVE", now: 2000, preview: input.preview.at })[0].value).toBe("paused");
-    const fresh = transition(ruleMachine, paused, { type: "PREVIEWED", preview: { ...input.preview, at: "later", ids: [] } })[0];
+    const fresh = transition(ruleMachine, paused, { type: "PREVIEWED", guards: [], preview: { ...input.preview, at: "later", ids: [] } })[0];
     expect(transition(ruleMachine, fresh, { type: "APPROVE", now: 2000, preview: "later" })[0].context).toMatchObject({ nextAt: 2000, fresh: true, why: null });
   });
 });

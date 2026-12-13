@@ -1,6 +1,7 @@
 import { Option, Schema } from "effect";
 import { PlanRecord } from "../shared/actions";
 import { AgentState, Folder, initialAgentState, MessageParam } from "../shared/contract";
+import { FolderGuards } from "./rules";
 import type { WalkedFile } from "./tree";
 
 type SqlValue = string | number | null;
@@ -32,6 +33,7 @@ export const StoredRecord = Schema.Struct({
   parents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
   folder: Schema.optionalKey(Folder),
   rule: Schema.optionalKey(Schema.String),
+  guards: Schema.optionalKey(FolderGuards),
   reported: Schema.Boolean,
 });
 

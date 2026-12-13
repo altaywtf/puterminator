@@ -5,7 +5,7 @@ import type { EventFromLogic, SnapshotFrom } from "xstate";
 import { Folder } from "../shared/contract";
 import { RulePreview } from "../shared/actions";
 import type { RuleRecord } from "../shared/actions";
-import { Criteria, intervalMs } from "./rules";
+import { Criteria, FolderGuards, intervalMs } from "./rules";
 
 const CheckInput = Schema.Struct({ rule: Schema.String, fresh: Schema.Boolean });
 
@@ -33,7 +33,7 @@ const RuleContext = Schema.Struct({
   criteria: Criteria,
   folder: Folder,
   preview: RulePreview,
-  guards: Schema.Array(Schema.Struct({ path: Schema.String, id: Schema.Finite })),
+  guards: FolderGuards,
   why: Schema.NullOr(Schema.String),
   nextAt: Schema.NullOr(Schema.Finite),
   fresh: Schema.Boolean,
@@ -61,9 +61,9 @@ const RULE_MACHINE_VERSION = "1";
 export const ruleMachine = setupEffect({
   schemas: {
     context: RuleContext,
-    input: Schema.Struct({ id: Schema.String, criteria: Criteria, folder: Folder, preview: RulePreview, guards: Schema.Array(Schema.Struct({ path: Schema.String, id: Schema.Finite })) }),
+    input: Schema.Struct({ id: Schema.String, criteria: Criteria, folder: Folder, preview: RulePreview, guards: FolderGuards }),
     events: {
-      PREVIEWED: Schema.Struct({ preview: RulePreview }),
+      PREVIEWED: Schema.Struct({ preview: RulePreview, guards: FolderGuards }),
       APPROVE: Schema.Struct({ now: Schema.Finite, preview: Schema.String }),
       STARTING: Schema.Struct({ plan: Schema.String }),
       DUE: Schema.Struct({ due: Schema.Finite }),
@@ -81,7 +81,7 @@ export const ruleMachine = setupEffect({
   states: {
     previewed: {
       on: {
-        PREVIEWED: ({ context, event }) => ({ context: { ...context, preview: event.preview } }),
+        PREVIEWED: ({ context, event }) => ({ context: { ...context, preview: event.preview, guards: event.guards } }),
         PAUSE: ({ context, event }) => ({ target: "paused", context: pause(context, event.why) }),
         APPROVE: ({ context, event }) =>
           event.preview === context.preview.at ? { target: "active", context: { ...context, why: null, nextAt: event.now, fresh: true } } : undefined,
@@ -137,7 +137,7 @@ export const ruleMachine = setupEffect({
     },
     paused: {
       on: {
-        PREVIEWED: ({ context, event }) => ({ target: "previewed", context: { ...context, preview: event.preview, why: null } }),
+        PREVIEWED: ({ context, event }) => ({ target: "previewed", context: { ...context, preview: event.preview, guards: event.guards, why: null } }),
         PAUSE: ({ context, event }) => ({ context: { ...context, why: event.why } }),
       },
     },

@@ -2014,9 +2014,22 @@ describe("standing rules", () => {
     const t = await setup(proposeRule(), { files: rulesLibrary });
     await t.receive(send("trash films I watched over a month ago, every week"));
     const rule = ruleOf(t);
-    expect(rule).toMatchObject({ status: "previewed", folder: "Your Files", nextAt: null, preview: { count: 2, bytes: 2 * 2 ** 30, sample: ["Old A.mkv", "Old B.mkv"], ids: [10, 11] } });
+    expect(rule).toMatchObject({ status: "previewed", folder: "Your Files", nextAt: null, preview: { count: 2, bytes: 2 * 2 ** 30, paths: ["/Movies/Old A.mkv", "/Movies/Old B.mkv"], ids: [10, 11] } });
     expect(t.jobs.size).toBe(0);
     expect(deletes(t)).toEqual([]);
+  });
+
+  it("keeps a rule receipt identifiable and undoable after deletion and restart", async () => {
+    const { t, id } = await approved();
+    await fire(t, id);
+    const plan = ruleOf(t).runs[0] ?? "";
+    await t.receive(ruleFrame(t, id, "delete"));
+    const cold = await t.restart();
+    const records = () => cold.agent.greeting().flatMap((e) => e.type === "plan" ? [e.record] : []);
+
+    expect(records()).toMatchObject([{ rule: id, status: "done" }]);
+    await cold.receive({ type: "undo", plan });
+    expect(records()).toMatchObject([{ status: "undone" }]);
   });
 
   it("runs once per due time as an ordinary plan, then waits a week", async () => {
@@ -2131,6 +2144,35 @@ describe("standing rules", () => {
     const cold = await t.restart();
     await cold.receive({ type: "retry", plan: failedRun, operation: "apply", revision: 0 });
     expect(ruleOf(t)).toMatchObject({ status: "paused", why: "a run of it had failed steps; check the receipt" });
+  });
+
+  it("requires a new preview for a replacement scope even with identical video ids", async () => {
+    const swapped = rulesLibrary.map((f) => (f.id === 1 ? { ...f, id: 3 } : f.parent_id === 1 ? { ...f, parent_id: 3 } : f));
+    const { t, id } = await approved(proposeRule(), { swapAfter: { listings: 1, files: swapped } });
+    await fire(t, id);
+    expect(deletes(t)).toEqual([]);
+    expect(ruleOf(t)).toMatchObject({ status: "paused", why: "/Movies isn’t the folder you approved any more" });
+    await t.receive(ruleFrame(t, id, "resume"));
+    expect(ruleOf(t).status).toBe("previewed");
+    await t.receive(ruleFrame(t, id, "approve"));
+    await fire(t, id);
+    expect(deletes(t)).toEqual(["10", "11"]);
+  });
+
+  it("requires fresh approval if a previewed video changes path without changing id", async () => {
+    const renamed = rulesLibrary.map((f) => f.id === 10 ? { ...f, name: "Different.mkv" } : f);
+    const { t, id } = await approved(proposeRule(), { swapAfter: { listings: 1, files: renamed } });
+    await fire(t, id);
+    expect(deletes(t)).toEqual([]);
+    expect(ruleOf(t).status).toBe("paused");
+  });
+
+  it("rechecks the approved folders at the final preflight", async () => {
+    const swapped = rulesLibrary.map((f) => (f.id === 1 ? { ...f, id: 3 } : f.parent_id === 1 ? { ...f, parent_id: 3 } : f));
+    const { t, id } = await approved(proposeRule(), { swapAfter: { listings: 2, files: swapped } });
+    await fire(t, id);
+    expect(deletes(t)).toEqual([]);
+    expect(ruleOf(t).status).toBe("paused");
   });
 
   it("stops when a protected folder was replaced by another of the same name", async () => {

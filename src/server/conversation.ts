@@ -35,7 +35,7 @@ import {
   settleRuleAfterRestart,
 } from "./rule-machine";
 import type { CheckOutcome, RuleEvent, RuleSnapshot } from "./rule-machine";
-import { checkRule, intervalMs, RuleInput, validateRule } from "./rules";
+import { changedFolder, checkRule, folderGuards, intervalMs, RuleInput, validateRule } from "./rules";
 import {
   accepts,
   fromRecord,
@@ -511,10 +511,12 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const sessionGen = () => Number(store.secret("session_gen") ?? 0);
 
+    const publicPlan = (p: StoredRecord) => p.rule ? { ...p.record, rule: p.rule } : p.record;
+
     const saveRecord = (p: StoredRecord) => {
       plans.set(p.record.plan.id, p);
       store.savePlan(p);
-      broadcast({ type: "plan", record: p.record });
+      broadcast({ type: "plan", record: publicPlan(p) });
     };
 
     const encodePlan = (snapshot: PlanSnapshot) => runSync(encodeSnapshot(snapshot));
@@ -648,6 +650,9 @@ export const makeAgent = (deps: AgentDeps) =>
 
           if (Result.isFailure(checked)) return yield* finish(`couldn’t check put.io first: ${stepMessage(checked.failure)}`);
           const listed = checked.success.files;
+          const replaced = !undoing && first.guards ? changedFolder(listed, first.guards) : undefined;
+
+          if (replaced) return yield* finish(`${replaced} changed since approval; preview the rule again`);
           const present = new Set(listed.map((f) => f.id));
 
           const trashed = new Set(
@@ -845,11 +850,11 @@ export const makeAgent = (deps: AgentDeps) =>
         ];
       });
 
-    const storePlan = (out: StoredPlan, rule?: { readonly id: string; readonly folder: Folder }) => {
+    const storePlan = (out: StoredPlan, rule?: Pick<RuleSnapshot["context"], "id" | "folder" | "guards">) => {
       const [snapshot] = initialTransition(planMachine, { plan: out.plan.id });
       const base = { record: { plan: out.plan, status: "proposed" as const, run: null }, ids: out.ids, parents: out.parents, reported: true };
 
-      savePlan(rule ? { ...base, folder: rule.folder, rule: rule.id } : { ...base, folder: state.folder }, snapshot);
+      savePlan(rule ? { ...base, folder: rule.folder, rule: rule.id, guards: rule.guards } : { ...base, folder: state.folder }, snapshot);
     };
 
     const ruleSnapshots = new Map<string, RuleSnapshot>();
@@ -928,7 +933,6 @@ export const makeAgent = (deps: AgentDeps) =>
     }
 
     const stopCheck = (why: string): CheckOutcome => ({ kind: "stop", why });
-    const sameIds = (a: ReadonlyArray<number>, b: ReadonlyArray<number>) => a.length === b.length && a.toSorted((x, y) => x - y).every((id, i) => id === b.toSorted((x, y) => x - y)[i]);
 
     const checkDue = ({ rule: id, fresh }: { readonly rule: string; readonly fresh: boolean }) =>
       Effect.gen(function* () {
@@ -957,16 +961,24 @@ export const makeAgent = (deps: AgentDeps) =>
         if (Result.isFailure(trash)) return Predicate.isTagged(trash.failure, "PutioUnauthorized") ? signedOut() : yield* later(now + FAILED_LISTING_RETRY_MS);
 
         if (!trash.success) return stopCheck("trash is off in your put.io settings, so a run would delete for good");
-        const folderAt = new Map(listed.success.files.flatMap((f) => (f.file_type === "FOLDER" ? [[f.path, f.id] as const] : [])));
-        const replaced = rule.context.guards.find((g) => folderAt.has(g.path) && folderAt.get(g.path) !== g.id);
+        const { guards } = rule.context;
+        const unbound = criteria.within.find((path) => path !== "/" && !guards.some((g) => g.path === path));
 
-        if (replaced) return stopCheck(`${replaced.path} isn’t the folder you protected any more`);
+        if (unbound) return stopCheck(`preview again to confirm the folder at ${unbound}`);
+        const replaced = changedFolder(listed.success.files, guards);
+
+        if (replaced) return stopCheck(`${replaced} isn’t the folder you ${criteria.protect.includes(replaced) ? "protected" : "approved"} any more`);
         const check = checkRule(listed.success.files, criteria, now);
 
         if (check.kind === "stop") return stopCheck(check.why);
-        const drifted = fresh && !sameIds(check.kind === "plan" ? check.ids : [], preview.ids);
 
-        if (drifted) return stopCheck("the library changed since you approved its preview");
+        if (fresh) {
+          const current = check.kind === "plan" ? check.ids : [];
+          const approved = new Map(preview.ids.map((fid, i) => [fid, preview.paths?.[i]]));
+          const paths = new Map(listed.success.files.map((f) => [f.id, f.path]));
+
+          if (current.length !== approved.size || current.some((fid) => !approved.has(fid) || approved.get(fid) !== paths.get(fid))) return stopCheck("the library changed since you approved its preview");
+        }
 
         if (check.kind === "none") return check;
         const out = validatePlan(listed.success.files, check.input, newId());
@@ -983,7 +995,7 @@ export const makeAgent = (deps: AgentDeps) =>
           const marked = yield* sendAndAwait(actor, { type: "STARTING", plan: out.plan.id }).pipe(Effect.orDie);
 
           if (ruleSnapshots.get(id) !== marked || marked.context.starting !== out.plan.id) return yield* Effect.die(new Error(`rule ${id} start not saved`));
-          storePlan(out, { id, folder });
+          storePlan(out, rule.context);
 
           if (yield* applyAll(out.plan.id)) return { kind: "started", plan: out.plan.id } satisfies CheckOutcome;
           yield* discard(out.plan.id);
@@ -1032,6 +1044,7 @@ export const makeAgent = (deps: AgentDeps) =>
         at: new Date(now).toISOString(),
         count: matched.length,
         bytes: check.kind === "plan" ? check.bytes : 0,
+        paths: matched.flatMap((fid) => byId.get(fid)?.path ?? []),
         sample: matched.slice(0, 5).flatMap((fid) => byId.get(fid)?.name ?? []),
         ids: [...matched],
       };
@@ -1041,18 +1054,18 @@ export const makeAgent = (deps: AgentDeps) =>
       Effect.gen(function* () {
         const rule = ruleSnapshots.get(id);
 
-        if (!rule?.matches("paused") || !store.token()) return;
+        if (!rule || !(rule.matches("paused") || rule.matches("previewed")) || !store.token()) return;
         const gen = sessionGen();
         const listed = yield* Effect.result(scanFolder(rule.context.folder));
 
         if (gen !== sessionGen()) return;
 
         if (Result.isFailure(listed)) return yield* tellRule(id, { type: "PAUSE", why: `couldn’t read put.io for a fresh preview (${stepMessage(listed.failure)}); try again` });
-        const now = yield* Clock.currentTimeMillis;
+        const now = Math.max(yield* Clock.currentTimeMillis, (Date.parse(rule.context.preview.at) || 0) + 1);
         const check = checkRule(listed.success.files, rule.context.criteria, now);
 
         if (check.kind === "stop") return yield* tellRule(id, { type: "PAUSE", why: check.why });
-        yield* tellRule(id, { type: "PREVIEWED", preview: previewOf(listed.success.files, check, now) });
+        yield* tellRule(id, { type: "PREVIEWED", guards: folderGuards(listed.success.files, rule.context.criteria), preview: previewOf(listed.success.files, check, now) });
       }).pipe(Effect.provide(putioLayer(store.token() ?? undefined, deps.putioFetch)));
 
     const lastRunRunning = (id: string) => {
@@ -1289,7 +1302,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (check.kind === "stop") return JSON.stringify({ error: `Its first run would stop: ${check.why}. Narrow it or raise the cap.` });
             const preview = previewOf(all.success, check, now);
-            const guards = criteria.protect.flatMap((path) => all.success.flatMap((f) => (f.file_type === "FOLDER" && f.path === path ? [{ path, id: f.id }] : [])));
+            const guards = folderGuards(all.success, criteria);
             const [snapshot] = initialTransition(ruleMachine, { id: newId(), criteria, folder: state.folder, preview, guards });
             saveRule(snapshot);
 
@@ -1639,7 +1652,7 @@ export const makeAgent = (deps: AgentDeps) =>
           { type: "state", state },
           { type: "history", messages: store.history() },
           ...(lib ? [{ type: "library" as const, library: lib }] : []),
-          ...[...plans.values()].map((p) => ({ type: "plan" as const, record: p.record })),
+          ...[...plans.values()].map((p) => ({ type: "plan" as const, record: publicPlan(p) })),
           { type: "rules", rules: [...ruleSnapshots.values()].map(ruleRecordOf) },
         ];
       },

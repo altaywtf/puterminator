@@ -59,6 +59,7 @@ export type Run = typeof Run.Type;
 /** A plan and where it stands. The browser reads it; only browser frames move it past `proposed`.
     `undo` is the reverse of the run's done steps, once the user asks for it. */
 export const PlanRecord = Schema.Struct({
+  rule: Schema.optionalKey(Schema.String),
   plan: Plan,
   status: Schema.Literals(["proposed", "discarded", "applying", "done", "undoing", "undone"]),
   run: Schema.NullOr(Run),
@@ -85,6 +86,7 @@ export const RulePreview = Schema.Struct({
   at: Schema.String,
   count: Schema.Finite,
   bytes: Schema.Finite,
+  paths: Schema.optionalKey(Schema.Array(Schema.String)),
   sample: Schema.Array(Schema.String),
   ids: Schema.Array(Schema.Finite),
 });
