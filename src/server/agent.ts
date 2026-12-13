@@ -33,14 +33,18 @@ const decodeLedger = Schema.decodeUnknownSync(Schema.declare<PoolLedger>((stub):
   Predicate.isObject(stub) && Predicate.isFunction(stub.poolReport),
 ));
 
-const decodePoolTotal = Schema.decodeUnknownEffect(Schema.Finite);
+const decodePoolTotal = (tokens: number) => Schema.decodeUnknownEffect(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(tokens)));
 
 export const reportPool = (stub: ReturnType<Cloudflare.DurableObject["getByName"]>, month: string, user: string, tokens: number) =>
   Effect.suspend(() => {
     const call = decodeLedger(stub).poolReport(month, user, tokens);
 
     return Effect.isEffect(call) ? call : Effect.die(new Error("Invalid pool RPC effect"));
-  }).pipe(Effect.flatMap(decodePoolTotal), Effect.catchCause((cause) => Effect.fail(new PoolUnavailable({ cause }))));
+  }).pipe(
+    Effect.flatMap(decodePoolTotal(tokens)),
+    Effect.mapError((cause) => new PoolUnavailable({ cause })),
+    Effect.catchDefect((cause) => Effect.fail(new PoolUnavailable({ cause }))),
+  );
 
 export const backgroundRunner = Effect.gen(function* () {
   const run = Effect.runPromiseExitWith(yield* Effect.context<never>());

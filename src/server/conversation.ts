@@ -207,13 +207,10 @@ const ReplayBlock = Schema.Union([
   }),
 ]);
 
-const isReplayContent = Schema.is(Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]));
-
-const toAnthropic = ({ role, content }: MessageParam): BetaMessageParam => {
-  if (!isReplayContent(content)) throw new Error("Invalid stored Anthropic content");
-
-  return { role, content };
-};
+const isReplayHistory = Schema.is(Schema.mutable(Schema.Array(Schema.Struct({
+  role: MessageParam.fields.role,
+  content: Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]),
+}))));
 
 const POOL_DOWN = "can't check credits right now. try again in a minute.";
 const POOL_TIMEOUT = "5 seconds";
@@ -401,10 +398,15 @@ export const makeAgent = (deps: AgentDeps) =>
       const ids = last.content.flatMap((b) => (isToolUse(b) ? [b.id] : []));
 
       if (ids.length === 0) return;
-      append({
+
+      const results = {
         role: "user",
-        content: ids.map((id) => ({ type: "tool_result", tool_use_id: id, content: "Stopped before this tool finished.", is_error: true })),
-      });
+        content: ids.map((id) => ({ type: "tool_result" as const, tool_use_id: id, content: "Stopped before this tool finished.", is_error: true })),
+      } satisfies MessageParam;
+
+      append(results);
+
+      return results;
     };
 
     const keepStreamedText = () => {
@@ -1483,7 +1485,7 @@ export const makeAgent = (deps: AgentDeps) =>
       }),
     ];
 
-    const converse = (text: string) =>
+    const converse = (text: string, messages: Array<BetaMessageParam>) =>
       Effect.gen(function* () {
         yield* syncPool;
         const credits = yield* refreshCredits;
@@ -1501,14 +1503,20 @@ export const makeAgent = (deps: AgentDeps) =>
           ...planNews(),
         ].join(" ");
 
-        closeDanglingTools();
-        append({
+        const results = closeDanglingTools();
+
+        if (results) messages.push(results);
+
+        const input = {
           role: "user",
           content: [
             { type: "text", text },
             { type: "text", text: `<context>${context}</context>` },
           ],
-        });
+        } satisfies MessageParam & BetaMessageParam;
+
+        append(input);
+        messages.push(input);
 
         const refusal = poolTotal === null ? POOL_DOWN : credits.blocked ? blockedText(credits.blocked) : null;
 
@@ -1524,7 +1532,7 @@ export const makeAgent = (deps: AgentDeps) =>
         const events = runTurn({
           model: deps.model,
           system: SYSTEM,
-          messages: store.history().map(toAnthropic),
+          messages,
           tools,
           partialEveryMs: deps.partialEveryMs ?? 60,
           onUsage: (tokens) => charge(m, tokens),
@@ -1567,12 +1575,25 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const turn = ({ text, folder }: { readonly text: string; readonly folder: Folder }) =>
       Effect.suspend(() => {
+        const history = store.history();
+
+        if (!isReplayHistory(history)) {
+          broadcast({ type: "error", message: "i can’t read this conversation. open the account menu and choose new thread." });
+
+          return Effect.void;
+        }
+
         asked = false;
         calls.clear();
 
         if (folder.id !== state.folder.id) setState({ ...state, folder });
 
-        return converse(text);
+        return converse(text, history).pipe(
+          Effect.ensuring(Effect.sync(() => {
+            closeDanglingTools();
+            keepStreamedText();
+          })),
+        );
       }).pipe(
         Effect.catch((error: TurnError) =>
           Effect.gen(function* () {
@@ -1591,8 +1612,6 @@ export const makeAgent = (deps: AgentDeps) =>
         ),
         Effect.ensuring(
           Effect.sync(() => {
-            closeDanglingTools();
-            keepStreamedText();
             broadcast({ type: "partial", content: null });
           }).pipe(Effect.andThen(refreshCredits), Effect.ensuring(tellActivity({ type: "TURN_SETTLED" }))),
         ),

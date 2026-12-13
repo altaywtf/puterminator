@@ -128,14 +128,30 @@ const tool = (id: string, name: string, input = "{}", usage = { input: 10, outpu
 const say = (text: string, usage = { input: 10, output: 5 }): Reply => ({ kind: "sse", events: textTurn(text, usage) });
 
 describe("a turn", () => {
-  it("keeps invalid stored thinking blocks out of Anthropic requests", async () => {
-    const t = await setup([say("unexpected")], {
-      history: [{ role: "assistant", content: [{ type: "thinking", thinking: "unsigned" }] }],
-    });
+  it("leaves invalid history untouched and recovers through new thread", async () => {
+    const history: Array<MessageParam> = [{
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "unsigned" },
+        { type: "tool_use", id: "unfinished", name: "scan_library", input: {} },
+      ],
+    }];
 
+    const t = await setup([say("fresh.")], { history });
     await t.receive(send("next"));
+    expect(t.store.history()).toEqual(history);
+    expect(t.events.filter((e) => e.type === "message")).toEqual([]);
     expect(t.anthropic.requests).toHaveLength(0);
-    expect(t.events).toContainEqual({ type: "error", message: "something broke on my side. try again in a moment." });
+    expect(t.events.filter((e) => e.type === "error").map((e) => e.message)).toEqual([expect.stringMatching(/account menu.*new thread/)]);
+
+    await t.receive({ type: "newThread" });
+    await t.receive(send("fresh start"));
+    expect(t.anthropic.requests).toHaveLength(1);
+    expect(t.anthropic.requests[0]?.body.messages).toEqual(t.store.history().slice(0, 1));
+    expect(t.store.history()).toMatchObject([
+      { role: "user", content: [{ text: "fresh start" }, { type: "text" }] },
+      { role: "assistant", content: [{ text: "fresh." }] },
+    ]);
   });
 
   it("replays signed, redacted and fallback blocks without dropping opaque fields", async () => {
@@ -1173,6 +1189,17 @@ describe("plans", () => {
     const restarted = await t.restart();
     await restarted.receive({ type: "discard", plan: id });
     expect(t.store.plans().map((p) => [p.record.status, p.reported])).toEqual([["done", true]]);
+  });
+
+  it("does not consume pending plan news when replay is invalid", async () => {
+    const t = await setup(proposeTurn());
+    await t.receive(send("clean up"));
+    await t.receive({ type: "apply", plan: planOf(t).plan.id, exclude: [] });
+    t.store.append({ role: "assistant", content: [{ type: "thinking", thinking: "unsigned" }] });
+    const restarted = await t.restart();
+    expect(t.store.plans().map((p) => p.reported)).toEqual([false]);
+    await restarted.receive(send("thanks"));
+    expect(t.store.plans().map((p) => p.reported)).toEqual([false]);
   });
 
   it("tells the model in the next context what happened to the plan", async () => {
