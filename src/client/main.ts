@@ -103,6 +103,8 @@ export const isBusy = (model: Model) => model.agent?.busy === true;
 /** Busy, or a send the server has not answered yet. */
 export const isLocked = (model: Model) => model.sending || isBusy(model);
 
+const treeMove = { id: Schema.Finite, key: Schema.Literals(["ArrowDown", "ArrowUp", "Home", "End"]) };
+
 export const Message = UiSchema.TaggedEnum({
   GotMe: { me: Me },
   FailedMe: {},
@@ -132,6 +134,7 @@ export const Message = UiSchema.TaggedEnum({
   ToggledTree: {},
   ClosedTree: {},
   ToggledTreeNode: { id: Schema.Finite },
+  MovedInTree: treeMove,
   RevealedFile: { id: Schema.Finite },
   OpenedPlayer: { id: Schema.Finite, name: Schema.String },
   ClosedPlayer: {},
@@ -336,6 +339,46 @@ const CopyText = Command.make("CopyText", { args: { text: Schema.String } }, ({ 
   Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(Effect.ignore, Effect.as(Component.noop)),
 );
 
+export const ShieldThread = Mount.make("ShieldThread", { args: {} }, () =>
+  Effect.callback<never>(() => {
+    const frame = document.getElementById("thread-frame");
+    const narrow = matchMedia("(width < 1180px)");
+
+    const sync = () => {
+      if (frame) frame.inert = narrow.matches;
+    };
+
+    sync();
+    narrow.addEventListener("change", sync);
+
+    return Effect.sync(() => {
+      narrow.removeEventListener("change", sync);
+
+      if (frame) frame.inert = false;
+    });
+  }),
+);
+
+const focusRow = (row: Element | null | undefined) => {
+  const button = row?.querySelector("button");
+
+  button?.focus({ preventScroll: true });
+  button?.scrollIntoView({ block: "nearest" });
+};
+
+const MoveInTree = Command.make("MoveInTree", { args: treeMove }, ({ id, key }) =>
+  Effect.sync(() => {
+    const rows = Array.from(document.querySelectorAll("#library [role=treeitem]"));
+    const index = rows.findIndex((row) => row.id === treeNodeId(id));
+
+    const next = { Home: 0, End: rows.length - 1, ArrowDown: index + 1, ArrowUp: index - 1 };
+
+    if (index >= 0) focusRow(rows[next[key]]);
+
+    return Component.noop;
+  }),
+);
+
 const FocusDrawer = Command.make("FocusDrawer", { args: { open: Schema.Boolean, node: Schema.NullOr(Schema.Finite) } }, ({ open, node }) =>
   Effect.sync(() => document.getElementById(LIBRARY_ID)?.contains(document.activeElement) === true).pipe(
     Effect.tap(() => afterRender),
@@ -345,7 +388,7 @@ const FocusDrawer = Command.make("FocusDrawer", { args: { open: Schema.Boolean, 
           const row = node === null ? null : document.getElementById(treeNodeId(node));
           const target = row ?? document.getElementById(LIBRARY_ID)?.querySelector<HTMLElement>("[role=treeitem]");
 
-          target?.focus({ preventScroll: true });
+          focusRow(target ?? document.getElementById(LIBRARY_ID));
         } else if (wasInside || nothingFocused()) {
           document.getElementById(ACCOUNT_BUTTON_ID)?.focus({ preventScroll: true });
         }
@@ -361,7 +404,7 @@ const ScrollTreeNode = Command.make("ScrollTreeNode", { args: { id: Schema.Finit
       Effect.sync(() => {
         const el = document.getElementById(treeNodeId(id));
         el?.scrollIntoView({ block: "center" });
-        el?.focus({ preventScroll: true });
+        focusRow(el);
       }),
     ),
     Effect.as(Component.noop),
@@ -478,6 +521,7 @@ export const update = AppDef.update({
   ClickedNewThread: ($) => $.run(sendFrame({ type: "newThread" })),
   ToggledTree: ($) => $.evolve({ treeOpen: !$.model.treeOpen }).run(FocusDrawer.make({ open: !$.model.treeOpen, node: $.model.treeFocus })),
   ClosedTree: ($) => ($.model.treeOpen ? $.evolve({ treeOpen: false }).run(FocusDrawer.make({ open: false, node: null })) : $.model),
+  MovedInTree: ($, { id, key }) => $.run(MoveInTree.make({ id, key })),
   ToggledTreeNode: ($, { id }) =>
     $.evolve({ treeExpanded: (ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]), treeFocus: id }),
   RevealedFile: ($, { id }) => $.evolve({ treeOpen: true, treeFocus: id }).run(ScrollTreeNode.make({ id })),

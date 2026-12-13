@@ -74,7 +74,7 @@ const status = (h: H, model: Model) =>
       ];
 
 const frame = (h: H, topbarEnd: Array<El>, children: Array<El>) =>
-  h.div.class("grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg text-fg").children(h.header.class("flex-none").children(h.div.class(`${COLUMN} flex! h-14 items-center gap-4`).children(h.span.class("flex items-center gap-2.5 font-display text-[16px] text-accent").children(mark(h, 22), "puterminator"), topbarEnd)), h.main.class("relative flex min-h-0 min-w-0 flex-col").children(children));
+  h.div.id("thread-frame").class("grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg text-fg").children(h.header.class("flex-none").children(h.div.class(`${COLUMN} flex! h-14 items-center gap-4`).children(h.span.class("flex items-center gap-2.5 font-display text-[16px] text-accent").children(mark(h, 22), "puterminator"), topbarEnd)), h.main.class("relative flex min-h-0 min-w-0 flex-col").children(children));
 
 const liveStatus = (h: H, model: Model) =>
   h.div.class("sr-only").attr("role", "status").attr("aria-live", "polite").children(isLost(model.connection)
@@ -92,7 +92,7 @@ const avatar = (h: H, username: string, url: string | null) =>
 
 const ACCOUNT_MENU_ID = "account-menu";
 
-const MENU_ROW = "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px] no-underline transition-colors duration-160";
+const MENU_ROW = "flex h-8 max-[480px]:h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px] no-underline transition-colors duration-160";
 const MENU_ACTION = `${MENU_ROW} text-fg-2 hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg`;
 
 const menuItem = (h: H, name: IconName, text: string, message: Message, cls = MENU_ACTION) =>
@@ -216,8 +216,8 @@ const shell = (h: H, model: Model, children: Array<El>) =>
         ...status(h, model),
         ...(model.agent?.username ? accountMenu(h, model, model.agent.username, model.avatarFailed ? null : (model.agent.avatarUrl ?? null)) : []),
       ],
-      [liveStatus(h, model), ...children, ...treeDrawer(h, model)],
-    ), model.player && Player(h, { key: String(model.player.id), props: model.player, onEmit: { Closed: () => Message.ClosedPlayer() } }), deleteDialog(h, model), feedbackDialog(h, model));
+      [liveStatus(h, model), ...children],
+    ), ...treeDrawer(h, model), model.player && Player(h, { key: String(model.player.id), props: model.player, onEmit: { Closed: () => Message.ClosedPlayer() } }), deleteDialog(h, model), feedbackDialog(h, model));
 
 const loadingView = (h: H) => h.div.class("h-dvh bg-bg").attr("aria-busy", "true").children(h.span.class("sr-only").attr("role", "status").children("loading"));
 
@@ -386,7 +386,7 @@ const userView = (h: H, turn: Turn, live: boolean) =>
 
 const starterRows = (h: H, enabled: boolean) =>
   h.div.class("grid overflow-hidden rounded-xl border border-line bg-sunk py-2 font-mono text-mono leading-[1.7]").children(STARTERS.map(([prompt, does]) =>
-      h.button.attr("type", "button").disabled(!enabled).class("group grid grid-cols-[1.5ch_minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-2 px-4 py-0.5 text-start transition-colors duration-160 hover:bg-hover disabled:opacity-40").on("click", Message.ClickedStarter({ text: prompt })).children(h.span.class("text-fg-4 group-hover:text-accent").attr("aria-hidden", "true").children("$"), h.span.class("truncate text-fg group-hover:text-fg-strong").children(prompt), h.span.class("truncate ps-3 text-fg-4 max-[520px]:hidden").children(`# ${does}`)),
+      h.button.attr("type", "button").disabled(!enabled).class("group grid max-[480px]:min-h-11 max-[480px]:items-center grid-cols-[1.5ch_minmax(0,auto)_minmax(0,1fr)] items-baseline gap-x-2 px-4 py-0.5 text-start transition-colors duration-160 hover:bg-hover disabled:opacity-40").on("click", Message.ClickedStarter({ text: prompt })).children(h.span.class("text-fg-4 group-hover:text-accent").attr("aria-hidden", "true").children("$"), h.span.class("truncate text-fg group-hover:text-fg-strong").children(prompt), h.span.class("truncate ps-3 text-fg-4 max-[520px]:hidden").children(`# ${does}`)),
     ));
 
 const connectionNotice = (h: H, model: Model) =>

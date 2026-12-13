@@ -29,7 +29,7 @@ const held = (ctx: Ctx) =>
 const runButton = (h: H, ctx: Ctx, label: string, message: Message, primary = false, disabled = false) => {
   const wait = held(ctx);
 
-  return h.button.attr("type", "button").disabled(disabled || wait !== null).attr("title", wait ? wait : undefined).class(`btn btn-sm${primary ? " btn-primary" : ""}`).on("click", message).children(label);
+  return h.button.attr("type", "button").disabled(disabled || wait !== null).attr("title", wait ? wait : undefined).class(`btn btn-sm max-[480px]:min-h-11${primary ? " btn-primary" : ""}`).on("click", message).children(label);
 };
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -160,7 +160,7 @@ export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
         return h.div.class("grid").children(header, hk.changes.map((c) => diffChange(h, ctx, plan, hk, c)));
       }),
     ),
-    h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(h.span.class("font-mono text-mono text-fg-3").children(picked.length === 0 ? "nothing to apply" : stat), h.span.class("flex items-center gap-2").children(h.button.attr("type", "button").class("btn btn-sm border-transparent text-fg-2").on("click", Message.ClickedDiscard({ plan: plan.id })).children("discard"), runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude }), true, picked.length === 0))),
+    h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(h.span.class("font-mono text-mono text-fg-3").children(picked.length === 0 ? "nothing to apply" : stat), h.span.class("flex items-center gap-2").children(h.button.attr("type", "button").class("btn btn-sm max-[480px]:min-h-11 border-transparent text-fg-2").on("click", Message.ClickedDiscard({ plan: plan.id })).children("discard"), runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude }), true, picked.length === 0))),
   ]);
 };
 
@@ -267,7 +267,7 @@ export const runCard = (h: H, ctx: Ctx, run: Run, live = false, opts: { undoable
       cardHead(h, opts.undo ? `undo ${run.title}` : run.title, `${fmt(settled)}/${fmt(run.steps.length)}`),
       shareBar(h, settled / Math.max(1, run.steps.length)),
       term(h, hunkLines(() => true)),
-      h.div.class("flex items-center justify-between gap-4").children(h.span.class("font-mono text-mono text-fg-3").children(`${opts.undo ? "undoing" : "applying"}… ${fmt(done.length)} done${failed.length > 0 ? `, ${fmt(failed.length)} failed` : ""}`), h.button.attr("type", "button").class("btn btn-sm").on("click", Message.ClickedStopRun({ plan: run.id })).children("stop")),
+      h.div.class("flex items-center justify-between gap-4").children(h.span.class("font-mono text-mono text-fg-3").children(`${opts.undo ? "undoing" : "applying"}… ${fmt(done.length)} done${failed.length > 0 ? `, ${fmt(failed.length)} failed` : ""}`), h.button.attr("type", "button").class("btn btn-sm max-[480px]:min-h-11").on("click", Message.ClickedStopRun({ plan: run.id })).children("stop")),
     ]);
 
   const unconfirmed = failed.filter((c) => stateOf(c) === "unconfirmed").length;
