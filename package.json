@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
-    "@anthropic-ai/sdk": "1.20.0",
+    "@anthropic-ai/sdk": "1.21.0",
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@putdotio/sdk": "19.2.0",
@@ -47,13 +47,13 @@
     "@types/node": "26.6.12",
     "@uinaf/oxlint-config": "1.0.5",
     "knip": "6.56.0",
-    "lefthook": "2.3.2",
+    "lefthook": "2.3.3",
     "oxlint": "1.97.0",
     "portless": "0.19.0",
     "tailwindcss": "4.3.5",
     "tsrs": "7.1.0-rc.3",
     "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "vite": "8.4.3",
     "vitest": "5.1.2"
   }
 }
