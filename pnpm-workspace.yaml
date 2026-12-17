@@ -8,10 +8,8 @@ overrides:
   "@effect/platform-node": "catalog:"
   "@effect/platform-node-shared": "catalog:"
   "@effect/sql-d1": "catalog:"
-peerDependencyRules:
   # capnp-es (via @alchemy.run/cloudflare-runtime) needs typescript only in its compiler entry, which nothing loads.
-  allowedVersions:
-    capnp-es>typescript: "7"
+  "capnp-es>typescript:peer": "^5.7.3 || ^6.0.0 || 7"
 allowBuilds:
   esbuild: true
   workerd: true
