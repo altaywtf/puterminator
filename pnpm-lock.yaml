@@ -186,6 +186,7 @@ overrides:
   '@effect/platform-node': 4.2.1
   '@effect/platform-node-shared': 4.2.1
   '@effect/sql-d1': 4.2.1
+  capnp-es>typescript:peer: ^5.7.3 || ^6.0.0 || 7
 
 importers:
 
@@ -1778,7 +1779,7 @@ packages:
     resolution: {integrity: sha512-uIm/Aju0TNUkL51aBbhPl/2fWsSMiqDjnTnPYyx6oCAQReGCRDl7kZPDNZFer2WhOwR9+B/72olbxUV1GgoKbw==}
     hasBin: true
     peerDependencies:
-      typescript: ^5.7.3 || ^6.0.0
+      typescript: ^5.7.3 || ^6.0.0 || 7
     peerDependenciesMeta:
       typescript:
         optional: true
