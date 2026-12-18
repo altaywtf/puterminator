@@ -164,13 +164,13 @@ export const router = (options: Options) => {
   };
 
   const finalCost = async (id: string, signal: AbortSignal) => {
-    for (const delay of [0, 150, 600]) {
+    for (const delay of [0, 150, 600, 1500, 3000, 5000]) {
       signal.throwIfAborted();
 
       if (delay) await Effect.runPromise(Effect.sleep(delay), { signal });
 
       const response = await options.lookup(id, signal).catch((cause: unknown) => {
-        if (signal.aborted || delay === 600) throw cause;
+        if (signal.aborted || delay === 5000) throw cause;
 
         return null;
       });
@@ -182,7 +182,7 @@ export const router = (options: Options) => {
 
       if (data.id !== id) throw new Error("Wrong generation");
 
-      if (!data.cancelled && !data.finish_reason) continue;
+      if (!data.cancelled && !data.finish_reason) throw new Error("Unresolved usage");
       const tokens = Math.ceil((data.total_cost + data.upstream_inference_cost) * 100 * CREDIT_TOKENS);
 
       if (!Number.isSafeInteger(tokens)) throw new Error("Invalid cost");
@@ -219,7 +219,7 @@ export const router = (options: Options) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
 
-    if (request.method !== "POST" || url.origin !== "https://api.anthropic.com" || url.pathname !== "/v1/messages") throw new Error("Unexpected model request");
+    if (request.method !== "POST" || url.origin !== "https://openrouter.ai" || url.pathname !== "/api/v1/messages") throw new Error("Unexpected model request");
     const body = bodyOf(await request.text());
 
     if ((body.model !== "claude-sonnet-5-5" && body.model !== "claude-haiku-5-5") || body.stream !== true) throw new Error("Unexpected model");
@@ -228,7 +228,7 @@ export const router = (options: Options) => {
     const payload = JSON.stringify({
       ...params,
       model: `anthropic/${body.model.replace(/-(\d+)-(\d+)$/, "-$1.$2")}`,
-      provider: { only: ["anthropic"], allow_fallbacks: false, data_collection: "deny", zdr: true },
+      provider: { only: ["anthropic"], allow_fallbacks: false, data_collection: "deny" },
     });
 
     const amount = holdAmount(body.model, Predicate.isNumber(body.max_tokens) ? body.max_tokens : 32_000);

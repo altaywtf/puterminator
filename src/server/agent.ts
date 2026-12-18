@@ -14,7 +14,7 @@ import { consoleFloor } from "./credits";
 import { makeOpenSubtitles } from "./opensubtitles";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object builds the TMDB client from config
 import { makeTmdb } from "./tmdb";
-import { anthropicLayer } from "./runner";
+import { modelLayer } from "./runner";
 import { inferenceHost } from "./sdk";
 import type { Snapshot } from "./sdk";
 import { gateway, router } from "./router";
@@ -143,7 +143,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         unlimitedUsers: config.unlimitedUsers,
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
-        anthropic: anthropicLayer({ apiKey: config.anthropicApiKey, maxRetries: 0, fetch: transport && !config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled")) }),
+        modelClient: modelLayer(transport && !config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled"))),
         inference: { erase: (generation) => sdk.erase(generation) },
         broadcast: (event: ServerEvent) => {
           const frame = encodeEvent(event);

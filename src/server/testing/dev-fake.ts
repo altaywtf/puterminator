@@ -789,7 +789,6 @@ server.listen(0, "localhost", () => {
   writeFileSync(
     ".alchemy/fake.env",
     [
-      "ANTHROPIC_API_KEY=sk-ant-fake",
       "PUTIO_CLIENT_ID=fake-client",
       "PUTIO_CLIENT_SECRET=fake-secret",
       `SESSION_SECRET=${sessionSecret}`,

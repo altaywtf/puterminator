@@ -1,9 +1,7 @@
-import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages";
 import { Clock, Effect, Exit, Layer, Match, Option, Predicate, Result, Schema, Scope, Semaphore, Stream } from "effect";
 import {
   blockedText,
   ClientFrame,
-  ContentBlock,
   CREDIT_TOKENS,
   creditsLeft,
   Feedback,
@@ -85,7 +83,7 @@ import {
 import type { PutioError } from "./putio";
 import { blockedBy, outOfBudget } from "./credits";
 import { effectTool, logUsage, MAX_STEPS, runTurn } from "./runner";
-import type { AnthropicClient, TurnError } from "./runner";
+import type { ModelClient, TurnError } from "./runner";
 import { month } from "./store";
 import type { Store, StoredRecord } from "./store";
 import { buildTree } from "./tree";
@@ -187,8 +185,6 @@ const mediaSummary = (m: Probe): NonNullable<MediaInfoOutput["files"][number]["i
 };
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrame);
-const toMessage = Schema.decodeUnknownSync(MessageParam);
-const toBlocks = Schema.decodeUnknownSync(Schema.Array(ContentBlock));
 const isToolUse = Schema.is(Schema.Struct({ type: Schema.Literal("tool_use"), id: Schema.String }));
 
 const TextBlock = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
@@ -239,7 +235,7 @@ export interface AgentDeps {
   /** Records this Durable Object's month total in the shared pool and returns everyone's total; totals only grow, so a retry is harmless. */
   readonly pool: (month: string, tokens: number) => Effect.Effect<number, PoolUnavailable>;
   readonly unlimitedUsers?: ReadonlyArray<string>;
-  readonly anthropic: Layer.Layer<AnthropicClient>;
+  readonly modelClient: Layer.Layer<ModelClient>;
   readonly inference?: { readonly erase: (generation: number) => Effect.Effect<void> };
   /** Sends to every open socket. */
   readonly broadcast: (event: ServerEvent) => void;
@@ -700,7 +696,7 @@ export const makeAgent = (deps: AgentDeps) =>
               yield* setStep(step.change, "running");
               const parentId = first.parents?.[step.change] ?? folder.id;
               const spend = spendFor(m);
-              const done = yield* Effect.exit(translateSubtitle(fileId, change.path, parentId, nameOf(change.to), lang, spend, sources).pipe(Effect.provide(deps.anthropic)));
+              const done = yield* Effect.exit(translateSubtitle(fileId, change.path, parentId, nameOf(change.to), lang, spend, sources).pipe(Effect.provide(deps.modelClient)));
               yield* refreshCredits;
 
               if (Exit.isFailure(done)) return yield* failStep(step.change, done);
@@ -1385,7 +1381,7 @@ export const makeAgent = (deps: AgentDeps) =>
               out.plan.changes,
               (c) => checkSource(out.ids[c.id] ?? 0, c.path, spend, sources).pipe(Effect.as(null), Effect.catch((error) => Effect.succeed({ path: c.path, why: stepMessage(error) }))),
               { concurrency: SOURCE_CHECKS },
-            ).pipe(Effect.provide(Layer.merge(deps.anthropic, putioLayer(store.token() ?? undefined, deps.putioFetch))));
+            ).pipe(Effect.provide(Layer.merge(deps.modelClient, putioLayer(store.token() ?? undefined, deps.putioFetch))));
 
             yield* refreshCredits;
             const cant = checks.filter(Predicate.isNotNull);
@@ -1530,7 +1526,7 @@ export const makeAgent = (deps: AgentDeps) =>
       }),
     ];
 
-    const converse = (text: string, messages: Array<BetaMessageParam>) =>
+    const converse = (text: string, messages: Array<MessageParam>) =>
       Effect.gen(function* () {
         yield* syncPool;
         const credits = yield* refreshCredits;
@@ -1558,7 +1554,7 @@ export const makeAgent = (deps: AgentDeps) =>
             { type: "text", text },
             { type: "text", text: `<context>${context}</context>` },
           ],
-        } satisfies MessageParam & BetaMessageParam;
+        } satisfies MessageParam;
 
         append(input);
         messages.push(input);
@@ -1590,15 +1586,15 @@ export const makeAgent = (deps: AgentDeps) =>
           Effect.gen(function* () {
             switch (event.type) {
               case "partial":
-                streamed = event.content;
-                broadcast({ type: "partial", content: toBlocks(event.content) });
+                streamed = event.content.filter(Schema.is(TextBlock));
+                broadcast({ type: "partial", content: event.content });
 
                 return;
               case "assistant": {
                 streamed = [];
                 yield* refreshCredits;
                 yield* logUsage("chat", event.message);
-                append(toMessage({ role: "assistant", content: event.message.content }));
+                append({ role: "assistant", content: event.message.content });
                 broadcast({ type: "partial", content: null });
 
                 if (event.message.stop_reason === "refusal") broadcast({ type: "error", message: DECLINED });
@@ -1612,13 +1608,13 @@ export const makeAgent = (deps: AgentDeps) =>
                 return;
 
               case "tool_results":
-                append(toMessage(event.message));
+                append(event.message);
 
                 return;
             }
           }),
         ).pipe(
-          Effect.provide(Layer.merge(deps.anthropic, putioLayer(token ?? undefined, deps.putioFetch))),
+          Effect.provide(Layer.merge(deps.modelClient, putioLayer(token ?? undefined, deps.putioFetch))),
           Effect.tapError((error) => Predicate.isTagged(error, "PutioUnauthorized") ? Effect.sync(() => expireAuthorization(token)) : Effect.void),
         );
       });

@@ -25,7 +25,6 @@ type AuthConfig = {
 export type AppConfig = {
   /** null when a sign-in secret is invalid: every route but /api/me fails closed. */
   readonly auth: AuthConfig | null;
-  readonly anthropicApiKey: Redacted.Redacted<string>;
   readonly routerKey: Redacted.Redacted<string> | null;
   readonly paused: boolean;
   readonly model: string;
@@ -33,7 +32,7 @@ export type AppConfig = {
   readonly monthlyCredits: number;
   /** Everyone's monthly credits together; the pace line spreads them over the month. */
   readonly poolBudgetCredits: number;
-  /** `YYYY-MM:credits` the Anthropic console reported at deploy; the month's pool total never reads lower. */
+  /** `YYYY-MM:credits` from OpenRouter plus direct spend during cutover. */
   readonly consoleSpend: string;
   /** put.io usernames whose credits never run out. */
   readonly unlimitedUsers: ReadonlyArray<string>;
@@ -87,7 +86,6 @@ export const readConfig = Effect.gen(function* () {
   const PUTIO_CLIENT_ID = yield* Config.String("PUTIO_CLIENT_ID");
   const PUTIO_CLIENT_SECRET = yield* Config.Redacted("PUTIO_CLIENT_SECRET");
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
-  const anthropicApiKey = yield* Config.Redacted("ANTHROPIC_API_KEY");
   const { routerKey, devUpstream } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
   const model = yield* Config.String("MODEL").pipe(Config.withDefault("claude-sonnet-5-5"));
@@ -111,7 +109,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, anthropicApiKey, routerKey, paused, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, routerKey, paused, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

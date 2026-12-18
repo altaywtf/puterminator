@@ -1,53 +1,42 @@
 import { Schema } from "effect";
 
-const CostReport = Schema.Struct({
-  data: Schema.Array(Schema.Struct({ results: Schema.Array(Schema.Struct({ amount: Schema.String, workspace_id: Schema.NullOr(Schema.String) })) })),
-  has_more: Schema.Boolean,
-  next_page: Schema.NullOr(Schema.String),
+const dollars = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+
+const decode = Schema.decodeUnknownSync(Schema.Struct({
+  data: Schema.Struct({
+    usage_monthly: dollars,
+    byok_usage_monthly: dollars,
+    include_byok_in_limit: Schema.Literal(true),
+    limit_reset: Schema.Literal("monthly"),
+    limit: dollars,
+  }),
+}));
+
+const key = process.env.OPENROUTER_API_KEY;
+
+if (!key) throw new Error("Missing OPENROUTER_API_KEY");
+
+const month = new Date().toISOString().slice(0, 7);
+const direct = process.env.DIRECT_SPEND?.trim() ?? "";
+
+if (direct && !/^\d{4}-\d{2}:\d+$/.test(direct)) throw new Error("Invalid direct spend");
+
+const carried = direct.startsWith(`${month}:`) ? Number(direct.slice(8)) : 0;
+
+const response = await fetch("https://openrouter.ai/api/v1/key", {
+  headers: { authorization: `Bearer ${key}` },
+  signal: AbortSignal.timeout(10_000),
+  redirect: "error",
 });
 
-const decode = Schema.decodeUnknownSync(CostReport);
+if (!response.ok) throw new Error(`OpenRouter key usage: ${response.status}`);
 
-const monthToDateCents = async (adminKey: string, workspace: string, start: string) => {
-  let cents = 0;
-  let page: string | null = null;
+const { data } = decode(await response.json());
 
-  do {
-    const url = new URL("https://api.anthropic.com/v1/organizations/cost_report");
-    url.searchParams.set("starting_at", start);
-    url.searchParams.append("group_by[]", "workspace_id");
-    url.searchParams.set("limit", "31");
+if (data.limit <= 0 || data.limit > 200) throw new Error("Unexpected provider limit");
 
-    if (page) url.searchParams.set("page", page);
+const cents = carried + Math.ceil(100 * (data.usage_monthly + data.byok_usage_monthly));
 
-    const res = await fetch(url, { headers: { "x-api-key": adminKey, "anthropic-version": "2023-06-01" } });
+if (!Number.isSafeInteger(cents)) throw new Error("Invalid spend");
 
-    if (!res.ok) throw new Error(`cost_report ${res.status}: ${await res.text()}`);
-
-    const report = decode(await res.json());
-
-    for (const bucket of report.data) {
-      for (const row of bucket.results) if (row.workspace_id === workspace) cents += Number(row.amount);
-    }
-
-    page = report.has_more ? report.next_page : null;
-  } while (page);
-
-  return cents;
-};
-
-const now = new Date();
-const month = now.toISOString().slice(0, 7);
-const adminKey = process.env.ANTHROPIC_ADMIN_KEY ?? "";
-const workspace = process.env.ANTHROPIC_WORKSPACE_ID ?? "";
-
-if (adminKey === "" || workspace === "") {
-  console.error("::warning::ANTHROPIC_ADMIN_KEY or ANTHROPIC_WORKSPACE_ID is unset; the pool starts from its own ledger");
-} else {
-  try {
-    const cents = await monthToDateCents(adminKey, workspace, `${month}-01T00:00:00Z`);
-    console.log(`CONSOLE_SPEND=${month}:${Math.ceil(cents)}`);
-  } catch (error) {
-    console.error(`::warning::couldn't read the console spend: ${String(error)}`);
-  }
-}
+console.log(`CONSOLE_SPEND=${month}:${cents}`);

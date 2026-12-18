@@ -1,29 +1,62 @@
-import Anthropic from "@anthropic-ai/sdk";
-import type { ClientOptions } from "@anthropic-ai/sdk";
-import { BetaMessageStream } from "@anthropic-ai/sdk/lib/BetaMessageStream";
 import { AI, tool } from "@opencode/ai";
 import { anthropic } from "@opencode/ai/providers";
-import type { BetaContentBlock, BetaMessage, BetaMessageParam, BetaUsage } from "@anthropic-ai/sdk/resources/beta/messages";
-import { Cause, Context, Effect, Exit, Layer, Match, Option, Predicate, Queue, Redacted, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Match, Option, Predicate, Queue, Schema, Stream } from "effect";
+import { ContentBlock } from "../shared/contract";
+import type { MessageParam } from "../shared/contract";
 import type { JsonSchema } from "effect";
 import type { PutioUnauthorized } from "./putio";
 import { rateLimitMessage } from "./putio";
 import type { PutioError } from "./putio";
 
-export class AnthropicClient extends Context.Service<AnthropicClient, Anthropic>()("puterminator/AnthropicClient") {}
+export class ModelClient extends Context.Service<ModelClient, typeof fetch>()("puterminator/ModelClient") {}
 
-export const anthropicLayer = (opts: { apiKey: Redacted.Redacted<string>; fetch?: typeof fetch | undefined; maxRetries?: number }) =>
-  Layer.sync(AnthropicClient, () => {
-    const options: ClientOptions = { apiKey: Redacted.value(opts.apiKey), authToken: null, credentials: null };
+export const modelLayer = (transport: typeof fetch) => Layer.succeed(ModelClient, transport);
 
-    if (opts.fetch) options.fetch = opts.fetch;
+class ProviderError extends Error {
+  constructor(
+    readonly status: number,
+    readonly headers: Headers,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
-    if (opts.maxRetries !== undefined) options.maxRetries = opts.maxRetries;
+const Usage = Schema.Struct({
+  input_tokens: Schema.Finite,
+  output_tokens: Schema.Finite,
+  cache_creation_input_tokens: Schema.optional(Schema.NullOr(Schema.Finite)),
+  cache_read_input_tokens: Schema.optional(Schema.NullOr(Schema.Finite)),
+});
 
-    return new Anthropic(options);
+type Usage = typeof Usage.Type;
+
+const provider = (transport: typeof fetch, signal: AbortSignal, payload: () => object) => {
+  let error: unknown;
+
+  const ai = AI.make({
+    fetch: async () => {
+      try {
+        signal.throwIfAborted();
+
+        const response = await transport("https://openrouter.ai/api/v1/messages", {
+          method: "POST",
+          body: JSON.stringify({ ...payload(), stream: true }),
+          signal,
+        });
+
+        if (!response.ok) throw new ProviderError(response.status, response.headers, await response.text());
+
+        return response;
+      } catch (cause) {
+        error = cause;
+        throw cause;
+      }
+    },
   });
 
-type Usage = Pick<BetaUsage, "input_tokens" | "output_tokens" | "cache_creation_input_tokens" | "cache_read_input_tokens">;
+  return { ai, error: () => error };
+};
 
 const PRICE_VS_SONNET: ReadonlyArray<readonly [string, number]> = [
   ["claude-haiku", 0.05],
@@ -49,7 +82,7 @@ const withStreamedOutput = (u: Usage, streamedChars: number): Usage => ({
 type Metered = { readonly usage: Usage; readonly model: string; readonly content: unknown };
 
 export const logUsage = (route: string, m: { readonly model: string; readonly stop_reason: string | null; readonly usage: Usage }) =>
-  Effect.logInfo("anthropic usage", {
+  Effect.logInfo("model usage", {
     route,
     model: m.model,
     stop: m.stop_reason,
@@ -59,8 +92,7 @@ export const logUsage = (route: string, m: { readonly model: string; readonly st
     output: m.usage.output_tokens,
   });
 
-/** Pays for one request's weighted tokens as its usage grows. `chargeStreamed` covers a stream that failed before its final usage. */
-export const usageMeter = (pay: (tokens: number) => void) => {
+const usageMeter = (pay: (tokens: number) => void) => {
   let charged = 0;
 
   const charge = (m: Metered) => {
@@ -79,8 +111,7 @@ export const MAX_STEPS = 8;
 
 const SPEND_LIMIT = /usage limit|spend limit|regain access/i;
 
-export const isSpendLimit = (cause: unknown) =>
-  cause instanceof Anthropic.APIError && cause.status !== undefined && cause.status >= 400 && cause.status < 500 && SPEND_LIMIT.test(cause.message);
+export const isSpendLimit = (cause: unknown) => cause instanceof ProviderError && cause.status >= 400 && cause.status < 500 && SPEND_LIMIT.test(cause.message);
 
 class AnthropicRateLimited extends Schema.TaggedError<AnthropicRateLimited, { readonly brand: unique symbol }>()("AnthropicRateLimited", {
   retryAfterSec: Schema.NullOr(Schema.Finite),
@@ -106,7 +137,7 @@ const decodeRetryAfter = Schema.decodeUnknownOption(Schema.FiniteFromString.chec
 const mapAnthropicError = (cause: unknown): TurnError => {
   if (isSpendLimit(cause)) return new AnthropicOutOfBudget({});
 
-  if (cause instanceof Anthropic.APIError && Predicate.isNumber(cause.status)) {
+  if (cause instanceof ProviderError) {
     const status = cause.status;
 
     if (status === 429) {
@@ -207,55 +238,124 @@ export const effectTool = <S extends Schema.Codec<unknown, unknown>, R>(def: {
 };
 
 export type TurnEvent =
-  | { readonly type: "partial"; readonly content: ReadonlyArray<BetaContentBlock> }
-  | { readonly type: "assistant"; readonly message: BetaMessage }
-  | { readonly type: "tool_results"; readonly message: BetaMessageParam }
+  | { readonly type: "partial"; readonly content: ReadonlyArray<ContentBlock> }
+  | { readonly type: "assistant"; readonly message: ReturnType<ReturnType<typeof signedStep>["finish"]> }
+  | { readonly type: "tool_results"; readonly message: MessageParam }
   | { readonly type: "capped" };
 
-const signedStep = (partialEveryMs: number, emit: (event: TurnEvent) => void, pay?: (tokens: number) => void) => {
+const frame = Schema.decodeUnknownSync(
+  Schema.Struct({
+    type: Schema.String,
+    message: Schema.optional(Schema.Struct({ model: Schema.String, usage: Usage })),
+    index: Schema.optional(Schema.Int),
+    content_block: Schema.optional(ContentBlock),
+    delta: Schema.optional(Schema.JsonObject),
+    usage: Schema.optional(Schema.Struct({ output_tokens: Schema.Finite })),
+  }),
+);
+
+const parseInput = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
+
+const signedStep = (partialEveryMs: number, emit: (blocks: ReadonlyArray<ContentBlock>) => void, pay?: (tokens: number) => void) => {
   const meter = usageMeter((tokens) => pay?.(tokens));
   let sent = 0;
-  const encoder = new TextEncoder();
-  let writer: ReadableStreamDefaultController<Uint8Array> | undefined;
-
-  const stream = BetaMessageStream.fromReadableStream(
-    new ReadableStream<Uint8Array>({
-      start(controller) {
-        writer = controller;
-      },
-    }),
-  );
-
-  stream.on("streamEvent", (event, snapshot) => {
-    if (event.type === "message_start" || event.type === "message_delta") meter.charge(snapshot);
-
-    if (Date.now() - sent < partialEveryMs) return;
-    sent = Date.now();
-    emit({ type: "partial", content: snapshot.content });
-  });
-  const final = stream.finalMessage();
-  void final.catch(() => undefined);
+  const content: Array<ContentBlock> = [];
+  const inputs = new Map<number, string>();
+  let message: { model: string; usage: Usage } | undefined;
+  let stop: string | undefined;
+  let complete = false;
 
   return {
-    push: (data: string) => writer?.enqueue(encoder.encode(`${data}\n`)),
-    finish: async () => {
-      writer?.close();
-      const message = await final;
-      meter.charge(message);
+    push: (event: ReturnType<typeof frame>) => {
+      const { index, delta } = event;
 
-      return message;
+      if (event.type === "message_start") message = event.message;
+
+      if (!message) throw new Error("Missing message start");
+
+      if (event.type === "message_delta") {
+        if (event.usage) message = { ...message, usage: { ...message.usage, ...event.usage } };
+
+        if (Predicate.isString(delta?.stop_reason)) stop = delta.stop_reason;
+      }
+
+      if (event.type === "message_stop") complete = true;
+
+      if (event.type === "message_delta" || event.type === "message_start") meter.charge({ ...message, content });
+
+      if (index === undefined) return;
+
+      if (event.content_block) content[index] = event.content_block;
+      const block = content[index];
+
+      if (!block) throw new Error("Missing content block");
+
+      if (delta) {
+        for (const key of ["text", "thinking", "signature"]) {
+          const value = delta[key];
+
+          if (Predicate.isString(value)) content[index] = { ...block, [key]: String(block[key] ?? "") + value };
+        }
+
+        if (Predicate.isString(delta.partial_json)) inputs.set(index, (inputs.get(index) ?? "") + delta.partial_json);
+      }
+
+      const json = inputs.get(index);
+
+      if (event.type === "content_block_stop" && json) content[index] = { ...block, input: parseInput(json) };
+
+      if (Date.now() - sent < partialEveryMs) return;
+      sent = Date.now();
+      emit([...content]);
+    },
+    finish: () => {
+      if (!message || !complete || !stop) throw new Error("Incomplete model response");
+
+      return { ...message, content, stop_reason: stop };
     },
     stop: () => {
-      if (stream.currentMessage) meter.chargeStreamed(stream.currentMessage);
-      stream.abort();
+      if (message) meter.chargeStreamed({ ...message, content });
     },
   };
+};
+
+export const structured = async (
+  client: typeof fetch,
+  request: { model: string; system: string; content: string; schema: Schema.JsonObject; think: boolean },
+  signal: AbortSignal,
+  pay: (tokens: number) => void,
+) => {
+  const { model, system, content, schema, think } = request;
+
+  const { ai, error } = provider(client, signal, () => ({
+    model,
+    system,
+    messages: [{ role: "user", content }],
+    max_tokens: 32_000,
+    thinking: think ? { type: "adaptive" } : { type: "disabled" },
+    output_config: { effort: "low", format: { type: "json_schema", schema } },
+  }));
+
+  const step = signedStep(Infinity, () => {}, pay);
+
+  try {
+    for await (const event of ai.stream({ model: anthropic({ apiKey: false }).model(model), prompt: content, includeRaw: true }, { signal })) {
+      if (event.type === "raw") step.push(frame(event.data));
+    }
+
+    return step.finish();
+  } catch (cause) {
+    step.stop();
+    throw error() ?? cause;
+  } finally {
+    await ai.dispose();
+  }
 };
 
 export interface TurnInput<R> {
   readonly model: string;
   readonly system: string;
-  readonly messages: ReadonlyArray<BetaMessageParam>;
+  readonly messages: ReadonlyArray<MessageParam>;
   readonly tools: ReadonlyArray<EffectTool<R>>;
   readonly partialEveryMs: number;
   /** Weighted tokens as each request streams in, so a stopped or failed turn is still paid for. */
@@ -268,10 +368,10 @@ export interface TurnInput<R> {
  * One user turn as a Stream. Interrupting the consumer closes the scope, which aborts the signal
  * Effect.tryPromise hands over, which aborts the runner's HTTP stream and any running tool.
  */
-export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnError, AnthropicClient | R> =>
-  Stream.callback<TurnEvent, TurnError, AnthropicClient | R>((queue) =>
+export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnError, ModelClient | R> =>
+  Stream.callback<TurnEvent, TurnError, ModelClient | R>((queue) =>
     Effect.gen(function* () {
-      const client = yield* AnthropicClient;
+      const client = yield* ModelClient;
       const context = yield* Effect.context<R>();
       const abort = new AbortController();
       let fatal: PutioUnauthorized | null = null;
@@ -298,36 +398,23 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
             signal.addEventListener("abort", () => abort.abort(), { once: true });
 
             const messages = [...input.messages];
-            let providerError: unknown;
 
-            const loop = AI.make({
-              fetch: async () =>
-                client.beta.messages
-                  .create(
-                    {
-                      model: input.model,
-                      max_tokens: 16_000,
-                      stream: true,
-                      system: input.system,
-                      messages,
-                      tools: input.tools.map(({ name, description, jsonSchema }) => ({
-                        name,
-                        description,
-                        strict: true,
-                        input_schema: { ...jsonSchema, type: "object" },
-                      })),
-                      thinking: { type: "adaptive", display: "summarized" },
-                      output_config: { effort: "medium" },
-                      cache_control: { type: "ephemeral" },
-                    },
-                    { signal: abort.signal },
-                  )
-                  .asResponse()
-                  .catch((cause: unknown) => {
-                    providerError = cause;
-                    throw cause;
-                  }),
-            });
+            const { ai: loop, error } = provider(client, abort.signal, () => ({
+              model: input.model,
+              max_tokens: 16_000,
+              stream: true,
+              system: input.system,
+              messages,
+              tools: input.tools.map(({ name, description, jsonSchema }) => ({
+                name,
+                description,
+                strict: true,
+                input_schema: { ...jsonSchema, type: "object" },
+              })),
+              thinking: { type: "adaptive", display: "summarized" },
+              output_config: { effort: "medium" },
+              cache_control: { type: "ephemeral" },
+            }));
 
             const last = messages.at(-1)?.content;
 
@@ -351,11 +438,11 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
                 if (fatal) throw fatal;
 
                 if (event.type === "step-start") {
-                  step = signedStep(input.partialEveryMs, (e) => Queue.offerUnsafe(queue, e), input.onUsage);
+                  step = signedStep(input.partialEveryMs, (content) => Queue.offerUnsafe(queue, { type: "partial", content }), input.onUsage);
                 } else if (event.type === "raw") {
-                  step?.push(JSON.stringify(event.data));
+                  step?.push(frame(event.data));
                 } else if (event.type === "step-finish" && step) {
-                  const message = await step.finish();
+                  const message = step.finish();
                   step = undefined;
                   messages.push({ role: "assistant", content: message.content });
                   Queue.offerUnsafe(queue, { type: "assistant", message });
@@ -373,7 +460,7 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
                   results.push(type === "error" ? { ...result, is_error: true } : result);
 
                   if (--remaining === 0) {
-                    const message: BetaMessageParam = { role: "user", content: results.splice(0) };
+                    const message: MessageParam = { role: "user", content: results.splice(0) };
                     messages.push(message);
                     Queue.offerUnsafe(queue, { type: "tool_results", message });
 
@@ -384,7 +471,7 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
 
               if (fatal) throw fatal;
             } catch (cause) {
-              throw providerError ?? cause;
+              throw error() ?? cause;
             } finally {
               step?.stop();
               await loop.dispose();

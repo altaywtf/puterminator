@@ -105,7 +105,7 @@ export const ContentBlock = Schema.StructWithRest(Schema.Struct({ type: Schema.S
 
 export type ContentBlock = typeof ContentBlock.Type;
 
-/** An Anthropic `BetaMessageParam`, as stored append-only in the `messages` table. */
+/** A Messages API row, stored append-only in the `messages` table. */
 export const MessageParam = Schema.Struct({
   role: Schema.Literals(["user", "assistant"]),
   content: Schema.Union([Schema.String, Schema.Array(ContentBlock)]),

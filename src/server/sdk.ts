@@ -7,7 +7,7 @@ import { generationID, rejected } from "./router";
 
 const permissions = [{ action: "*", resource: "*", effect: "deny" }] as const;
 const location = { directory: "/" };
-const model = { providerID: "anthropic", id: "claude-sonnet-4-6" };
+const model = { providerID: "anthropic", id: "claude-sonnet-5-5" };
 const tokens = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
 const decodeMessage = Schema.decodeUnknownSync(Schema.fromJsonString(MessageParam));

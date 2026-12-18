@@ -6,7 +6,7 @@ import { memorySql } from "./testing/sqlite";
 const m = month(Date.now());
 
 const request = (signal?: AbortSignal) =>
-  new Request("https://api.anthropic.com/v1/messages", {
+  new Request("https://openrouter.ai/api/v1/messages", {
     method: "POST",
     body: JSON.stringify({ model: "claude-sonnet-5-5", stream: true, fallbacks: "default", messages: [] }),
     signal: signal ?? null,

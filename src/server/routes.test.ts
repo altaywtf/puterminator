@@ -15,7 +15,6 @@ const valid = {
   PUTIO_CLIENT_ID: "1234",
   PUTIO_CLIENT_SECRET: "client-secret",
   SESSION_SECRET: "s".repeat(32),
-  ANTHROPIC_API_KEY: "sk-test",
   OPENROUTER_BYOK_ONLY: "true",
   OPENROUTER_API_KEY: "sk-test-router",
 };

@@ -29,7 +29,7 @@ Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDI
 - Before each request, [`router.ts`](../src/server/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. A final BYOK receipt replaces the hold with actual spend, including provider fees. Missing receipts block further inference for that user.
 - After the first SDK import, use `INFERENCE_PAUSED=true` on an SDK-aware deploy to stop new imports and requests. Keep receipt recovery and deletion active. Older builds cannot erase SDK history.
 - [`credits.ts`](../src/server/credits.ts) decides: under the pace line, run; past it, paused until the line catches up; past the budget or the user's own cap, out until the 1st.
-- If the pool doesn't answer, new work is refused. The Anthropic workspace spend limit is the hard stop.
+- If the pool doesn't answer, new work is refused. Keep the OpenRouter key's monthly limit inclusive of BYOK. [`console-spend.ts`](../scripts/console-spend.ts) adds the cutover month's direct spend to the key's monthly charges.
 
 ## A turn
 
@@ -52,7 +52,7 @@ sequenceDiagram
   D-->>B: state {busy: false}
 ```
 
-- History rows are Anthropic `BetaMessageParam`s, appended and never edited, so thinking signatures and the cached prompt prefix stay valid.
+- Append [`MessageParam`](../src/shared/contract.ts) rows without editing past messages, so thinking signatures and the cached prompt prefix stay valid.
 - Tools see only the snapshot of the folder last scanned. The snapshot records its root folder, and tools refuse to answer from a scan of another folder.
 - A browser connecting to a snapshot older than 10 minutes, or of another folder, starts a background rescan. The model sees the scan's age in `<context>` and rescans itself past that.
 

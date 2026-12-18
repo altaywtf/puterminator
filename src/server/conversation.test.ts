@@ -7,7 +7,7 @@ import { makeAgent, PoolUnavailable } from "./conversation";
 import type { AgentDeps } from "./conversation";
 import { makeOpenSubtitles } from "./opensubtitles";
 import { makeTmdb } from "./tmdb";
-import { anthropicLayer } from "./runner";
+import { modelLayer } from "./runner";
 import { makeStore, month } from "./store";
 import type { StoredRecord } from "./store";
 import { makeFakeAnthropic, refusalTurn, textTurn, toolUseTurn } from "./testing/fake-anthropic";
@@ -74,7 +74,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       poolBudgetCredits: budget ?? 1_000_000,
       pool: pool ?? ((m, tokens) => Effect.sync(() => poolStore.poolReport(m, "putio-1", tokens))),
       unlimitedUsers: unlimited ?? [],
-      anthropic: anthropicLayer({ apiKey: Redacted.make("sk-test"), fetch: anthropic.fetch, maxRetries: 0 }),
+      modelClient: modelLayer(anthropic.fetch),
       putioFetch: putio.fetch,
       openSubtitles: online ? makeOpenSubtitles({ apiKey: Redacted.make("os-key"), username: "altay", password: Redacted.make("pw") }, opensubtitles.fetch) : null,
       tmdb: tmdb ? makeTmdb(Redacted.make("tmdb-token"), movieDb.fetch) : null,
@@ -436,7 +436,7 @@ describe("a turn", () => {
         monthlyCredits: 1,
         poolBudgetCredits: 1,
         pool: () => Effect.succeed(0),
-        anthropic: anthropicLayer({ apiKey: Redacted.make("sk-test"), fetch: makeFakeAnthropic([]).fetch }),
+        modelClient: modelLayer(makeFakeAnthropic([]).fetch),
         broadcast: () => {},
         disconnect: () => {},
         background: () => {

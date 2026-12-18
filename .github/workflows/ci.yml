@@ -70,15 +70,14 @@ jobs:
       - run: pnpm verify
       - name: Read this month's console spend
         env:
-          ANTHROPIC_ADMIN_KEY: ${{ secrets.ANTHROPIC_ADMIN_KEY }}
-          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-        run: node scripts/console-spend.ts | tee -a "$GITHUB_ENV"
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DIRECT_SPEND: ${{ vars.DIRECT_SPEND }}
+        run: node scripts/console-spend.ts >> "$GITHUB_ENV"
       - name: Deploy
         env:
           DO_NOT_TRACK: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENROUTER_BYOK_ONLY: ${{ vars.OPENROUTER_BYOK_ONLY }}
           INFERENCE_PAUSED: ${{ vars.INFERENCE_PAUSED || 'false' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

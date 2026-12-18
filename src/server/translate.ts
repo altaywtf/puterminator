@@ -1,4 +1,3 @@
-import type { JSONOutputFormat } from "@anthropic-ai/sdk/resources/messages/messages";
 import { Effect, Option, Predicate, Schema } from "effect";
 import { nameOf } from "./changes";
 import { parseRelease, rankCandidates } from "./opensubtitles";
@@ -8,7 +7,7 @@ import { downloadSubtitle, listSubtitles, mediaInfo, PutioFailed, uploadText } f
 import type { PutioError } from "./putio";
 import { blockedText } from "../shared/contract";
 import { outOfBudget } from "./credits";
-import { AnthropicClient, isSpendLimit, logUsage, usageMeter } from "./runner";
+import { ModelClient, isSpendLimit, logUsage, structured } from "./runner";
 
 const TRANSLATOR = "claude-haiku-5-5";
 const BATCH = 60;
@@ -144,42 +143,15 @@ const toBatches = (sentences: ReadonlyArray<Sentence>) => {
   return batches.map((b) => b.groups);
 };
 
-const askHaiku = (system: string, content: string, schema: JSONOutputFormat["schema"], spend: Spend, think: boolean) =>
+const askHaiku = (system: string, content: string, schema: Schema.JsonObject, spend: Spend, think: boolean) =>
   Effect.gen(function* () {
     const blocked = spend.blocked();
 
     if (blocked !== null) return yield* new PutioFailed({ message: blocked, refused: true });
-    const client = yield* AnthropicClient;
-    const meter = usageMeter(spend.charge);
+    const client = yield* ModelClient;
 
     const message = yield* Effect.tryPromise({
-      try: (signal) => {
-        const stream = client.messages.stream(
-          {
-            model: TRANSLATOR,
-            max_tokens: 32_000,
-            thinking: think ? { type: "adaptive" } : { type: "disabled" },
-            output_config: { effort: "low", format: { type: "json_schema", schema } },
-            system,
-            messages: [{ role: "user", content }],
-          },
-          { signal },
-        );
-
-        stream.on("streamEvent", (e, snapshot) => {
-          if (e.type === "message_start" || e.type === "message_delta") meter.charge(snapshot);
-        });
-
-        const final = stream.finalMessage();
-
-        final.catch(() => {
-          const last = stream.currentMessage;
-
-          if (last) meter.chargeStreamed(last);
-        });
-
-        return final;
-      },
+      try: (signal) => structured(client,{model:TRANSLATOR,system,content,schema,think},signal,spend.charge),
       catch: (e) =>
         new PutioFailed({
           message: isSpendLimit(e) ? blockedText(outOfBudget(Date.now())) : `translation failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -187,12 +159,11 @@ const askHaiku = (system: string, content: string, schema: JSONOutputFormat["sch
         }),
     });
 
-    meter.charge(message);
     yield* logUsage("translate", message);
 
     if (message.stop_reason === "refusal") return yield* new PutioFailed({ message: "the model declined to translate this subtitle", refused: true });
 
-    return { text: message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""), stop: message.stop_reason };
+    return { text: message.content.flatMap((b) => (b.type === "text" && Predicate.isString(b.text) ? [b.text] : [])).join(""), stop: message.stop_reason };
   });
 
 const SAMPLE = 60;
@@ -296,7 +267,7 @@ const sameSentence = (echo: string, source: string | undefined) => {
   return a.slice(0, ANCHOR) === b.slice(0, ANCHOR) && a.slice(-ANCHOR) === b.slice(-ANCHOR);
 };
 
-const SENTENCES_SCHEMA: JSONOutputFormat["schema"] = {
+const SENTENCES_SCHEMA: Schema.JsonObject = {
   type: "object",
   properties: {
     sentences: {
@@ -327,7 +298,7 @@ const factsText = (facts: Facts | null) => {
 
 const decodeNotes = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ notes: Schema.String })));
 
-const NOTES_SCHEMA: JSONOutputFormat["schema"] = { type: "object", properties: { notes: { type: "string" } }, required: ["notes"], additionalProperties: false };
+const NOTES_SCHEMA: Schema.JsonObject = { type: "object", properties: { notes: { type: "string" } }, required: ["notes"], additionalProperties: false };
 
 const translatorNotes = (cues: ReadonlyArray<Cue>, facts: string, language: string, spend: Spend) =>
   Effect.gen(function* () {
