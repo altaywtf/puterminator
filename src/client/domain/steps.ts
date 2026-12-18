@@ -72,9 +72,9 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
     });
   }
 
-  if (name === "plan_layout") {
+  if (name === "plan_layout" || name === "plan_media_renames") {
     return {
-      title: "plan the media server layout",
+      title: name === "plan_layout" ? "plan the media server layout" : "plan media renames",
       detail: Option.match(Option.flatMap(out, decodeLayoutSummary), {
         onNone: () => null,
         onSome: ({ changes, skipped }) => `${fmt(changes)} ${changes === 1 ? "change" : "changes"}${skipped > 0 ? `, ${fmt(skipped)} left alone` : ""}`,

@@ -7,6 +7,7 @@ import { stemOf } from "../library/audit";
 import type { WalkedFile } from "../library/tree";
 
 export const MAX_CHANGES = 200;
+const MAX_MEDIA_RENAMES = 1000;
 
 export const ProposeInput = Schema.Struct({
   title: Schema.String.annotate({ description: "short, lowercase, e.g. 'clean up Downloads'" }),
@@ -41,10 +42,15 @@ export const videoOf = (changeId: string) => changeId.replace(/s\d+$/, "");
 const badName = (name: string) => name.trim() === "" || name.includes("/") || name.length > 255 || name === "." || name === "..";
 
 /** Every change must name a file in the snapshot, once, and say something valid about it. Errors go back to the model. */
-export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: ProposeInput, id: string): StoredPlan | { error: string } => {
+export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: ProposeInput, id: string, source: "standard" | "mediaRenames" = "standard"): StoredPlan | { error: string } => {
   if (input.changes.length === 0) return { error: "A plan needs at least one change." };
 
-  if (input.changes.length > MAX_CHANGES) return { error: `At most ${MAX_CHANGES} changes per plan; split it.` };
+  const bulk = source === "mediaRenames" && input.changes.every((c) => c.op === "rename");
+
+  if (!bulk && input.changes.length > MAX_CHANGES) return { error: `At most ${MAX_CHANGES} changes per plan; split it.` };
+  const tooLarge = { error: "Too many renames for one receipt. Ask the user which folder to plan first." };
+
+  if (bulk && input.changes.length > MAX_MEDIA_RENAMES) return tooLarge;
   const byPath = new Map(snapshot.map((f) => [f.path, f]));
   const taken = takenIn(snapshot);
   const seen = new Set<number>();
@@ -95,7 +101,10 @@ export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: Propose
   problems.push(...conflicts(changes));
 
   if (problems.length > 0) return { error: `Fix these and propose again: ${problems.slice(0, 10).join("; ")}` };
-  const withSubtitles = changes.flatMap((c) => [c, ...subtitlesFor(snapshot, byPath, taken, c, seen, ids, parents)]);
+  const sidecars = indexSidecars(snapshot);
+  const withSubtitles = changes.flatMap((c) => [c, ...subtitlesFor(sidecars, byPath, taken, c, seen, ids, parents)]);
+
+  if (bulk && (withSubtitles.length > MAX_MEDIA_RENAMES || new TextEncoder().encode(JSON.stringify(withSubtitles)).length > 160 * 1024)) return tooLarge;
   const clashes = conflicts(withSubtitles);
 
   if (clashes.length > 0) return { error: `Their subtitles would collide; fix these and propose again: ${clashes.slice(0, 10).join("; ")}` };
@@ -137,8 +146,25 @@ const conflicts = (changes: ReadonlyArray<Change>): Array<string> => {
 
 const SUBTITLE = /^((?:[._ -][a-z]{2,8})*\.(?:srt|sub|idx|ass|ssa|vtt))$/i;
 
+export const indexSidecars = (snapshot: ReadonlyArray<WalkedFile>) => {
+  const folders = new Map<WalkedFile["parent_id"], Array<WalkedFile>>();
+
+  for (const f of snapshot) {
+    if (!SUBTITLE.test(f.name.slice(stemOf(f.name).length))) continue;
+    folders.set(f.parent_id, []);
+  }
+
+  for (const f of snapshot) folders.get(f.parent_id)?.push(f);
+
+  return (video: WalkedFile) => {
+    const siblings = folders.get(video.parent_id);
+
+    return siblings ? sidecarsOf(siblings, video) : [];
+  };
+};
+
 const subtitlesFor = (
-  snapshot: ReadonlyArray<WalkedFile>,
+  sidecars: ReturnType<typeof indexSidecars>,
   byPath: Map<string, WalkedFile>,
   taken: (path: string, self: number) => boolean,
   c: Change,
@@ -154,7 +180,7 @@ const subtitlesFor = (
   const newStem = stemOf(nameOf(target));
   const folder = parentOf(target);
 
-  return sidecarsOf(snapshot, video)
+  return sidecars(video)
     .filter((f) => !seen.has(f.id))
     .flatMap((f, k) => {
       const name = newStem + f.name.slice(stem.length);

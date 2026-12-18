@@ -225,6 +225,7 @@ describe("a turn", () => {
       ["media_info", true],
       ["propose_changes", true],
       ["propose_rule", true],
+      ["plan_media_renames", true],
       ["plan_layout", true],
       ["propose_translation", true],
       ["find_untranslated", true],
@@ -844,13 +845,15 @@ describe("plans", () => {
     ]);
   });
 
-  it("undoes a write whose answer was lost, even after put.io refuses its retry, since the first try may have landed", async () => {
+  it("recognizes a landed rename on retry and keeps it in undo", async () => {
     const failWrites: Array<number> = [];
     const { t, id } = await applied(proposal, { loseWriteAnswers: [2], failWrites });
     expect(planOf(t).run?.steps[1]).toMatchObject({ change: "c2", state: "failed", maybeApplied: true });
     failWrites.push(2);
+    const before = writes(t);
     await t.receive({ type: "retry", plan: id, operation: "apply", revision: 0 });
-    expect(planOf(t).run?.steps[1]).toMatchObject({ state: "failed", error: "put.io /files/rename → 400", maybeApplied: true });
+    expect(planOf(t).run?.steps[1]).toMatchObject({ state: "done" });
+    expect(writes(t)).toEqual(before);
     await t.receive({ type: "undo", plan: id });
     expect(writes(t).at(-2)).toEqual(["/v2/files/rename", { file_id: "2", name: "Haze.1995.1080p.BluRay.x264-GRP.mkv" }]);
   });
@@ -1010,6 +1013,61 @@ describe("plans", () => {
     expect(t.events.filter((e) => e.type === "plan")).toHaveLength(0);
     expect(JSON.stringify(t.store.history())).toContain("/X.srt: two changes end there");
   });
+
+  it("uses show years outside the requested folder without renaming outside it", async () => {
+    const t = await setup([
+      tool("scan", "scan_library"),
+      tool("names", "plan_media_renames", JSON.stringify({ within: "/Anvor (1981)", media: "episodes" })),
+      say("ready."),
+    ], { files: [
+      file(1, 0, "Anvor (1981)", "FOLDER"),
+      file(2, 1, "Season 1", "FOLDER"),
+      file(3, 2, "Anvor.S01E02.720p.mkv", "VIDEO", 2 ** 30),
+      file(4, 0, "Anvor.2011.S01E03.mkv", "VIDEO", 2 ** 30),
+      file(5, 1, "Haze.1995.1080p.mkv", "VIDEO", 2 ** 30),
+    ] });
+
+    await t.receive(send("rename episodes in Anvor (1981)"));
+    expect(planOf(t).plan.changes.map((c) => c.to)).toEqual(["Anvor 1981 s01e02.mkv"]);
+  });
+
+  it("previews a whole library once, keeps ambiguous names out, and undoes the approved renames", async () => {
+    const episodes = Array.from({ length: 500 }, (_, i) => file(i + 1, 0, `Sevenfold.S01E${i + 1}.WEB-DL.mkv`, "VIDEO", 2 ** 30));
+
+    const files = [
+      ...episodes,
+      file(501, 0, "Haze.1995.1080p.WEB-DL.MKV", "VIDEO", 2 ** 30),
+      file(502, 0, "Haze.1995.1080p.WEB-DL.en.srt", "TEXT"),
+      file(503, 0, "Anvor.1981.S01E01.mkv", "VIDEO", 2 ** 30),
+      file(504, 0, "Anvor.2011.S01E01.mkv", "VIDEO", 2 ** 30),
+      file(505, 0, "Anvor.S01E02.mkv", "VIDEO", 2 ** 30),
+      file(506, 0, "Alvex.1979.mkv", "VIDEO", 2 ** 30),
+      file(507, 0, "Dunmar.S01E01.720p.mkv", "VIDEO", 2 ** 30),
+      file(508, 0, "Dunmar.S01E01.1080p.mkv", "VIDEO", 2 ** 30),
+    ];
+
+    const t = await setup([
+      tool("scan", "scan_library"),
+      tool("names", "plan_media_renames", JSON.stringify({ within: "", media: "both" })),
+      say("ready."),
+    ], { files });
+
+    await t.receive(send("rename all movies and episodes"));
+    expect(decodeOutput(t.toolOutput("names"))).toMatchObject({ changes: 504, skipped: 4, remaining: 0 });
+    expect(t.toolOutput("names")).not.toContain("Sevenfold");
+    const { plan } = planOf(t);
+    expect(t.store.plans()).toHaveLength(1);
+    expect(plan.changes.map((c) => c.to)).toEqual(expect.arrayContaining([
+      "Sevenfold s01e01.mkv", "Sevenfold s01e500.mkv", "Haze 1995 1080p.MKV", "Haze 1995 1080p.en.srt", "Anvor 1981 s01e01.mkv", "Anvor 2011 s01e01.mkv",
+    ]));
+    expect(writes(t)).toEqual([]);
+    await t.receive({ type: "apply", plan: plan.id, exclude: [] });
+    expect(planOf(t).status).toBe("done");
+    expect(writes(t)).toHaveLength(504);
+    await t.receive({ type: "undo", plan: plan.id });
+    expect(planOf(t).status).toBe("undone");
+    expect(t.store.snapshot().map((f) => f.name).sort()).toEqual(files.map((f) => f.name).sort());
+  }, 30_000);
 
   it("plans a media server layout in code, keeps the change list out of the model's context, and applies it", async () => {
     const layoutInput = JSON.stringify({ movies: "/Movies", shows: "/TV Shows", within: "" });
@@ -1864,10 +1922,37 @@ describe("free up space", () => {
 });
 
 describe("media info", () => {
+  it("pages through all matching episodes in one turn and keeps whole-search totals", async () => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+
+    const files = Array.from({ length: 500 }, (_, i) =>
+      file(i + 1, 0, `Episode.Show.S${pad(Math.floor(i / 25) + 1)}E${pad(i % 25 + 1)}.1080p.WEB-DL.x264.mkv`, "VIDEO", 1024),
+    );
+
+    const offsets = [0, 100, 200, 300, 400];
+
+    const t = await setup([
+      tool("scan", "scan_library"),
+      ...offsets.map((offset) => tool(`page${offset}`, "search_files", JSON.stringify({ query: "episode", mime: "", category: "any", limit: 100, offset }))),
+      say("done."),
+    ], { files: [file(501, 0, "other.mkv", "VIDEO"), ...files] });
+
+    await t.receive(send("find all episodes"));
+
+    for (const offset of offsets) {
+      expect(decodeOutput(t.toolOutput(`page${offset}`))).toMatchObject({
+        total: files.length,
+        nextOffset: offset === 400 ? null : offset + 100,
+        byMime: [{ count: files.length }],
+        items: files.slice(offset, offset + 100).map((f) => ({ path: `/${f.name}` })),
+      });
+    }
+  });
+
   it("breaks size ties by path before limiting search results", async () => {
     const t = await setup([
       tool("scan", "scan_library"),
-      tool("largest", "search_files", JSON.stringify({ query: "", mime: "", category: "large", limit: 1 })),
+      tool("largest", "search_files", JSON.stringify({ query: "", mime: "", category: "large", limit: 1, offset: 0 })),
       say("one."),
     ]);
 
@@ -1878,8 +1963,8 @@ describe("media info", () => {
   it("filters and groups search results by MIME type from the snapshot", async () => {
     const t = await setup([
       tool("toolu_s", "scan_library"),
-      tool("toolu_m", "search_files", JSON.stringify({ query: "", mime: "MATROSKA", category: "any", limit: 10 })),
-      tool("toolu_a", "search_files", JSON.stringify({ query: "", mime: "", category: "any", limit: 10 })),
+      tool("toolu_m", "search_files", JSON.stringify({ query: "", mime: "MATROSKA", category: "any", limit: 10, offset: 0 })),
+      tool("toolu_a", "search_files", JSON.stringify({ query: "", mime: "", category: "any", limit: 10, offset: 0 })),
       say("two mkvs."),
     ]);
 
@@ -2058,7 +2143,7 @@ describe("threads", () => {
 
 describe("repeated calls", () => {
   it("answers an identical read call in the same turn with a pointer, not a second result", async () => {
-    const search = JSON.stringify({ query: "haze", mime: "", category: "any", limit: 10 });
+    const search = JSON.stringify({ query: "haze", mime: "", category: "any", limit: 10, offset: 0 });
 
     const t = await setup([
       tool("toolu_s0", "scan_library"),

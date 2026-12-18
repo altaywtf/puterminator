@@ -67,6 +67,10 @@ const movies = add(0, "Movies", "FOLDER");
 const series = add(0, "Series", "FOLDER");
 const downloads = add(0, "Downloads", "FOLDER");
 
+if (process.env.FAKE_LARGE_LIBRARY === "1") {
+  for (let i = 0; i < 500; i++) add(series, `Farlow.S${Math.floor(i / 25) + 1}E${i % 25 + 1}.1080p.WEB-DL.mkv`, "VIDEO", GB);
+}
+
 add(0, "Courses", "FOLDER");
 
 add(0, "Audiobooks", "FOLDER");
@@ -280,7 +284,8 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     }
 
     const f = files.find((x) => x.id === id);
-    await sleep(350);
+
+    if (process.env.FAKE_LARGE_LIBRARY !== "1") await sleep(350);
     log(`${url.pathname} ${[...form].map(([k, v]) => `${k}=${v}`).join(" ")}`);
 
     if (url.pathname === "/v2/files/create-folder") {
@@ -537,7 +542,7 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
       ];
     }
 
-    if (call?.name === "plan_layout") {
+    if (call?.name === "plan_layout" || call?.name === "plan_media_renames") {
       const p = decodePlanResult(raw);
 
       return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't lay it out: ${p.error}` : `plan's up. ${p.skipped ?? 0} files i couldn't name stay where they are.` }];
@@ -555,7 +560,9 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
   const ask = textOf(last).toLowerCase();
   const probe = ask.match(/pt-check-[a-f0-9-]{36}\.txt/)?.[0];
 
-  if (probe) return [{ kind: "tool", name: "search_files", input: { query: probe, mime: "", category: "any", limit: 1 } }];
+  if (probe) return [{ kind: "tool", name: "search_files", input: { query: probe, mime: "", category: "any", limit: 1, offset: 0 } }];
+
+  if (ask.includes("rename my whole library")) return [{ kind: "tool", name: "plan_media_renames", input: { within: "", media: "both" } }];
 
   if (/feedback|report a bug/.test(ask)) {
     return [
@@ -657,13 +664,13 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
   }
 
   if (/largest|biggest/.test(ask)) {
-    return [{ kind: "tool", name: "search_files", input: { query: "", mime: "", category: "large", limit: 3 } }];
+    return [{ kind: "tool", name: "search_files", input: { query: "", mime: "", category: "large", limit: 3, offset: 0 } }];
   }
 
   if (/junk/.test(ask)) {
     return [
       { kind: "thinking", text: "Search the snapshot for junk." },
-      { kind: "tool", name: "search_files", input: { query: "", mime: "", category: "junk", limit: 5 } },
+      { kind: "tool", name: "search_files", input: { query: "", mime: "", category: "junk", limit: 5, offset: 0 } },
     ];
   }
 

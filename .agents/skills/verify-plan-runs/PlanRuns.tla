@@ -1,7 +1,7 @@
 ---- MODULE PlanRuns ----
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Steps, Trash, MaxRetries
+CONSTANTS Steps, Trash, Renames, MaxRetries
 
 States == {"none", "queued", "running", "done", "failed"}
 InUndo(st, mb) == st = "done" \/ (st = "failed" /\ mb)
@@ -70,8 +70,8 @@ Undo ==
 
 PrecheckPass ==
   /\ fiber = "precheck"
-  /\ skip' = IF Undoing THEN {} ELSE
-             {i \in Steps : eitherEnd /\ Cur[i] = "queued" /\ CurMaybe[i] /\ i \in Trash /\ lib[i] = "changed"}
+  /\ skip' = {i \in Steps : eitherEnd /\ Cur[i] = "queued" /\ CurMaybe[i] /\ lib[i] = Target
+                            /\ (i \in Renames \/ (~Undoing /\ i \in Trash))}
   /\ fiber' = "writing"
   /\ UNCHANGED <<status, step, maybe, ustep, umaybe, lib, inflight, eitherEnd, writes, grants, retries>>
 

@@ -55,6 +55,7 @@ import {
   validateTranslation,
   untranslated,
   folderIds,
+  MAX_CHANGES,
   nameOf,
   ProposeInput,
   parentOf,
@@ -89,7 +90,7 @@ import type { Store, StoredRecord } from "../store";
 import { buildTree } from "../library/tree";
 import type { WalkedFile } from "../library/tree";
 import type { DownloadLinksOutput, DownloadLinksResponse, FreeSpaceOutput, LayoutOutput, ListFolderOutput, MediaInfoOutput, SearchFilesOutput } from "../../shared/tools";
-import { planLayout } from "../library/layout";
+import { planLayout, planMediaRenames } from "../library/layout";
 import { planFreeSpace } from "../library/space";
 import { planSubtitles } from "../subtitles/planning";
 import type { OpenSubtitles } from "../subtitles/opensubtitles";
@@ -106,6 +107,7 @@ Who you are:
 - You sort files. You never judge taste or legality.
 
 You can scan, score, list folders, search files (by name, category or MIME type), read a file's media info and make download links; every file you name links to put.io and videos play in the app. You can also change the library, but only through a plan the user approves:
+- For bulk renames in place to 'Title Year 1080p' (actual resolution) or 'Show s01e01' (year only for same-name shows), call plan_media_renames once without listing files. Only use it for matching formats. Report skipped files and why.
 - To make the library work with Plex, Infuse, Jellyfin or Kodi, call plan_layout: it builds the whole plan itself. If the snapshot doesn't show which folders hold movies and shows, ask with ask_user, offering existing top-level folders or new 'Movies' and 'TV Shows'. Afterwards, one line on what it did and how many files it left alone.
 - To fix subtitles put.io or a media server doesn't show, call plan_subtitles: it renames each stray .srt to its video's name and moves it next to the video. One line afterwards; say how many it left alone and why.
 - To translate subtitles, call propose_translation with the videos or folders and the language; a folder covers every video under it, so pass a show or season folder as is. It starts from put.io's English subtitle, or one from OpenSubtitles when put.io has none; at most 30 videos at a time. It leaves out videos it can't translate; name them and say why in one line. When the videos share a folder, as a season's episodes do, offer in the same line to give each its own folder afterwards with plan_subtitles and own_folders: put.io can show one episode's subtitle on another in a shared folder.
@@ -542,9 +544,21 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const publicPlan = (p: StoredRecord) => p.rule ? { ...p.record, rule: p.rule } : p.record;
 
+    let lastProgress = 0;
+
     const saveRecord = (p: StoredRecord) => {
+      const { plan, status } = p.record;
+      const previous = plans.get(plan.id)?.record.status;
       plans.set(p.record.plan.id, p);
       store.savePlan(p);
+
+      if (plan.changes.length > MAX_CHANGES && (status === "applying" || status === "undoing")) {
+        const now = Date.now();
+
+        if (previous === status && now - lastProgress < 1000) return;
+        lastProgress = now;
+      }
+
       broadcast({ type: "plan", record: publicPlan(p) });
     };
 
@@ -687,7 +701,7 @@ export const makeAgent = (deps: AgentDeps) =>
           const replaced = !undoing && first.guards ? changedFolder(listed, first.guards) : undefined;
 
           if (replaced) return yield* finish(`${replaced} changed since approval; preview the rule again`);
-          const present = new Set(listed.map((f) => f.id));
+          const present = new Map(listed.map((f) => [f.id, f.name]));
 
           const trashed = new Set(
             queued.flatMap((s) => {
@@ -755,7 +769,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (change.op === "translate") continue;
 
-            if (trashed.has(step.change)) {
+            if (trashed.has(step.change) || (eitherEnd && step.maybeApplied && change.op === "rename" && present.get(fileId) === change.to)) {
               yield* setStep(step.change, "done");
               continue;
             }
@@ -1174,11 +1188,12 @@ export const makeAgent = (deps: AgentDeps) =>
       title: string,
       result: { changes: ProposeInput["changes"]; skipped: ReadonlyArray<{ path: string; why: string }>; remaining: number },
       nothingToDo: string,
+      source: "standard" | "mediaRenames" = "standard",
     ) => {
       const examples = result.skipped.slice(0, 5);
 
       if (result.changes.length === 0) return JSON.stringify({ error: `${nothingToDo} ${result.skipped.length} left alone.`, examples });
-      const out = validatePlan(snapshot, { title, changes: result.changes }, newId());
+      const out = validatePlan(snapshot, { title, changes: result.changes }, newId(), source);
 
       if ("error" in out) return JSON.stringify(out);
       storePlan(out);
@@ -1229,15 +1244,17 @@ export const makeAgent = (deps: AgentDeps) =>
       effectTool({
         name: "search_files",
         description:
-          "Search the last snapshot by name substring (empty string for none), MIME type substring (empty string for any) and a category: any, junk, never_played, messy_names, large, folders. byMime counts matches per MIME type, the 10 largest types.",
+          "Search the last snapshot by path and MIME substrings ('' for any). total, bytes and byMime (10 largest types) cover all matches. For all items, keep the filters and use nextOffset as offset until nextOffset is null.",
         input: Schema.Struct({
           query: Schema.String,
           mime: Schema.String.annotate({ description: "e.g. 'matroska', 'video/mp4' or ''" }),
           category: Schema.Literals(["any", "junk", "never_played", "messy_names", "large", "folders"]),
           limit: Schema.Finite.annotate({ description: "1 to 100" }),
+          offset: Schema.Finite.annotate({ description: "0 for the first page, then nextOffset" }),
         }),
-        run: ({ query, mime, category, limit }) =>
-          once("search_files", { query, mime, category, limit }, Effect.sync(() => {
+        run: ({ query, mime, category, limit, offset }) =>
+          once("search_files", { query, mime, category, limit, offset }, Effect.sync(() => {
+            if (!Number.isSafeInteger(offset) || offset < 0) return JSON.stringify({ error: "offset must be a nonnegative integer" });
             const here = snapshotHere();
 
             if (Result.isFailure(here)) return here.failure;
@@ -1263,12 +1280,14 @@ export const makeAgent = (deps: AgentDeps) =>
             if (category === "large") rows = rows.filter((f) => f.file_type !== "FOLDER");
 
             rows = rows.toSorted(category === "large" || category === "never_played" ? largestFirst : (a, b) => a.id - b.id);
+            const end = offset + Math.min(100, Math.max(1, Math.floor(limit)));
 
             return JSON.stringify({
               total: rows.length,
               bytes: formatSize(rows.reduce((a, f) => a + (f.file_type === "FOLDER" ? 0 : f.size), 0)),
               byMime: byMime(rows),
-              items: rows.slice(0, Math.min(100, Math.max(1, Math.floor(limit)))).map((f) => ({
+              nextOffset: end < rows.length ? end : null,
+              items: rows.slice(offset, end).map((f) => ({
                 path: f.path,
                 type: f.file_type,
                 mime: mimeOf(f),
@@ -1365,6 +1384,25 @@ export const makeAgent = (deps: AgentDeps) =>
             saveRule(snapshot);
 
             return JSON.stringify({ rule: snapshot.context.id, count: preview.count, size: formatSize(preview.bytes), sample: preview.sample, next: "Proposed. Stop now; the user approves it from the card." });
+          }),
+      }),
+      effectTool({
+        name: "plan_media_renames",
+        description: "Preview one in-place rename plan from the snapshot. Movies: Title Year 1080p using the resolution in the filename. Episodes: Show s01e01, adding the year only for distinct shows sharing a title. Keeps extensions and matching subtitles. Skips uncertain names and collisions.",
+        input: Schema.Struct({
+          within: Schema.String.annotate({ description: "folder path, '' for the whole snapshot" }),
+          media: Schema.Literals(["movies", "episodes", "both"]),
+        }),
+        run: ({ within, media }) =>
+          Effect.gen(function* () {
+            const all = snapshotHere();
+
+            if (Result.isFailure(all)) return all.failure;
+            const result = planMediaRenames(all.success, within, media, yield* Clock.currentTimeMillis);
+
+            if ("error" in result) return JSON.stringify(result);
+
+            return proposeGenerated(all.success, "rename media", result, "No matching files to rename.", "mediaRenames");
           }),
       }),
       effectTool({

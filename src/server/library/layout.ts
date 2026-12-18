@@ -1,5 +1,5 @@
 import { junkFinder, stemOf } from "./audit";
-import { MAX_CHANGES, nameOf, sidecarsOf } from "../plans/changes";
+import { indexSidecars, MAX_CHANGES, nameOf, sidecarsOf } from "../plans/changes";
 import type { ProposeInput } from "../plans/changes";
 import type { WalkedFile } from "./tree";
 
@@ -258,6 +258,113 @@ const normalRoot = (path: string) => {
 
   return parts.length > 0 ? `/${parts.join("/")}` : "";
 };
+
+const renameIdentity = (f: WalkedFile, now: number) => {
+  const parent = parentOf(f.path);
+  const folder = nameOf(parent);
+  const latest = latestYearAt(now);
+  const media = parseMedia(f.name, now, packOf(folder, latest));
+
+  if (media?.kind !== "episode") return media;
+  const season = folder.match(SEASON_FOLDER);
+
+  if (season && Number(season[1]) !== media.season) return null;
+  const year = trailingYear(season ? nameOf(parentOf(parent)) : folder, latest);
+
+  if (!year || showKey(year.before) !== showKey(media.show)) return media;
+
+  return media.year && media.year !== year.value ? null : { ...media, year: year.value };
+};
+
+export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: string, kind: "movies" | "episodes" | "both", now: number): LayoutResult | { error: string } {
+  const root = resolveScope(snapshot, within);
+
+  if ("error" in root) return root;
+  const junk = junkFinder(snapshot);
+  const years = new Map<string, Set<string>>();
+  const occupied = new Map(snapshot.map((f) => [pathKey(f.path), f.id]));
+  const sidecars = indexSidecars(snapshot);
+
+  const videos = snapshot.flatMap((f) => {
+    if (f.file_type !== "VIDEO" || junk(f) || isExtraVideo(f)) return [];
+    const media = renameIdentity(f, now);
+
+    if (media?.kind === "episode" && media.year) {
+      const key = showKey(media.show);
+      years.set(key, (years.get(key) ?? new Set<string>()).add(media.year));
+    }
+
+    return [{ f, media }];
+  });
+
+  const skipped: LayoutResult["skipped"] = [];
+  const candidates: Array<{ f: WalkedFile; to: string; targets: Array<string> }> = [];
+  const claimed = new Set<string>();
+  const collisions = new Set<string>();
+  const encoder = new TextEncoder();
+
+  for (const { f, media } of videos) {
+    if (root.scope && !f.path.startsWith(`${root.scope}/`)) continue;
+    const skip = (why: string) => skipped.push({ path: f.path, why });
+
+    if (!media || !extOf(f.name)) {
+      skip("unclear title, year or episode");
+      continue;
+    }
+
+    if ((kind === "movies" && media.kind !== "movie") || (kind === "episodes" && media.kind !== "episode")) continue;
+    let stem: string;
+
+    if (media.kind === "movie") {
+      const resolutions = [...stemOf(f.name).matchAll(/(?<![a-z0-9])(?:360|480|576|720|1080|1440|2160|4320)p(?![a-z0-9])/gi)];
+      const resolution = resolutions[0]?.[0].toLowerCase();
+
+      if (!resolution || resolutions.length !== 1 || media.part || media.edition || media.ids) {
+        skip("unclear resolution or special version");
+        continue;
+      }
+
+      stem = `${media.title} ${media.year} ${resolution}`;
+    } else {
+      const shared = (years.get(showKey(media.show))?.size ?? 0) > 1;
+
+      if ((shared && !media.year) || media.ids) {
+        skip("unclear show identity");
+        continue;
+      }
+
+      stem = `${media.show}${shared ? ` ${media.year}` : ""} ${episodeToken(media.season, media.first, media.last).toLowerCase()}`;
+    }
+
+    const to = stem + f.name.slice(stemOf(f.name).length);
+
+    if (to === f.name) continue;
+    const group = [f, ...sidecars(f)];
+    const names = group.map((g) => stem + g.name.slice(stemOf(f.name).length));
+    const targets = names.map((name) => pathKey(`${parentOf(f.path)}/${name}`));
+
+    if (names.some((name) => encoder.encode(name).length > MAX_NAME_BYTES) || targets.some((target, i) => occupied.has(target) && occupied.get(target) !== group[i]?.id)) {
+      skip("video or subtitle name too long or already taken");
+      continue;
+    }
+
+    for (const target of targets) {
+      if (claimed.has(target)) collisions.add(target);
+      claimed.add(target);
+    }
+
+    candidates.push({ f, to, targets });
+  }
+
+  const changes = candidates.flatMap(({ f, to, targets }): Array<LayoutChange> => {
+    if (!targets.some((target) => collisions.has(target))) return [{ op: "rename", path: f.path, to }];
+    skipped.push({ path: f.path, why: "multiple files would get the same name" });
+
+    return [];
+  });
+
+  return { changes, skipped, remaining: 0 };
+}
 
 /**
  * A move or rename for every video under `within` that isn't where Plex, Infuse, Jellyfin and Kodi expect it,

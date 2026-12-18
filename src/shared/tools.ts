@@ -43,6 +43,7 @@ export const RuleOutput = Schema.Struct({ rule: Schema.String });
 
 /** `search_files`: matching files, by size for the size-ranked categories, and every match counted by MIME type. */
 export const SearchFilesOutput = Schema.Struct({
+  nextOffset: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   total: Schema.Finite,
   bytes: Schema.String,
   byMime: Schema.Array(Schema.Struct({ mime: Schema.String, count: Schema.Finite, bytes: Schema.String })),

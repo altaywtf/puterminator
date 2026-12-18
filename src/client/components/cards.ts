@@ -315,6 +315,7 @@ const CARDS = {
   propose_translation: proposedPlanCard,
   propose_rule: (h, ctx, _call, output, live) => proposedRuleCard(h, ctx, output, live),
   plan_layout: generatedPlanCard,
+  plan_media_renames: generatedPlanCard,
   plan_subtitles: generatedPlanCard,
   plan_free_space: (h, ctx, _call, output, live) =>
     Option.match(Option.flatMapNullishOr(decodeFreeSpace(output), (o) => (o.plan === null ? null : ctx.plans[o.plan])), {
