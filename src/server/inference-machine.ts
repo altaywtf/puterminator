@@ -18,7 +18,7 @@ export const inferenceRun = (recover: Step, request?: {
     effect: () => Effect.tryPromise({
       try: async () => { await step?.(); },
       catch: (cause) => {
-        failure = new InferenceFailed({ message: cause instanceof Error ? cause.message : "Inference failed", cause });
+        failure ??= new InferenceFailed({ message: cause instanceof Error ? cause.message : "Inference failed", cause });
 
         return failure;
       },
@@ -42,16 +42,14 @@ export const inferenceRun = (recover: Step, request?: {
       recovering: { invoke: { src: "recover", onDone: { target: request ? "checking" : "settled" }, onError: { target: "unresolved" } } },
       checking: { invoke: { src: "reserve", onDone: { target: "streaming" }, onError: { target: "blocked" } } },
       streaming: {
-        invoke: { src: "dispatch", onDone: { target: "reconciling" }, onError: { target: "failed" } },
+        invoke: { src: "dispatch", onDone: { target: "reconciling" }, onError: { target: "reconciling" } },
         on: { STOP: { target: "stopping" } },
       },
-      stopping: { invoke: { src: "cancel", onDone: { target: "interrupted" }, onError: { target: "unresolved" } } },
+      stopping: { invoke: { src: "cancel", onDone: { target: "reconciling" }, onError: { target: "reconciling" } } },
       reconciling: { invoke: { src: "settle", onDone: { target: "settled" }, onError: { target: "unresolved" } } },
       settled: { type: "final" },
       unresolved: { type: "final" },
-      interrupted: { type: "final" },
       blocked: { type: "final" },
-      failed: { type: "final" },
     },
   });
 
@@ -63,5 +61,7 @@ export const inferenceRun = (recover: Step, request?: {
     Effect.ensuring(Effect.sync(() => request?.signal.removeEventListener("abort", stop))),
   );
 
-  if (!result.matches("settled")) return yield* Effect.fail(failure ?? new DOMException("Inference stopped", "AbortError"));
+  if (failure) return yield* failure;
+
+  if (!result.matches("settled") || request?.signal.aborted) return yield* Effect.fail(new DOMException("Inference stopped", "AbortError"));
 }));

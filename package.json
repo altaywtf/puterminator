@@ -25,6 +25,7 @@
     "@anthropic-ai/sdk": "1.21.0",
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
+    "@opencode/ai": "^2.6.3",
     "@opencode/plugin": "^2.6.3",
     "@opencode/sdk": "^2.6.3",
     "@putdotio/sdk": "19.2.0",

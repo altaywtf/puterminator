@@ -16,6 +16,8 @@ const valid = {
   PUTIO_CLIENT_SECRET: "client-secret",
   SESSION_SECRET: "s".repeat(32),
   ANTHROPIC_API_KEY: "sk-test",
+  OPENROUTER_BYOK_ONLY: "true",
+  OPENROUTER_API_KEY: "sk-test-router",
 };
 
 const configFrom = (env: Record<string, string>) =>
@@ -36,6 +38,10 @@ const call = async (env: Record<string, string>, path: string, init?: RequestIni
 };
 
 describe("config", () => {
+  it("requires hosted BYOK for real inference and exempts loopback fakes", async () => {
+    expect(Exit.isFailure(await configFrom({ ...valid, OPENROUTER_BYOK_ONLY: "false" }))).toBe(true);
+    expect(Exit.isSuccess(await configFrom({ ...valid, DEV_FAKE_UPSTREAM: "http://localhost:8788", OPENROUTER_BYOK_ONLY: "false" }))).toBe(true);
+  });
   it("fails Init when a required key is missing, so a deploy cannot drop a live secret", async () => {
     for (const key of Object.keys(valid)) {
       const env = Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));

@@ -18,7 +18,7 @@ pnpm lab                         # every card in every fixture state on :5174/sr
 pnpm verify                      # the gate: typecheck, lint, knip, test, build
 ```
 
-`pnpm dev` runs on :1337 against the real put.io and Anthropic with a local `.env`; `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.
+`pnpm dev` uses real put.io and OpenRouter on :1337. Supply the [required settings](.env.example) from the secret manager. Disable shared capacity for Anthropic in OpenRouter before enabling BYOK. `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.
 
 ## Proof map
 

@@ -50,6 +50,8 @@ const num = Number;
 
 export const month = (now: number) => new Date(now).toISOString().slice(0, 7);
 
+export type PoolHold = { readonly key: string; readonly amount: number };
+
 /** The v1 tables and the Agents SDK state row, unchanged, so adopted Durable Objects keep their data. */
 export const makeStore = (sql: Sql) => {
   sql.exec("CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY NOT NULL, state TEXT)");
@@ -158,7 +160,7 @@ export const makeStore = (sql: Sql) => {
       );
     },
 
-    poolReport: (m: string, user: string, tokens: number): number => {
+    poolReport: (m: string, user: string, tokens: number, hold?: PoolHold, floor = 0): number => sql.transaction(() => {
       sql.exec("DELETE FROM pool_spend WHERE month < ?", m);
       sql.exec(
         "INSERT INTO pool_spend (month, user, tokens) VALUES (?, ?, ?) ON CONFLICT(month, user) DO UPDATE SET tokens = MAX(tokens, excluded.tokens)",
@@ -167,8 +169,15 @@ export const makeStore = (sql: Sql) => {
         tokens,
       );
 
-      return num(sql.exec("SELECT COALESCE(SUM(tokens), 0) AS total FROM pool_spend WHERE month = ?", m)[0]?.total ?? 0);
-    },
+      const id = hold && `hold:${user}:${hold.key}`;
+
+      if (id) sql.exec("DELETE FROM pool_spend WHERE month = ? AND user = ?", m, id);
+      const totals = sql.exec("SELECT SUM(CASE WHEN user LIKE 'hold:%' THEN tokens ELSE 0 END) AS held, SUM(CASE WHEN user LIKE 'hold:%' THEN 0 ELSE tokens END) AS paid FROM pool_spend WHERE month = ?", m)[0];
+
+      if (id && hold.amount > 0) sql.exec("INSERT INTO pool_spend (month,user,tokens) VALUES (?,?,?)", m, id, hold.amount);
+
+      return Math.max(floor, num(totals?.paid ?? 0)) + num(totals?.held ?? 0);
+    }),
 
     plans: (): Array<StoredRecord> =>
       sql.exec("SELECT json FROM plans ORDER BY seq").flatMap((r) => Option.toArray(decodeRecord(str(r.json)))),

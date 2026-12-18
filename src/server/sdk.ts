@@ -3,6 +3,7 @@ import { Plugin } from "@opencode/plugin";
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { Predicate, Schema } from "effect";
 import { MessageParam } from "../shared/contract";
+import { generationID, rejected } from "./router";
 
 const permissions = [{ action: "*", resource: "*", effect: "deny" }] as const;
 const location = { directory: "/" };
@@ -20,7 +21,17 @@ export type Snapshot = {
 export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], dispatch: (body: string, signal: AbortSignal) => Promise<Response>) => {
   const storage = state.storage;
   let host: Promise<OpenCodeWorkerd.Interface> | undefined;
-  const requests = new Map<string, { readonly abort: AbortController; readonly body: string; readonly reply: (response: Response) => void }>();
+
+  type Grant = {
+    readonly abort: AbortController;
+    readonly body: string;
+    readonly reply: (response: Response) => void;
+    readonly identified: PromiseWithResolvers<void>;
+    dispatched: boolean;
+  };
+
+  const requests = new Map<string, Grant>();
+  const active = new Map<string, Grant>();
 
   const route = async (request: Request) => {
     const url = new URL(request.url);
@@ -28,105 +39,130 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     if (url.origin !== "https://api.anthropic.com" || url.pathname !== "/v1/messages" || request.method !== "POST") return new Response(null, { status: 403 });
     const body = decode(await request.text());
     const last: unknown = Array.isArray(body.messages) ? body.messages.at(-1) : null;
-    const key = JSON.stringify(last).match(/grant-[a-f0-9-]{36}/g)?.at(-1);
+
+    const key = JSON.stringify(last)
+      .match(/grant-[a-f0-9-]{36}/g)
+      ?.at(-1);
+
     const grant = key && requests.get(key);
 
     if (!grant || !key || grant.abort.signal.aborted) return new Response(null, { status: 403 });
     requests.delete(key);
-
-    const response = await dispatch(grant.body, grant.abort.signal).catch((cause: unknown) => {
-      grant.reply(new Response(null, { status: 502 }));
-      throw cause;
-    });
-
-    const generation = response.headers.get("x-generation-id");
-
-    if (generation && !grant.abort.signal.aborted) await storage.put("receipt", { key, generation });
-    grant.reply(response.clone());
-
-    return response;
-  };
-
-  const start = () => host ??= OpenCodeWorkerd.create({
-    storage,
-    log: { emit: () => undefined },
-    config: { providers: { anthropic: { settings: { apiKey: "internal" } } } },
-    plugins: [Plugin.define({
-      id: "application-only",
-      async setup(ctx) {
-        await ctx.session.hook("http.request", async (event) => {
-          event.response = event.kind === "generate" ? await route(event.request) : new Response(null, { status: 403 });
-        });
-        await ctx.session.hook("retry", (event) => { event.decision = { retry: false }; });
-        await ctx.tool.transform((tools) => {
-          for (const tool of tools.list()) tools.remove(tool.id);
-        });
-      },
-    })],
-    fetch: async () => new Response(null, { status: 403 }),
-  });
-
-  const migrate = (snapshot: Snapshot, sequence?: number) => state.blockConcurrencyWhile(async () => {
-    const floor = await storage.get<number>("generation") ?? 0;
-
-    if (snapshot.generation < floor) throw new Error("Expired history");
-
-    if (sequence !== undefined) {
-      if (sequence <= (await storage.get<number>("sequence") ?? 0)) throw new Error("Duplicate dispatch");
-      await storage.put("sequence", sequence);
-    }
-
-    const sdk = await start();
-    const id = `ses_puterminator${snapshot.first}`;
-
-    if (await storage.get("thread") === id) return id;
-    const time = { created: Date.now(), updated: Date.now() };
-
-    const messages = snapshot.rows.map((row, index) => {
-      const message = decodeMessage(row);
-
-      const text = Predicate.isString(message.content) ? message.content :
-        message.content.flatMap((block) => block.type === "text" && Predicate.isString(block.text) ? [block.text] : []).join("\n");
-
-      const common = { id: `msg_puterminator${snapshot.first}_${index}`, time: { created: time.created } };
-
-      if (message.role === "user") return { ...common, type: "user", text };
-
-      return { ...common, type: "assistant", agent: "build", model, content: [{ type: "text", text }], finish: "stop", time: { ...common.time, completed: time.created } };
-    });
+    grant.dispatched = true;
 
     try {
-      await sdk.experimental.session.import({
-        info: { id, title: "puterminator", location, projectID: "global", permissions, time, model, cost: 0, tokens },
-        messages, location,
-      });
-    } catch (cause) {
-      await sdk.sessions.get({ sessionID: id }).catch(() => { throw cause; });
+      await storage.put("receipt", { key, generation: null });
+      const response = await dispatch(grant.body, grant.abort.signal);
+      const generation = (await rejected(response)) ? "unused" : await generationID(response);
+      await storage.put("receipt", { key, generation });
+      grant.reply(response.clone());
+
+      return response;
+    } finally {
+      grant.identified.resolve();
     }
+  };
 
-    await storage.put("thread", id);
+  const start = () =>
+    (host ??= OpenCodeWorkerd.create({
+      storage,
+      log: { emit: () => undefined },
+      config: { providers: { anthropic: { settings: { apiKey: "internal" } } } },
+      plugins: [
+        Plugin.define({
+          id: "application-only",
+          async setup(ctx) {
+            await ctx.session.hook("http.request", async (event) => {
+              event.response = event.kind === "generate" ? await route(event.request) : new Response(null, { status: 403 });
+            });
+            await ctx.session.hook("retry", (event) => {
+              event.decision = { retry: false };
+            });
+            await ctx.tool.transform((tools) => {
+              for (const tool of tools.list()) tools.remove(tool.id);
+            });
+          },
+        }),
+      ],
+      fetch: async () => new Response(null, { status: 403 }),
+    }));
 
-    return id;
-  });
+  const migrate = (snapshot: Snapshot, grant?: { key: string; sequence: number }) =>
+    state.blockConcurrencyWhile(async () => {
+      const floor = (await storage.get<number>("generation")) ?? 0;
 
-  const active = new Map<string, AbortController>();
+      if (snapshot.generation < floor) throw new Error("Expired history");
+
+      if (grant) {
+        if (grant.sequence <= ((await storage.get<number>("sequence")) ?? 0)) throw new Error("Duplicate dispatch");
+        await storage.put({ sequence: grant.sequence, receipt: { key: grant.key, generation: "unused" } });
+      }
+
+      const sdk = await start();
+      const id = `ses_puterminator${snapshot.first}`;
+
+      if ((await storage.get("thread")) === id) return id;
+      const time = { created: Date.now(), updated: Date.now() };
+
+      const messages = snapshot.rows.map((row, index) => {
+        const message = decodeMessage(row);
+
+        const text = Predicate.isString(message.content)
+          ? message.content
+          : message.content.flatMap((block) => (block.type === "text" && Predicate.isString(block.text) ? [block.text] : [])).join("\n");
+
+        const common = { id: `msg_puterminator${snapshot.first}_${index}`, time: { created: time.created } };
+
+        if (message.role === "user") return { ...common, type: "user", text };
+
+        return {
+          ...common,
+          type: "assistant",
+          agent: "build",
+          model,
+          content: [{ type: "text", text }],
+          finish: "stop",
+          time: { ...common.time, completed: time.created },
+        };
+      });
+
+      try {
+        await sdk.experimental.session.import({
+          info: { id, title: "puterminator", location, projectID: "global", permissions, time, model, cost: 0, tokens },
+          messages,
+          location,
+        });
+      } catch (cause) {
+        await sdk.sessions.get({ sessionID: id }).catch(() => {
+          throw cause;
+        });
+      }
+
+      await storage.put("thread", id);
+
+      return id;
+    });
 
   const send = async (key: string, body: string, snapshot: Snapshot, sequence: number) => {
-    const sessionID = await migrate(snapshot, sequence);
-    const sdk = await start();
     const abort = new AbortController();
-    active.set(key, abort);
 
     return new Promise<Response>((resolve, reject) => {
-      requests.set(key, { abort, body, reply: resolve });
+      if (active.has(key)) throw new Error("Duplicate dispatch");
+      const grant = { abort, body, reply: resolve, identified: Promise.withResolvers<void>(), dispatched: false };
+      active.set(key, grant);
 
       const run = async () => {
         try {
+          const sessionID = await migrate(snapshot, { key, sequence });
+          const sdk = await start();
+          abort.signal.throwIfAborted();
+          requests.set(key, grant);
           await sdk.sessions.generate({ sessionID, prompt: key }, { signal: abort.signal });
           reject(new Error("No authorized provider dispatch"));
         } catch (cause) {
           reject(cause);
         } finally {
+          grant.identified.resolve();
           requests.delete(key);
           active.delete(key);
         }
@@ -136,22 +172,55 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     });
   };
 
-  const erase = (generation: number) => state.blockConcurrencyWhile(async () => {
-    if ((await storage.get<number>("generation") ?? 0) >= generation) return;
+  const erase = (generation: number) =>
+    state.blockConcurrencyWhile(async () => {
+      if (((await storage.get<number>("generation")) ?? 0) >= generation) return;
 
-    for (const controller of active.values()) controller.abort();
-    requests.clear();
+      for (const grant of active.values()) grant.abort.abort();
+      requests.clear();
 
-    if (host) await (await host).close();
-    host = undefined;
-    await Promise.all([storage.deleteAll(), storage.put("generation", generation)]);
-  });
+      if (host) await (await host).close();
+      host = undefined;
+      const last = await storage.get("receipt");
+      await Promise.all([storage.deleteAll(), storage.put({ generation, receipt: last ?? null })]);
+    });
 
-  const receipt = async (key: string) => {
-    const last = await storage.get<{ key: string; generation: string }>("receipt");
+  const receipt = async (key: string, sequence?: number) =>
+    state.blockConcurrencyWhile(async () => {
+      const last = await storage.get<{ key: string; generation: string | null }>("receipt");
 
-    return last?.key === key ? last.generation : null;
+      const grant = active.get(key);
+
+      if (grant && !grant.abort.signal.aborted && last?.generation === "unused") return null;
+
+      if (last?.key === key) return last.generation;
+
+      if (sequence !== undefined && sequence > ((await storage.get<number>("sequence")) ?? 0)) {
+        await storage.put({ sequence, receipt: { key, generation: "unused" } });
+
+        return "unused";
+      }
+
+      return null;
+    });
+
+  const cancel = async (key: string) => {
+    const grant = active.get(key);
+
+    if (!grant) return;
+
+    if (grant.dispatched) {
+      const timeout = AbortSignal.timeout(5000);
+      await Promise.race([
+        grant.identified.promise,
+        new Promise<void>((resolve) => {
+          timeout.addEventListener("abort", () => resolve(), { once: true });
+        }),
+      ]);
+    }
+
+    grant.abort.abort();
   };
 
-  return { migrate, erase, send, receipt, cancel: (key: string) => active.get(key)?.abort() };
+  return { migrate, erase, send, receipt, cancel };
 };

@@ -198,7 +198,7 @@ describe("a turn", () => {
     expect(t.anthropic.requests).toHaveLength(2);
     expect(t.anthropic.requests[1]?.body.messages).toEqual(history.slice(0, 3));
     const first = t.anthropic.requests[0];
-    expect(first?.headers.get("anthropic-beta")).toBe("server-side-fallback-2026-07-01");
+    expect(first?.headers.get("anthropic-beta") ?? "").not.toContain("server-side-fallback");
     expect(first?.body.tools?.map((x) => [x.name, x.strict])).toEqual([
       ["scan_library", true],
       ["list_folder", true],

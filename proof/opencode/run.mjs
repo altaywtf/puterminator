@@ -89,10 +89,13 @@ try {
   const expected = JSON.stringify([{ id: "msg_puterminator1_0" }, { id: "msg_puterminator1_1" }]);
   assert.deepEqual(await Promise.all([runtime("a/import"), runtime("a/import")]), [expected, expected]);
   assert.equal(await runtime("a/forget"), expected);
+  assert.equal(await runtime("late/recover"), "unused");
+  await assert.rejects(runtime("late/send"), /Duplicate dispatch/);
   assert.equal(dispatched, 0);
   assert.match(await runtime("a/send"), /message_stop/);
   await assert.rejects(runtime("a/send"), /Duplicate dispatch/);
   assert.equal(await runtime("a/erase"), "[]");
+  assert.equal(await runtime("a/receipt"), "gen-workerd");
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(await runtime("b/import"), expected);
   assert.match(await runtime("b/send"), /message_stop/);

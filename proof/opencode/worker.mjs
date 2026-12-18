@@ -13,6 +13,14 @@ export class Runtime extends DurableObject {
 
     if (action === "send") return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), snapshot, 1);
 
+    if (action === "recover") return new Response(await this.sdk.receipt("never-arrived", 1));
+
+    if (action === "receipt") {
+      const { key } = await this.ctx.storage.get("receipt");
+
+      return new Response(await this.sdk.receipt(key, 1));
+    }
+
     if (action === "erase") await this.sdk.erase(1);
 
     if (action === "forget") await this.ctx.storage.delete("thread");

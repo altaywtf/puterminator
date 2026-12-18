@@ -27,6 +27,7 @@ export type AppConfig = {
   readonly auth: AuthConfig | null;
   readonly anthropicApiKey: Redacted.Redacted<string>;
   readonly routerKey: Redacted.Redacted<string> | null;
+  readonly paused: boolean;
   readonly model: string;
   /** Each user's monthly credits. */
   readonly monthlyCredits: number;
@@ -70,7 +71,9 @@ export const readRouter = Effect.gen(function* () {
   const devUpstream = Option.getOrNull(yield* Config.schema(DevUpstream, "DEV_FAKE_UPSTREAM").pipe(Config.option));
   const byok = yield* Config.Boolean("OPENROUTER_BYOK_ONLY").pipe(Config.withDefault(false));
   const key = yield* Config.option(Config.Redacted("OPENROUTER_API_KEY"));
-  const routerKey = byok && !devUpstream ? Option.getOrThrow(Option.filter(key, (k) => Schema.is(Secret)(Redacted.value(k)))) : null;
+
+  if (!devUpstream && !byok) return yield* Effect.die(new Error("Set OPENROUTER_BYOK_ONLY=true for hosted inference"));
+  const routerKey = devUpstream ? null : Option.getOrThrowWith(Option.filter(key, (k) => Schema.is(Secret)(Redacted.value(k))), () => new Error("Set OPENROUTER_API_KEY for hosted inference"));
 
   return { devUpstream, routerKey };
 });
@@ -86,6 +89,7 @@ export const readConfig = Effect.gen(function* () {
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
   const anthropicApiKey = yield* Config.Redacted("ANTHROPIC_API_KEY");
   const { routerKey, devUpstream } = yield* readRouter;
+  const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
   const model = yield* Config.String("MODEL").pipe(Config.withDefault("claude-sonnet-5-5"));
   const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(300));
   const poolBudgetCredits = yield* Config.Int("POOL_BUDGET_CREDITS").pipe(Config.withDefault(19_000));
@@ -107,7 +111,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, anthropicApiKey, routerKey, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, anthropicApiKey, routerKey, paused, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

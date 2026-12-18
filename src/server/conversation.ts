@@ -1678,6 +1678,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     return {
       state: () => state,
+      refreshCredits: refreshCredits.pipe(Effect.asVoid),
       connected: () => deps.background("refresh", refreshStaleSnapshot),
       greeting: (): Array<ServerEvent> => {
         const lib = library();

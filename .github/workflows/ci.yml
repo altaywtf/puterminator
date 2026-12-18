@@ -80,6 +80,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENROUTER_BYOK_ONLY: ${{ vars.OPENROUTER_BYOK_ONLY }}
+          INFERENCE_PAUSED: ${{ vars.INFERENCE_PAUSED || 'false' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           PUTIO_CLIENT_ID: ${{ secrets.PUTIO_CLIENT_ID }}
           PUTIO_CLIENT_SECRET: ${{ secrets.PUTIO_CLIENT_SECRET }}
