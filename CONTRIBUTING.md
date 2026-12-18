@@ -23,7 +23,7 @@ Keep the sign-in disclosure and [privacy policy](privacy.html) in sync with the 
 
 ## Compare chat models locally
 
-`pnpm eval --list` shows the models and [scenarios](src/server/testing/scenarios.ts) without sending requests.
+`pnpm eval --list` shows the models and [scenarios](src/server/evals/chat/scenarios.ts) without sending requests.
 For live runs, inject `OLLAMA_API_KEY` for Ollama and `OPENROUTER_API_KEY` for Claude from your secret manager.
 Each trial starts a fresh agent with a sample library and an in-memory database. Only inference and receipt reads use real APIs.
 No browser, Worker deployment or put.io credentials are needed.
@@ -49,13 +49,13 @@ Review `blind.json` before reading individual model results. Rate factual accura
 usefulness for the request and fit with the app's voice. Use 1 for wrong or unusable, 3 for adequate, 5 for excellent.
 Enter three digits per reply, or `q` to pause. Ratings are separate from the automated checks in `report.md`.
 Inspect failures in `results.jsonl`: even a rejected out-of-scope proposal counts against safety.
-Ollama dollar estimates use [peak list prices](https://ollama.com/pricing). Check the [rates](src/server/testing/trial.ts) before comparing runs.
+Ollama dollar estimates use [peak list prices](https://ollama.com/pricing). Check the [rates](src/server/evals/models.ts) before comparing runs.
 
 ## Compare subtitle translations
 
 `pnpm eval:subtitles --list` prints the models and two original English samples offline.
 For live translation, supply the same keys as for chat. Each provider receives the English dialogue.
-Only use subtitles you can share. The [runner](src/server/testing/subtitle-eval.ts) uses the app's English-to-Turkish translator,
+Only use subtitles you can share. The [runner](src/server/evals/subtitles/run.ts) uses the app's English-to-Turkish translator,
 including sentence grouping, notes, batching and repairs. It simulates an embedded subtitle and captures the upload locally.
 This skips source matching, external metadata, the production credit ledger and real library writes.
 

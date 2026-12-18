@@ -1,8 +1,8 @@
 import { Config, Effect, Option, Record, Redacted, Schema } from "effect";
 import { DEFAULT_MONTHLY_CREDITS } from "../shared/credits";
 import { DevUpstream } from "./dev";
-import { OLLAMA_MODEL } from "./ollama";
-import type { OpenSubtitlesCredentials } from "./opensubtitles";
+import { OLLAMA_MODEL } from "./inference/ollama";
+import type { OpenSubtitlesCredentials } from "./subtitles/opensubtitles";
 
 const Secret = Schema.String.check(
   Schema.makeFilter((s: string) => {

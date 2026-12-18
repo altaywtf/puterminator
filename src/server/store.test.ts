@@ -1,10 +1,10 @@
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers";
 import { Cause, Effect, Exit, Logger, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
-import { activityMachine } from "./activity-machine";
+import { activityMachine } from "./chat/activity-machine";
 import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, RECOVERY_CALLBACK, reportPool, RULE_CALLBACK } from "./agent";
-import { planMachine } from "./plan-machine";
-import { ruleMachine } from "./rule-machine";
+import { planMachine } from "./plans/plan-machine";
+import { ruleMachine } from "./rules/rule-machine";
 import { makeStore } from "./store";
 import { memorySql } from "./testing/sqlite";
 

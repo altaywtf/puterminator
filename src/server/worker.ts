@@ -6,8 +6,8 @@ import Puterminator, { Inference } from "./agent";
 import { readConfig } from "./config";
 import { upstreamFetch } from "./dev";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Worker wires route dependencies here
-import { FeedbackFailed, makeHandler } from "./routes";
-import type { RouteDeps } from "./routes";
+import { FeedbackFailed, makeHandler } from "./http/routes";
+import type { RouteDeps } from "./http/routes";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 
 const PUBLIC_ORIGIN = "https://puterminator.com";

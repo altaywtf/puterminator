@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 const Finding = Schema.Struct({ path: Schema.String, size: Schema.Finite, why: Schema.String });
 
-/** The `scan_library` tool result, as `audit()` in src/server/audit.ts returns it. The score card decodes it. */
+/** The `scan_library` tool result, as `audit()` in src/server/library/audit.ts returns it. The score card decodes it. */
 export const Audit = Schema.Struct({
   at: Schema.String,
   rootName: Schema.String,

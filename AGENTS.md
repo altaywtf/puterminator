@@ -25,8 +25,8 @@ pnpm verify                      # the gate: typecheck, lint, knip, test, build
 | Change | Proof |
 | --- | --- |
 | Docs, copy, lint config | `pnpm verify` |
-| Scoring rules, credits, plan validation, apply and undo | Vitest at the owner's boundary: [`audit.test.ts`](src/server/audit.test.ts), [`credits.test.ts`](src/server/credits.test.ts), [`conversation.test.ts`](src/server/conversation.test.ts) against the fakes in [`src/server/testing`](src/server/testing) |
-| Tools, turns, routes | [`conversation.test.ts`](src/server/conversation.test.ts), [`routes.test.ts`](src/server/routes.test.ts) |
+| Scoring rules, credits, plan validation, apply and undo | Vitest at the owner's boundary: [`audit.test.ts`](src/server/library/audit.test.ts), [`credits.test.ts`](src/server/inference/credits.test.ts), [`conversation.test.ts`](src/server/chat/conversation.test.ts) against the fakes in [`src/server/testing`](src/server/testing) |
+| Tools, turns, routes | [`conversation.test.ts`](src/server/chat/conversation.test.ts), [`routes.test.ts`](src/server/http/routes.test.ts) |
 | Cards and visuals | `pnpm lab`, plus [`verify-puterminator`](.agents/skills/verify-puterminator/SKILL.md) at 375px wide for anything a phone shows |
 | User journeys: turns, plans, links, sign-in | [`verify-puterminator`](.agents/skills/verify-puterminator/SKILL.md) |
 | Plan run engine | [`verify-plan-runs`](.agents/skills/verify-plan-runs/SKILL.md), plus Vitest |
@@ -37,7 +37,7 @@ Iterate on root Vitest suites with `pnpm test -- --since-last-run`, then finish 
 
 ## Hazards
 
-- The frozen Durable Object, alarm, and SQLite names tested in [`store.test.ts`](src/server/store.test.ts) and [`routes.test.ts`](src/server/routes.test.ts) hold live users' data and pending alarms; renaming them strands both.
+- The frozen Durable Object, alarm, and SQLite names tested in [`store.test.ts`](src/server/store.test.ts) and [`routes.test.ts`](src/server/http/routes.test.ts) hold live users' data and pending alarms; renaming them strands both.
 - Every Anthropic request is charged, stopped ones included, before the next one starts; the shared budget only holds if no path skips the pool.
 - A plan snapshot never resumes a run: a run cut off by eviction settles as interrupted on the next activation, and plans saved before the machine load from `record.status`.
 - History is append-only; editing a stored message breaks thinking signatures and the prompt cache.

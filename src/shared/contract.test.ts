@@ -1,7 +1,7 @@
 import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { audit } from "../server/audit";
-import { buildTree } from "../server/tree";
+import { audit } from "../server/library/audit";
+import { buildTree } from "../server/library/tree";
 import { Audit } from "./audit";
 import { AgentState, ClientFrame, ServerFrame } from "./contract";
 import type { ServerEvent } from "./contract";

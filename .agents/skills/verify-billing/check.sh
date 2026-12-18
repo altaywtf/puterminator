@@ -13,5 +13,5 @@ if [[ $status != 12 ]] || ! grep -q 'Invariant SettleOnce is violated' "$out/red
 fi
 npx --yes everystate@0.4.13 -config "$model/Billing.cfg" "$model/Billing.tla" | tee "$out/green.log"
 if [[ ${1:-} != --model-only ]]; then
-  pnpm test src/server/router.test.ts src/server/credits.test.ts | tee "$out/code.log"
+  pnpm test src/server/inference/router.test.ts src/server/inference/credits.test.ts | tee "$out/code.log"
 fi

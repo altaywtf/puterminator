@@ -27,12 +27,12 @@ flowchart LR
 
 Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDITS` ([`config.ts`](../src/server/config.ts)); 1 credit is 1 cent of model cost.
 
-- Before each request, [`router.ts`](../src/server/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. Missing final usage blocks further inference for that user.
-- For Ollama, require [final stream usage](../src/server/ollama.ts) matched to the grant. Aggregate quota changes cannot settle a request. For OpenRouter, require the matching generation's final BYOK receipt, including both costs and a finish or cancellation.
+- Before each request, [`router.ts`](../src/server/inference/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. Missing final usage blocks further inference for that user.
+- For Ollama, require [final stream usage](../src/server/inference/ollama.ts) matched to the grant. Aggregate quota changes cannot settle a request. For OpenRouter, require the matching generation's final BYOK receipt, including both costs and a finish or cancellation.
 - If [recovery](../src/server/agent.ts) leaves a hold unresolved, match the pending grant and sequence to the SDK dispatch record. Release only on proof the grant was unused or the provider definitively rejected it. Preserve the original billing month. If the generation ID is missing, request provider evidence. Keep the hold until verified. Never replay the request, charge the hold amount, or clear pending storage by hand.
 - An operator-approved exception in `inference_review` retains the grant, sequence, month and generation across deletion. Its shared reservation still counts against that month. New turns use separate grants. A 499 or a missing receipt cannot establish the final charge.
 - Use `INFERENCE_PAUSED=true` to stop imports and requests during recovery. Redeploy a revision that registers `inference-recovery` and can erase SDK history. Earlier revisions can strand alarms or leave data behind.
-- [`credits.ts`](../src/server/credits.ts) decides: under the pace line, run; past it, paused until the line catches up; past the budget or the user's own cap, out until the 1st.
+- [`credits.ts`](../src/server/inference/credits.ts) decides: under the pace line, run; past it, paused until the line catches up; past the budget or the user's own cap, out until the 1st.
 - If the pool doesn't answer, new work is refused. Keep the OpenRouter key's monthly limit inclusive of BYOK. [`console-spend.ts`](../scripts/console-spend.ts) adds the cutover month's direct spend to the key's monthly charges.
 
 ## A turn
@@ -74,7 +74,7 @@ stateDiagram-v2
   undone --> undoing: retry failed steps
 ```
 
-- [`plan-machine.ts`](../src/server/plan-machine.ts) owns these states and invokes the step runner; its snapshot is saved with the plan. [`activity-machine.ts`](../src/server/activity-machine.ts) allows one run at a time, and none during a turn.
+- [`plan-machine.ts`](../src/server/plans/plan-machine.ts) owns these states and invokes the step runner; its snapshot is saved with the plan. [`activity-machine.ts`](../src/server/chat/activity-machine.ts) allows one run at a time, and none during a turn.
 - A run applies the changes one at a time, in order (a move may also create folders and rename), then rescans. Each write is sent once: a lost response could mean put.io already applied it, so the step is marked "may have happened" and undo reverses it too.
 - Trash goes to put.io's trash. With trash off in the account, trash steps fail instead of deleting for good.
 
@@ -95,7 +95,7 @@ stateDiagram-v2
   paused --> previewed: preview again
 ```
 
-- [`rule-machine.ts`](../src/server/rule-machine.ts) owns these states; each run is an ordinary plan, so stop, retry, undo and the receipt work as above. Only a fresh preview, approved again, restarts a paused rule.
+- [`rule-machine.ts`](../src/server/rules/rule-machine.ts) owns these states; each run is an ordinary plan, so stop, retry, undo and the receipt work as above. Only a fresh preview, approved again, restarts a paused rule.
 - One durable alarm per rule (`Alchemy.makeCallback` on the Durable Object's native alarm) wakes it at the due time. Delivery is at least once, so `DUE` for any time but the next due one is ignored.
 
 ## Durable Object storage

@@ -1,8 +1,8 @@
 import { Option, Schema } from "effect";
 import { PlanRecord } from "../shared/actions";
 import { AgentState, Folder, initialAgentState, MessageParam } from "../shared/contract";
-import { FolderGuards } from "./rules";
-import type { WalkedFile } from "./tree";
+import { FolderGuards } from "./rules/rules";
+import type { WalkedFile } from "./library/tree";
 
 type SqlValue = string | number | null;
 

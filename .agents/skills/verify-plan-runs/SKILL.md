@@ -25,17 +25,17 @@ description: Model-check the plan run engine (apply, stop, retry, undo, eviction
 
 Covered code, last confirmed against commit `b3892da`, is mapped in [`references/mapping.md`](references/mapping.md).
 
-[`plan-machine.test.ts`](../../../src/server/plan-machine.test.ts) checks the machine allows exactly the model's status transitions. Change it with the model.
+[`plan-machine.test.ts`](../../../src/server/plans/plan-machine.test.ts) checks the machine allows exactly the model's status transitions. Change it with the model.
 
 See what changed since the sync commit:
 
 ```bash
-git diff 89c1a7e -- src/server/conversation.ts src/server/plan-machine.ts src/server/rule-machine.ts src/server/changes.ts src/server/putio.ts src/server/agent.ts src/server/store.ts
+git diff 89c1a7e -- src/server/chat/conversation.ts src/server/plans/plan-machine.ts src/server/rules/rule-machine.ts src/server/plans/changes.ts src/server/library/putio.ts src/server/agent.ts src/server/store.ts
 ```
 
 The change touches the verification when a hunk lands in a function in [`references/mapping.md`](references/mapping.md).
 
-Synced at `89c1a7e`. Check new callers and alarm wiring outside this list too. Pair the model with `pnpm test src/server/conversation.test.ts` for authorization expiry, stale receipts, early alarms and replaced folders. See [browser verification](../verify-puterminator/SKILL.md) for the click through the receipt.
+Synced at `89c1a7e`. Check new callers and alarm wiring outside this list too. Pair the model with `pnpm test src/server/chat/conversation.test.ts` for authorization expiry, stale receipts, early alarms and replaced folders. See [browser verification](../verify-puterminator/SKILL.md) for the click through the receipt.
 
 ## Run it
 
@@ -62,6 +62,6 @@ Move the sync commit in `Does a change touch it?` forward only after confirming 
 
 ## Scope
 
-- One plan, 3 steps, 2 of them trash, at most 2 retries; one rule, 4 due times, 3 previews. `RuleRuns` leaves out a receipt retry after the run settled (the code pauses an active rule when one fails, in `settleRuleRun`), and treats the stored alarm as always armed for `nextAt`: alarm storage commits apart from the rule, so a crash can only skip a due time, which `ruleDue` re-arms on the next delivery. Runs on two plans at once are left out: the `plans` region of [`activity-machine.ts`](../../../src/server/activity-machine.ts) keeps them apart, and `RUN_ENDED` goes out only once the runner has exited and its plan is saved as settled.
+- One plan, 3 steps, 2 of them trash, at most 2 retries; one rule, 4 due times, 3 previews. `RuleRuns` leaves out a receipt retry after the run settled (the code pauses an active rule when one fails, in `settleRuleRun`), and treats the stored alarm as always armed for `nextAt`: alarm storage commits apart from the rule, so a crash can only skip a due time, which `ruleDue` re-arms on the next delivery. Runs on two plans at once are left out: the `plans` region of [`activity-machine.ts`](../../../src/server/chat/activity-machine.ts) keeps them apart, and `RUN_ENDED` goes out only once the runner has exited and its plan is saved as settled.
 - A 4xx from put.io means the write did not happen. A lost response or a stopped or evicted request may or may not have landed.
 - Left out: translate steps (parallel uploads, subtitle ids saved after the upload), the video-then-subtitle ordering in `failedVideos`, folder creation inside a move, unticked changes, and the snapshot rescans themselves. A pass says nothing about those paths.

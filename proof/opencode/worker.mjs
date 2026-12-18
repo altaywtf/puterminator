@@ -2,11 +2,11 @@ import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { Plugin } from "@opencode/plugin";
 import { DurableObject } from "cloudflare:workers";
 import { Effect, Redacted } from "effect";
-import { signSession, socketSessions, verifySession } from "../../src/server/session.ts";
+import { signSession, socketSessions, verifySession } from "../../src/server/http/session.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root for the isolated workerd object
 import { makeStore } from "../../src/server/store.ts";
-import { inferenceHost, sdkCall } from "../../src/server/sdk.ts";
-import { gateway } from "../../src/server/router.ts";
+import { inferenceHost, sdkCall } from "../../src/server/inference/sdk.ts";
+import { gateway } from "../../src/server/inference/router.ts";
 
 export class Connections extends DurableObject {
   store = makeStore({

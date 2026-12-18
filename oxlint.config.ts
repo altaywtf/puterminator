@@ -30,7 +30,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["scripts/**", "src/server/testing/**", "src/client/agent/agent.ts"],
+      files: ["scripts/**", "src/server/testing/**", "src/server/evals/**", "src/client/agent/agent.ts"],
       rules: { "no-console": "off" },
     },
     {
@@ -46,11 +46,11 @@ export default defineConfig({
       rules: { "effecttsgo/return-effect-in-gen": "off" },
     },
     {
-      files: ["src/server/user-agent.ts"],
+      files: ["src/server/http/user-agent.ts"],
       rules: { "effecttsgo/lazy-effect": "off" },
     },
     {
-      files: ["src/server/runner.ts"],
+      files: ["src/server/inference/runner.ts"],
       rules: { "effecttsgo/abort-controller-in-effect": "off" },
     },
   ],

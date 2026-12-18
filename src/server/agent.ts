@@ -8,19 +8,19 @@ import { CREDIT_TOKENS, ServerFrame } from "../shared/contract";
 import type { ServerEvent } from "../shared/contract";
 import { readConfig, readRouter } from "./config";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object wires the agent's dependencies here
-import { makeAgent, PoolUnavailable } from "./conversation";
-import type { AgentDeps } from "./conversation";
+import { makeAgent, PoolUnavailable } from "./chat/conversation";
+import type { AgentDeps } from "./chat/conversation";
 import { upstreamFetch } from "./dev";
-import { consoleFloor } from "./credits";
+import { consoleFloor } from "./inference/credits";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object builds the OpenSubtitles client from config
-import { makeOpenSubtitles } from "./opensubtitles";
+import { makeOpenSubtitles } from "./subtitles/opensubtitles";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object builds the TMDB client from config
-import { makeTmdb } from "./tmdb";
-import { modelLayer } from "./runner";
-import { inferenceHost, sdkCall } from "./sdk";
-import { SESSION_COOKIE, socketSessions, verifySession } from "./session";
-import type { Snapshot } from "./sdk";
-import { gateway, router } from "./router";
+import { makeTmdb } from "./subtitles/tmdb";
+import { modelLayer } from "./inference/runner";
+import { inferenceHost, sdkCall } from "./inference/sdk";
+import { SESSION_COOKIE, socketSessions, verifySession } from "./http/session";
+import type { Snapshot } from "./inference/sdk";
+import { gateway, router } from "./inference/router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
 import { makeStore } from "./store";
 import type { PoolHold, Sql } from "./store";
