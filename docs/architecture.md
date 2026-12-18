@@ -1,6 +1,6 @@
 # Architecture
 
-puterminator is a chat agent for one person's put.io library: a Cloudflare Worker routes each signed-in user to their own Durable Object, which runs the Claude tool loop against put.io and streams the conversation to the browser.
+puterminator is a chat agent for one person's put.io library: a Cloudflare Worker routes each signed-in user to their own Durable Object, which runs the tool loop against put.io and streams the conversation to the browser.
 
 ## Request flow
 
@@ -13,7 +13,8 @@ flowchart LR
   W -- OAuth code exchange --> P[put.io API]
   D -- "@putdotio/sdk" --> P
   D -- "OpenCode ai.loop (runner.ts)" --> I[Per-user Inference object]
-  I -- "one-use grant" --> C[OpenRouter BYOK]
+  I -- "chat" --> O[DeepSeek on Ollama Cloud]
+  I -- "subtitle translation" --> C[Claude Haiku via OpenRouter BYOK]
   D -- "poolReport(month, total)" --> L[Durable Object Puterminator named pool]
   D --- S[(SQLite in the Durable Object: store.ts)]
 ```
@@ -26,8 +27,9 @@ flowchart LR
 
 Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDITS` ([`config.ts`](../src/server/config.ts)); 1 credit is 1 cent of model cost.
 
-- Before each request, [`router.ts`](../src/server/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. A final BYOK receipt replaces the hold with actual spend, including provider fees. Missing receipts block further inference for that user.
-- If [recovery](../src/server/agent.ts) leaves a hold unresolved, match the pending grant and sequence to the SDK dispatch record. Release only on proof the grant was unused or the provider definitively rejected it. To settle, require the matching generation's final BYOK receipt, including both costs and a finish or cancellation. Preserve the original billing month. If the generation ID is missing, request provider evidence. Keep the hold until verified. Never replay the request, charge the hold amount, or clear pending storage by hand.
+- Before each request, [`router.ts`](../src/server/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. Missing final usage blocks further inference for that user.
+- For Ollama, require [final stream usage](../src/server/ollama.ts) matched to the grant. Aggregate quota changes cannot settle a request. For OpenRouter, require the matching generation's final BYOK receipt, including both costs and a finish or cancellation.
+- If [recovery](../src/server/agent.ts) leaves a hold unresolved, match the pending grant and sequence to the SDK dispatch record. Release only on proof the grant was unused or the provider definitively rejected it. Preserve the original billing month. If the generation ID is missing, request provider evidence. Keep the hold until verified. Never replay the request, charge the hold amount, or clear pending storage by hand.
 - An operator-approved exception in `inference_review` retains the grant, sequence, month and generation across deletion. Its shared reservation still counts against that month. New turns use separate grants. A 499 or a missing receipt cannot establish the final charge.
 - Use `INFERENCE_PAUSED=true` to stop imports and requests during recovery. Redeploy a revision that registers `inference-recovery` and can erase SDK history. Earlier revisions can strand alarms or leave data behind.
 - [`credits.ts`](../src/server/credits.ts) decides: under the pace line, run; past it, paused until the line catches up; past the budget or the user's own cap, out until the 1st.
@@ -39,13 +41,13 @@ Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDI
 sequenceDiagram
   participant B as Browser
   participant D as Durable Object
-  participant C as OpenRouter via Inference
+  participant C as Ollama Cloud via Inference
   participant P as put.io
   B->>D: send {text, folder}
   D->>D: append user message + <context>
   loop until end_turn, ask_user, or credits stop it
     D->>C: messages (append-only history)
-    C-->>D: streamed thinking, text, tool_use
+    C-->>D: streamed text, tool_use
     D-->>B: partial frames
     D->>P: tool reads (scan, download links)
     D->>D: tool results; snapshot reads from SQLite

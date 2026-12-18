@@ -88,6 +88,8 @@ jobs:
         run: node scripts/console-spend.ts >> "$GITHUB_ENV"
       - name: Deploy
         env:
+          MODEL: deepseek-v4.1-flash:1214
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
           DO_NOT_TRACK: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -104,6 +106,7 @@ jobs:
           UNLIMITED_USERS: ${{ vars.UNLIMITED_USERS }}
         run: |
           test "$OPENROUTER_BYOK_ONLY" = true
+          test -n "$OLLAMA_API_KEY"
           test -n "$OPENROUTER_API_KEY"
           pnpm exec alchemy deploy --stage prod --yes
       - name: Check deployed assets and public configuration

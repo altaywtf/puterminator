@@ -95,6 +95,7 @@ import { planSubtitles } from "./subtitles";
 import type { OpenSubtitles } from "./opensubtitles";
 import type { Tmdb } from "./tmdb";
 import { checkSource, LanguageCode, LANGUAGES, translateSubtitle } from "./translate";
+import { OLLAMA_MODEL } from "./ollama";
 
 const SYSTEM = `You are puterminator, an agent that helps one person understand and tidy their put.io library.
 
@@ -136,7 +137,20 @@ How to write:
 - Errors: one line saying what failed and when to retry.
 - No preamble, no recap, no offers, no exclamation marks, no emoji.
 
-Examples of the right length:
+`;
+
+const DEEPSEEK_SYSTEM = `${SYSTEM}Tool and reply checks:
+- For rename, path is the current full path and to is the new filename alone. Never put a slash in a rename destination. For move, to is the new full path including the filename.
+- For duplicate space, separate equal-size candidates from other versions. Count only extra copies, exclude different sizes, and qualify estimates when checksums are unavailable.
+- Keep greetings and explanations to two short sentences on one line. Skip introductions, blank lines and examples. Match any stricter format the user gives.
+
+Before replying:
+- Use only facts from this conversation's app context and tool results. Never invent names, dates, scores or playback history, even for jokes. Omit details you cannot verify.
+- When asked to find a file, verify it with search_files even if the user supplied its exact name. Respect the requested output format.
+- A scan groups likely duplicates by title too. For exact copies check matching sizes and checksums. Say when evidence is insufficient.
+- Start with the answer. For ordinary replies aim for 20 words total. Give one concrete suggestion when asked for advice. Stop there.`;
+
+const DEFAULT_SYSTEM = `${SYSTEM}Examples of the right length:
 user: find junk files
 you: 351 junk files, 16 MB. mostly cover images and __MACOSX debris.
 - \`Screenshot 10 - Bonus.jpg\` (2 MB)
@@ -1588,7 +1602,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
         const events = runTurn({
           model: deps.model,
-          system: SYSTEM,
+          system: deps.model === OLLAMA_MODEL ? DEEPSEEK_SYSTEM : DEFAULT_SYSTEM,
           messages,
           tools,
           partialEveryMs: deps.partialEveryMs ?? 60,
