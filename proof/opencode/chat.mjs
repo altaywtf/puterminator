@@ -23,9 +23,15 @@ function check(ok, stage) {
   if (!ok) throw new Error(stage);
 }
 
+const prompt = (filename, format) => `Read-only check: ${filename} — use search_files once with that exact filename as query, category any and no MIME filter. ${format} No other tools or changes.`;
+const count = "Reply only with the match count.";
+const digits = "Return the match count as a single decimal integer. Digits only, no punctuation, words or Markdown.";
+
 function verify(messages, filename = marker) {
   const [question, request, result, answer] = messages;
-  check(question?.role === "user" && question.content[0].text.includes(filename), "fresh prompt");
+  const prior = filename !== marker;
+  const formats = prior ? [count, digits] : [digits];
+  check(question?.role === "user" && formats.some((format) => question.content[0].text === prompt(filename, format)), "fresh prompt");
   const calls = request.content.filter((block) => block.type === "tool_use");
   const call = calls[0];
   check(request.role === "assistant" && calls.length === 1 && call.name === "search_files" && call.input.query === filename && call.input.category === "any" && call.input.mime === "", "one exact search");
@@ -33,7 +39,13 @@ function verify(messages, filename = marker) {
   check(result.role === "user" && result.content.length === 1 && output.type === "tool_result" && output.tool_use_id === call.id && !output.is_error, "matching result");
   const search = JSON.parse(output.content);
   check(search.total === 0 && Array.isArray(search.items) && search.items.length === 0, "empty search");
-  check(answer.role === "assistant" && !answer.content.some((block) => block.type === "tool_use") && answer.content.filter((block) => block.type === "text").map((block) => block.text).join("").trim() === "0", "final reply");
+  check(answer.role === "assistant" && !answer.content.some((block) => block.type === "tool_use"), "no further tools");
+  const text = answer.content.filter((block) => block.type === "text").map((block) => block.text).join("").trim();
+  const reply = text === "0" ? "exact" : !text ? "empty" : /^["'`*_]*0["'`*_]*(?: matches?| results?| files?)?[.!]?$/i.test(text) ? "formatted zero" : "other";
+
+  if (prior) report.previousReply = reply;
+  else report.reply = reply;
+  check(reply === "exact" || (prior && reply === "formatted zero"), "final reply");
 }
 
 let browser;
@@ -89,7 +101,7 @@ try {
   const charges = () => new Set(events.flatMap((event) => event.type === "state" && event.state.credits.used > used ? [event.state.credits.used] : []));
   report.stage = "send once";
   const started = performance.now();
-  await composer.fill(`Read-only check: ${marker} — use search_files once with that exact filename as query, category any and no MIME filter. Reply only with the match count. No other tools or changes.`);
+  await composer.fill(prompt(marker, digits));
   await page.getByRole("button", { name: "send", exact: true }).click();
   report.stage = "idle after both receipts";
   await until(() => !state().busy && charges().size >= 2, AbortSignal.timeout(120_000));
