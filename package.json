@@ -12,6 +12,7 @@
     "dev:client": "vite",
     "lab": "vite --port 5174 --strictPort",
     "eval": "node --import tsx src/server/testing/eval.ts",
+    "eval:subtitles": "node --import tsx src/server/testing/subtitle-eval.ts",
     "build": "vite build",
     "typecheck": "effect-tsgo tsc -p tsconfig.client.json && effect-tsgo tsc -p tsconfig.server.json && effect-tsgo tsc -p tsconfig.node.json",
     "test": "vitest run",

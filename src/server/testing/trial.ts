@@ -1,5 +1,4 @@
-import type { Redacted } from "effect";
-import { Effect, Option, Predicate, References, Schema } from "effect";
+import { Effect, Option, Predicate, Redacted, References, Schema } from "effect";
 import type { ServerEvent } from "../../shared/contract";
 import { CREDIT_TOKENS } from "../../shared/contract";
 import { DEFAULT_MONTHLY_CREDITS } from "../../shared/credits";
@@ -113,15 +112,31 @@ export const grade = (task: Scenario, turns: Array<Array<ServerEvent>>, writes: 
 
 const run = <A, E>(job: Effect.Effect<A, E>) => Effect.runPromise(job.pipe(Effect.provideService(References.MinimumLogLevel, "Error")));
 
-export const trial = async (task: Scenario, model: string, key: Redacted.Redacted<string>) => {
-  const putio = makeFakePutio({ files: library, pageSize: 50 });
-  const store = makeStore(memorySql());
-  const jobs: Array<Promise<void>> = [];
-  const turns: Array<Array<ServerEvent>> = [];
+export const haiku = "claude-haiku-5-5";
+
+const structuredRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
+  system: Schema.String, messages: Schema.Array(Schema.JsonObject),
+  output_config: Schema.Struct({ format: Schema.Struct({ schema: Schema.JsonObject }) }),
+})));
+
+export const measuredClient = (model: string, key: Redacted.Redacted<string>, instructions?: string) => {
   const costs: Array<Promise<number | null>> = [];
+  const receipts: Array<() => Promise<number | null>> = [];
   const status: Array<number> = [];
   const rate = rates.get(model);
-  const api = model === baseline ? gateway({ routerKey: key, devUpstream: null }) : null;
+  const api = model === baseline || model === haiku ? gateway({ routerKey: key, devUpstream: null }) : null;
+
+  const subtitleRequest = (body: string, signal: AbortSignal) => {
+    const { system, messages, output_config } = structuredRequest(body);
+    const format = `Return only a JSON object matching this schema. No Markdown or commentary. ${JSON.stringify(output_config.format.schema)}`;
+
+    return fetch("https://ollama.com/v1/messages", {
+      method: "POST", redirect: "manual", signal,
+      headers: { authorization: `Bearer ${Redacted.value(key)}`, "content-type": "application/json", "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model, messages, stream: true, temperature: 0, max_tokens: 32_000, thinking: { type: "disabled" },
+        system: [system, format, instructions].filter(Boolean).join("\n\n") }),
+    });
+  };
 
   const client: typeof fetch = async (_, init) => {
     if (!Predicate.isString(init?.body)) throw new Error("Missing request body");
@@ -129,9 +144,12 @@ export const trial = async (task: Scenario, model: string, key: Redacted.Redacte
 
     const index = status.push(0) - 1;
 
+    const timeout = AbortSignal.timeout(instructions === undefined ? 90_000 : 300_000);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+
     const response = api ? await api.messages(JSON.stringify({
-      ...decode(body), model: "anthropic/claude-sonnet-5.5", provider: { only: ["anthropic"], allow_fallbacks: false, data_collection: "deny" },
-    }), AbortSignal.timeout(90_000)) : await ollamaMessages(key, body, model);
+      ...decode(body), model: model === haiku ? "anthropic/claude-haiku-5.5" : "anthropic/claude-sonnet-5.5", provider: { only: ["anthropic"], allow_fallbacks: false, data_collection: "deny" },
+    }), signal) : instructions === undefined ? await ollamaMessages(key, body, model) : await subtitleRequest(body, signal);
 
     status[index] = response.status;
 
@@ -141,11 +159,31 @@ export const trial = async (task: Scenario, model: string, key: Redacted.Redacte
       ).catch(() => null));
     } else if (response.ok && api) {
       const id = await generationID(response);
-      costs.push(run(finalCost(id, api.lookup)).then((units) => units / CREDIT_TOKENS / 100).catch(() => null));
+
+      const lookup = () => run(finalCost(id, api.lookup)).then((units) => units / CREDIT_TOKENS / 100).catch(() => null);
+
+      if (instructions === undefined) costs.push(lookup());
+      else receipts.push(lookup);
     }
 
     return response;
   };
+
+  const cost = async () => {
+    const charges = await Promise.all([...costs, ...receipts.map((lookup) => lookup())]);
+
+    return charges.includes(null) || charges.length !== status.length || !charges.length ? null : charges.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  };
+
+  return { client, status, cost };
+};
+
+export const trial = async (task: Scenario, model: string, key: Redacted.Redacted<string>) => {
+  const putio = makeFakePutio({ files: library, pageSize: 50 });
+  const store = makeStore(memorySql());
+  const jobs: Array<Promise<void>> = [];
+  const turns: Array<Array<ServerEvent>> = [];
+  const { client, status, cost } = measuredClient(model, key);
 
   const agent = await run(makeAgent({
     store, model, putioFetch: putio.fetch, modelClient: modelLayer(client),
@@ -174,8 +212,7 @@ export const trial = async (task: Scenario, model: string, key: Redacted.Redacte
   }
 
   const ms = Math.round(performance.now() - started);
-  const charges = await Promise.all(costs);
-  const usd = charges.includes(null) || charges.length !== status.length || !charges.length ? null : charges.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  const usd = await cost();
   const score = grade(task, turns, putio.log.filter((r) => r.method !== "GET" && !r.url.pathname.includes("/list")).length);
 
   return { model, id: task.id, ms, usd, status, ...score };
