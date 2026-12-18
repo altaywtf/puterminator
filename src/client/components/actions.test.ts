@@ -1,6 +1,26 @@
 import { expect, it } from "vitest";
 import { reviewPlan } from "./actions";
 
+it("groups seasons across folders and keeps subtitles with an excluded show", () => {
+  const plan = {
+    id: "p",
+    title: "rename media",
+    media: { shows: { c1: "Anvor", c2: "Anvor", c3: "Anvor 2011" }, skipped: [], totalSkipped: 0 },
+    changes: [
+      { id: "c1", op: "rename", path: "/one/a.mkv", to: "Anvor s01e01.mkv", bytes: 0 },
+      { id: "c1s1", op: "rename", path: "/one/a.en.srt", to: "Anvor s01e01.en.srt", bytes: 0 },
+      { id: "c2", op: "rename", path: "/two/b.mkv", to: "Anvor s02e01.mkv", bytes: 0 },
+      { id: "c3", op: "rename", path: "/one/c.mkv", to: "Anvor 2011 s01e01.mkv", bytes: 0 },
+      { id: "c4", op: "rename", path: "/one/d.mkv", to: "Haze 1995 720p.mkv", bytes: 0 },
+    ],
+  } as const;
+
+  const review = reviewPlan({ expanded: ["plan.p.hunkoff.show:Anvor"] }, plan);
+  expect(review.hs.map((group) => group.title)).toEqual(["Anvor", "Anvor 2011", "movies"]);
+  expect(review.exclude).toEqual(["c1", "c1s1", "c2"]);
+  expect(reviewPlan({ expanded: ["plan.p.off.c1"] }, plan).exclude).toEqual(["c1", "c1s1"]);
+});
+
 it("leaves the wrapper and its contents untouched when its group is excluded", () => {
   const plan = {
     id: "p",

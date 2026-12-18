@@ -32,8 +32,8 @@ export const isPlayable = (n: Node) => has(n, FileFlag.video) && isRegular(n);
 
 /** A sunk mono block, like terminal output; diffs, listings and the score report all sit in one.
     `last` ends the card with it, so a card with nothing under its output has no empty strip. */
-export const term = (h: H, children: Array<El>, last = false) =>
-  h.div.class(`-mx-5 grid overflow-x-auto border-t border-line bg-sunk py-2 font-mono text-mono leading-[1.7] max-[480px]:-mx-4 ${last ? "-mb-4" : "border-b"}`).children(children);
+export const term = (h: H, children: Array<El>, last = false, scroll = false) =>
+  h.div.class(`-mx-5 grid overflow-x-auto border-t border-line bg-sunk ${scroll ? "max-h-[46dvh] overflow-y-auto" : "py-2"} font-mono text-mono leading-[1.7] max-[480px]:-mx-4 ${last ? "-mb-4" : "border-b"}`).children(children);
 
 const nameLink = (h: H, n: Node, cls = "") => {
   const text = isFolder(n) ? `${n.name}/` : n.name;

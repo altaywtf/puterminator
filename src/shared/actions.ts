@@ -15,7 +15,16 @@ export const Change = Schema.Struct({
 export type Change = typeof Change.Type;
 
 /** A proposed set of changes; nothing happens until the user applies it. */
-export const Plan = Schema.Struct({ id: Schema.String, title: Schema.String, changes: Schema.Array(Change) });
+export const Plan = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  changes: Schema.Array(Change),
+  media: Schema.optionalKey(Schema.Struct({
+    shows: Schema.Record(Schema.String, Schema.String),
+    skipped: Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.String })),
+    totalSkipped: Schema.Int,
+  })),
+});
 
 export type Plan = typeof Plan.Type;
 

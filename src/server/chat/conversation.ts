@@ -1140,15 +1140,36 @@ export const makeAgent = (deps: AgentDeps) =>
       title: string,
       result: { changes: ProposeInput["changes"]; skipped: ReadonlyArray<{ path: string; why: string }>; remaining: number },
       nothingToDo: string,
-      source: "standard" | "mediaRenames" = "standard",
+      showByPath?: ReadonlyMap<string, string>,
     ) => {
       const examples = result.skipped.slice(0, 5);
 
       if (result.changes.length === 0) return JSON.stringify({ error: `${nothingToDo} ${result.skipped.length} left alone.`, examples });
-      const out = validatePlan(snapshot, { title, changes: result.changes }, newId(), source);
+      const out = validatePlan(snapshot, { title, changes: result.changes }, newId(), showByPath ? "mediaRenames" : "standard");
 
       if ("error" in out) return JSON.stringify(out);
-      storePlan(out);
+
+      if (showByPath) {
+        const shows: Record<string, string> = {};
+
+        for (const c of out.plan.changes) {
+          const show = showByPath.get(c.path);
+
+          if (show) shows[c.id] = show;
+        }
+
+        const encoder = new TextEncoder();
+        let budget = 64 * 1024;
+
+        const end = result.skipped.findIndex((s) => {
+          budget -= encoder.encode(JSON.stringify(s)).length;
+
+          return budget < 0;
+        });
+
+        const media = { shows, skipped: end < 0 ? result.skipped : result.skipped.slice(0, end), totalSkipped: result.skipped.length };
+        storePlan({ ...out, plan: { ...out.plan, media } });
+      } else storePlan(out);
 
       return JSON.stringify({ plan: out.plan.id, changes: out.plan.changes.length, skipped: result.skipped.length, remaining: result.remaining, examples } satisfies LayoutOutput);
     };
@@ -1354,7 +1375,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if ("error" in result) return JSON.stringify(result);
 
-            return proposeGenerated(all.success, "rename media", result, "No matching files to rename.", "mediaRenames");
+            return proposeGenerated(all.success, "rename media", result, "No matching files to rename.", result.shows);
           }),
       }),
       effectTool({

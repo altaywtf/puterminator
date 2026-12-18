@@ -411,6 +411,18 @@ const ScrollTreeNode = Command.make("ScrollTreeNode", { args: { id: Schema.Finit
   ),
 );
 
+const ScrollMediaGroup = Command.make("ScrollMediaGroup", { args: { key: Schema.String } }, ({ key }) =>
+  afterRender.pipe(
+    Effect.andThen(Effect.sync(() => {
+      const group = document.getElementById(key);
+      const list = group?.parentElement;
+
+      if (group && list) list.scrollTop += group.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
+    })),
+    Effect.as(Component.noop),
+  ),
+);
+
 const STICK_TO_BOTTOM_PX = 160;
 let previousScrollHeight = 0;
 
@@ -506,7 +518,12 @@ export const update = AppDef.update({
   FailedFrame: ($, { error, unsent }) =>
     $.evolve({ error, sending: false, stopping: false, draft: (d) => (d === "" && unsent !== null ? unsent : d) }),
   RestoredGroup: ($, { keys }) => $.evolve({ expanded: (ks) => ks.filter((k) => !keys.includes(k)) }),
-  ToggledStep: ($, { key }) => $.evolve({ expanded: (ks) => (ks.includes(key) ? ks.filter((k) => k !== key) : [...ks, key]) }),
+  ToggledStep: ($, { key }) => {
+    const opening = !$.model.expanded.includes(key);
+    const next = $.evolve({ expanded: (ks) => opening ? [...ks, key] : ks.filter((k) => k !== key) });
+
+    return opening && key.startsWith("media.") ? next.run(ScrollMediaGroup.make({ key })) : next;
+  },
   ReceivedLibrary: ($, { library }) => $.evolve({ library }),
   ReceivedPlan: ($, { record }) => $.evolve({ plans: (ps) => ({ ...ps, [record.plan.id]: record }) }),
   ReceivedRule: ($, { rule }) => $.evolve({ rules: (rs) => ({ ...rs, [rule.id]: rule }) }),

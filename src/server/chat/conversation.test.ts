@@ -1043,6 +1043,10 @@ describe("plans", () => {
     expect(t.toolOutput("names")).not.toContain("Sevenfold");
     const { plan } = planOf(t);
     expect(t.store.plans()).toHaveLength(1);
+    const media = t.store.plans()[0]?.record.plan.media;
+    expect(media?.shows.c1).toBe("Sevenfold");
+    expect(media?.totalSkipped).toBe(4);
+    expect(media?.skipped.map((s) => s.path)).toContain("/Alvex.1979.mkv");
     expect(plan.changes.map((c) => c.to)).toEqual(expect.arrayContaining([
       "Sevenfold s01e01.mkv", "Sevenfold s01e500.mkv", "Haze 1995 1080p.MKV", "Haze 1995 1080p.en.srt", "Anvor 1981 s01e01.mkv", "Anvor 2011 s01e01.mkv",
     ]));

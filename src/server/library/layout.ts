@@ -276,12 +276,13 @@ const renameIdentity = (f: WalkedFile, now: number) => {
   return media.year && media.year !== year.value ? null : { ...media, year: year.value };
 };
 
-export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: string, kind: "movies" | "episodes" | "both", now: number): LayoutResult | { error: string } {
+export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: string, kind: "movies" | "episodes" | "both", now: number): (LayoutResult & { shows: Map<string, string> }) | { error: string } {
   const root = resolveScope(snapshot, within);
 
   if ("error" in root) return root;
   const junk = junkFinder(snapshot);
   const years = new Map<string, Set<string>>();
+  const shows = new Map<string, string>();
   const occupied = new Map(snapshot.map((f) => [pathKey(f.path), f.id]));
   const sidecars = indexSidecars(snapshot);
 
@@ -320,7 +321,7 @@ export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: st
       const resolution = resolutions[0]?.[0].toLowerCase();
 
       if (!resolution || resolutions.length !== 1 || media.part || media.edition || media.ids) {
-        skip("unclear resolution or special version");
+        skip(!resolution ? "no recognized resolution in the filename" : resolutions.length > 1 ? "multiple resolutions in the filename" : "the new name would lose a part, edition or media ID");
         continue;
       }
 
@@ -329,11 +330,13 @@ export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: st
       const shared = (years.get(showKey(media.show))?.size ?? 0) > 1;
 
       if ((shared && !media.year) || media.ids) {
-        skip("unclear show identity");
+        skip(media.ids ? "the new name would lose a show ID" : "shows share this title and the year is missing");
         continue;
       }
 
-      stem = `${media.show}${shared ? ` ${media.year}` : ""} ${episodeToken(media.season, media.first, media.last).toLowerCase()}`;
+      const label = `${media.show}${shared ? ` ${media.year}` : ""}`;
+      shows.set(f.path, label);
+      stem = `${label} ${episodeToken(media.season, media.first, media.last).toLowerCase()}`;
     }
 
     const to = stem + f.name.slice(stemOf(f.name).length);
@@ -363,7 +366,7 @@ export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: st
     return [];
   });
 
-  return { changes, skipped, remaining: 0 };
+  return { changes, skipped, remaining: 0, shows };
 }
 
 /**

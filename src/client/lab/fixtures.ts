@@ -229,6 +229,20 @@ export const undos: Array<[string, Run, Array<string>]> = [
 ];
 
 export const plans: Array<[string, Plan, Array<string>]> = [
+  ["media renames", {
+    id: "media",
+    title: "rename media",
+    media: {
+      shows: { c1: "Anvor", c2: "Anvor" },
+      skipped: [{ path: "/Movies/Haze.1995.mkv", why: "no recognized resolution in the filename" }],
+      totalSkipped: 1,
+    },
+    changes: [
+      { id: "c1", op: "rename", path: "/Series/Anvor.S01E01.720p.mkv", to: "Anvor s01e01.mkv", bytes: 0 },
+      { id: "c2", op: "rename", path: "/Series/Anvor.S02E01.720p.mkv", to: "Anvor s02e01.mkv", bytes: 0 },
+      { id: "c3", op: "rename", path: "/Movies/Alvex.1979.1080p.mkv", to: "Alvex 1979 1080p.mkv", bytes: 0 },
+    ],
+  }, ["plan.media.off.c1"]],
   ["proposed", { id: "d1", title: "clean up Downloads", changes: cleanup }, []],
   ["two lines and a folder left out", { id: "d2", title: "clean up Downloads", changes: cleanup }, ["plan.d2.off.t0c", "plan.d2.off.r1", `plan.d2.hunkoff.${FILMS_DL[2]?.dir}`]],
   [

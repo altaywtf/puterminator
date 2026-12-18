@@ -71,17 +71,19 @@ type Hunk = { key: string; title: string; changes: Array<Change> };
 
 const hunks = (plan: Plan): Array<Hunk> => {
   const folders = new Set(plan.changes.map((c) => parentOf(c.path)));
-  const byDir = new Map<string, Array<Change>>();
+  const groups = new Map<string, Hunk>();
 
   for (const c of plan.changes) {
-    const dir = folders.has(c.path) ? c.path : parentOf(c.path);
-    const group = byDir.get(dir);
+    const show = plan.media?.shows[videoOf(c)];
+    const title = plan.media ? show ?? "movies" : folders.has(c.path) ? c.path : parentOf(c.path);
+    const key = plan.media ? (show ? `show:${show}` : "movies") : title;
+    const group = groups.get(key);
 
-    if (group) group.push(c);
-    else byDir.set(dir, [c]);
+    if (group) group.changes.push(c);
+    else groups.set(key, { key, title, changes: [c] });
   }
 
-  return [...byDir].map(([dir, changes]) => ({ key: dir, title: dir, changes }));
+  return [...groups.values()];
 };
 
 const hunkOffKey = (plan: Plan, hunk: Hunk) => `plan.${plan.id}.hunkoff.${hunk.key}`;
@@ -135,30 +137,81 @@ export const reviewPlan = (ctx: Ctx, plan: Plan) => {
   return { hs, picked, exclude: plan.changes.filter((c) => !selected.has(c)).map((c) => c.id) };
 };
 
+const mediaGroup = (h: H, ctx: Ctx, plan: Plan, hk: Hunk, checkbox: El, selected: number) => {
+  const key = `media.${plan.id}.${hk.changes[0]?.id}`;
+  const open = on(ctx, key);
+  const sample = hk.changes.find((c) => lineOn(ctx, plan, hk, c)) ?? hk.changes[0];
+  const count = selected === hk.changes.length ? fmt(selected) : `${fmt(selected)}/${fmt(hk.changes.length)}`;
+
+  return h.div.id(key).class("grid min-w-0 border-b border-line last:border-0").children(
+    h.div.class("sticky top-0 z-10 flex bg-sunk").children(
+      checkbox,
+      h.button.attr("type", "button").attr("aria-expanded", open ? "true" : "false").attr("aria-label", `${hk.title}, ${count} selected`)
+        .class("grid min-h-11 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-2 pe-4 text-start hover:bg-hover")
+        .on("click", toggle(key)).children(
+          h.span.class(`truncate ${selected ? "text-accent" : "text-fg-4 line-through"}`).children(hk.title),
+          h.span.class("text-fg-3 tabular-nums").children(count),
+          h.span.attr("aria-hidden", "true").class("text-fg-3").children(open ? "▾" : "▸"),
+          ...(!open && sample ? [h.span.class("col-span-3 truncate text-fg-3").children(`→ ${sample.to}`)] : []),
+        ),
+    ),
+    ...(open ? hk.changes.flatMap((c, i) => {
+      const folder = parentOf(c.path);
+      const previous = hk.changes[i - 1];
+
+      return [
+        ...(!previous || parentOf(previous.path) !== folder ? [h.div.class("px-3 py-1 text-fg-3 [overflow-wrap:anywhere]").children(folder)] : []),
+        diffChange(h, ctx, plan, hk, c),
+      ];
+    }) : []),
+  );
+};
+
+const skippedFiles = (h: H, ctx: Ctx, plan: Plan): Array<El> => {
+  const media = plan.media;
+
+  if (!media?.totalSkipped) return [];
+  const key = `media.${plan.id}.skipped`;
+  const open = on(ctx, key);
+
+  return [h.div.id(key).class("grid min-w-0").children(
+    h.button.attr("type", "button").attr("aria-expanded", open ? "true" : "false").on("click", toggle(key))
+      .class("sticky top-0 flex min-h-11 items-center justify-between bg-sunk px-4 text-fg-2 hover:bg-hover")
+      .children(`${fmt(media.totalSkipped)} skipped`, h.span.attr("aria-hidden", "true").children(open ? "▾" : "▸")),
+    ...(open ? media.skipped.map((s) => h.div.class("grid gap-0.5 px-4 py-2 [overflow-wrap:anywhere]").children(s.path, h.span.class("text-fg-3").children(s.why))) : []),
+    ...(open && media.totalSkipped > media.skipped.length ? [h.span.class("px-4 text-fg-3").children(`showing ${fmt(media.skipped.length)} of ${fmt(media.totalSkipped)}`)] : []),
+  )];
+};
+
 export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
   const { hs, picked, exclude } = reviewPlan(ctx, plan);
-  const stat = statLine(picked);
+  const stat = plan.media ? `${fmt(picked.length)} of ${fmt(plan.changes.length)} selected` : statLine(picked);
 
   return panel(h, "plan", live, [
     h.div.attr("data-plan-review", plan.id).class("grid gap-1").children(
       cardHead(h, plan.title, `${fmt(hs.length)} ${hs.length === 1 ? "group" : "groups"}`),
-      h.span.class("text-meta text-fg-3").children("uncheck a folder or change to leave it out."),
+      h.span.class("text-meta text-fg-3").children(plan.media ? "open a group to review individual renames." : "uncheck a folder or change to leave it out."),
     ),
     term(
       h,
-      hs.map((hk) => {
+      [...hs.map((hk) => {
         const off = on(ctx, hunkOffKey(plan, hk));
         const selected = hk.changes.filter((c) => lineOn(ctx, plan, hk, c)).length;
         const partial = selected > 0 && selected < hk.changes.length;
         const checked = selected > 0 ? "true" : "false";
 
         const header = h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", partial ? "mixed" : checked)
-          .class(`grid min-h-8 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-1.5 text-start transition-colors duration-160 hover:bg-hover max-[480px]:min-h-11 ${off ? "text-fg-4 line-through" : "text-accent/80"}`)
+          .attr("aria-label", plan.media ? `include ${hk.title}` : undefined)
+          .class(plan.media ? "grid min-h-11 w-11 place-items-center hover:bg-hover" : `grid min-h-8 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-1.5 text-start transition-colors duration-160 hover:bg-hover max-[480px]:min-h-11 ${off ? "text-fg-4 line-through" : "text-accent/80"}`)
           .on("click", !off && !selected ? Message.RestoredGroup({ keys: hk.changes.map((c) => offKey(plan, c.id)) }) : toggle(hunkOffKey(plan, hk)))
-          .children(mark(h, selected > 0, partial), folderLabel(h, hk.title));
+          .children(mark(h, selected > 0, partial), ...(plan.media ? [] : [folderLabel(h, hk.title)]));
+
+        if (plan.media) return mediaGroup(h, ctx, plan, hk, header, selected);
 
         return h.div.class("grid").children(header, hk.changes.map((c) => diffChange(h, ctx, plan, hk, c)));
-      }),
+      }), ...skippedFiles(h, ctx, plan)],
+      false,
+      !!plan.media,
     ),
     h.div.class("flex flex-wrap items-center justify-between gap-x-4 gap-y-3").children(h.span.class("font-mono text-mono text-fg-3").children(picked.length === 0 ? "nothing to apply" : stat), h.span.class("flex items-center gap-2").children(h.button.attr("type", "button").class("btn btn-sm max-[480px]:min-h-11 border-transparent text-fg-2").on("click", Message.ClickedDiscard({ plan: plan.id })).children("discard"), runButton(h, ctx, "apply", Message.ClickedApply({ plan: plan.id, exclude }), true, picked.length === 0))),
   ]);
