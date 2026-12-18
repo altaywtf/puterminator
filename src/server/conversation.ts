@@ -240,6 +240,7 @@ export interface AgentDeps {
   readonly pool: (month: string, tokens: number) => Effect.Effect<number, PoolUnavailable>;
   readonly unlimitedUsers?: ReadonlyArray<string>;
   readonly anthropic: Layer.Layer<AnthropicClient>;
+  readonly inference?: { readonly erase: (generation: number) => Effect.Effect<void> };
   /** Sends to every open socket. */
   readonly broadcast: (event: ServerEvent) => void;
   /** Closes every open socket. */
@@ -364,6 +365,7 @@ export const makeAgent = (deps: AgentDeps) =>
     });
 
     const charge = (m: string, tokens: number) => {
+      if (deps.inference) return;
       store.charge(m, tokens);
       dirty = true;
 
@@ -1754,8 +1756,12 @@ export const makeAgent = (deps: AgentDeps) =>
       }),
       deleteData: frames.withPermits(1)(Effect.gen(function* () {
         if (!isIdle(activity.getSnapshot())) return false;
+
+        const generation = sessionGen() + 1;
         epoch++;
-        store.deleteUserData(month(yield* Clock.currentTimeMillis));
+        store.deleteUserData(month(yield* Clock.currentTimeMillis), deps.inference ? generation : undefined);
+
+        if (!deps.inference) store.setSecret("session_gen", String(generation));
 
         yield* Effect.forEach(actorScopes.values(), (own) => Scope.close(own, Exit.void), { discard: true });
         actorScopes.clear();
@@ -1765,7 +1771,6 @@ export const makeAgent = (deps: AgentDeps) =>
         ruleSnapshots.clear();
         snapshots.clear();
         runIds.clear();
-        store.setSecret("session_gen", String(sessionGen() + 1));
         plans.clear();
         thumbs.clear();
         last = null;
@@ -1773,6 +1778,11 @@ export const makeAgent = (deps: AgentDeps) =>
         deps.disconnect();
 
         for (const id of alarmIds) yield* Effect.exit(alarms.cancel(id));
+
+        if (deps.inference) {
+          yield* deps.inference.erase(generation);
+          store.finishErasure(generation);
+        }
 
         return true;
       })),

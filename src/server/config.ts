@@ -26,6 +26,7 @@ export type AppConfig = {
   /** null when a sign-in secret is invalid: every route but /api/me fails closed. */
   readonly auth: AuthConfig | null;
   readonly anthropicApiKey: Redacted.Redacted<string>;
+  readonly routerKey: Redacted.Redacted<string> | null;
   readonly model: string;
   /** Each user's monthly credits. */
   readonly monthlyCredits: number;
@@ -65,6 +66,15 @@ const validateAuth = (raw: { readonly [K in keyof typeof AuthFields]: string }) 
     return auth;
   });
 
+export const readRouter = Effect.gen(function* () {
+  const devUpstream = Option.getOrNull(yield* Config.schema(DevUpstream, "DEV_FAKE_UPSTREAM").pipe(Config.option));
+  const byok = yield* Config.Boolean("OPENROUTER_BYOK_ONLY").pipe(Config.withDefault(false));
+  const key = yield* Config.option(Config.Redacted("OPENROUTER_API_KEY"));
+  const routerKey = byok && !devUpstream ? Option.getOrThrow(Option.filter(key, (k) => Schema.is(Secret)(Redacted.value(k)))) : null;
+
+  return { devUpstream, routerKey };
+});
+
 /**
  * Read in the Worker's construction phase: each key becomes a secret binding on deploy. A missing
  * key fails Init, so a deploy without it stops instead of deleting the live secret; a present but
@@ -75,6 +85,7 @@ export const readConfig = Effect.gen(function* () {
   const PUTIO_CLIENT_SECRET = yield* Config.Redacted("PUTIO_CLIENT_SECRET");
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
   const anthropicApiKey = yield* Config.Redacted("ANTHROPIC_API_KEY");
+  const { routerKey, devUpstream } = yield* readRouter;
   const model = yield* Config.String("MODEL").pipe(Config.withDefault("claude-sonnet-5-5"));
   const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(300));
   const poolBudgetCredits = yield* Config.Int("POOL_BUDGET_CREDITS").pipe(Config.withDefault(19_000));
@@ -89,7 +100,6 @@ export const readConfig = Effect.gen(function* () {
   );
 
   const tmdbToken = Option.getOrNull(yield* Config.option(Config.Redacted("TMDB_READ_TOKEN")));
-  const devUpstream = Option.getOrNull(yield* Config.schema(DevUpstream, "DEV_FAKE_UPSTREAM").pipe(Config.option));
 
   const auth = yield* validateAuth({
     PUTIO_CLIENT_ID,
@@ -97,7 +107,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, anthropicApiKey, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, anthropicApiKey, routerKey, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

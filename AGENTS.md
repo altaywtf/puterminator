@@ -4,8 +4,8 @@ puterminator is a chat agent for one person's put.io library, live at <https://p
 
 ## Skills
 
-- Effect code: read `node_modules/effect/AGENTS.md` first, then `node_modules/effect/src`. Keep the pinned `effect` version.
-- Work whose named states matter (resume, stop, retry, inspect) is an XState machine built with `setupEffect`, its side effects in declared `createEffectLogic` actors. Everything else stays plain Effect. Read the pinned `node_modules/xstate` and `node_modules/@xstate/effect` sources first; `xstate`, `@xstate/effect` and `effect` move together.
+- Effect code: read `node_modules/effect/AGENTS.md` first, then `node_modules/effect/src`.
+- Work whose named states matter (resume, stop, retry, inspect) is an XState machine built with `setupEffect`, its side effects in declared `createEffectLogic` actors. Everything else stays plain Effect. Read the installed `node_modules/xstate` and `node_modules/@xstate/effect` sources first; check their peers and Alchemy's when updating Effect.
 - Proving behaviour in the browser: [`verify-puterminator`](.agents/skills/verify-puterminator/SKILL.md) drives an isolated `dev:fake` instance and captures proof.
 - Plan runs (apply, stop, retry, undo): [`verify-plan-runs`](.agents/skills/verify-plan-runs/SKILL.md) model-checks them with TLA+.
 

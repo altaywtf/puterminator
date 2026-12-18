@@ -12,6 +12,7 @@ const ROOT = execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "--sho
 const RUNS = join(ROOT, ".verify");
 const CURRENT = join(RUNS, "current");
 const STORAGE = join(ROOT, ".alchemy/local/puterminator-Puterminator");
+const INFERENCE = join(ROOT, ".alchemy/local/puterminator-Inference");
 const CLI = join(ROOT, "node_modules/.bin/playwright-cli");
 const PORTLESS_STATE = process.env.PORTLESS_STATE_DIR ?? join(homedir(), ".portless");
 const PORTLESS_CA = join(PORTLESS_STATE, "ca.pem");
@@ -163,6 +164,10 @@ const stopTree = async (root: number) => {
 };
 
 const restoreStorage = (run: Run) => {
+  const inference = join(runDir(run.id), "inference");
+
+  if (existsSync(inference) || run.pid > 0) rmSync(INFERENCE, { recursive: true, force: true });
+  if (existsSync(inference)) renameSync(inference, INFERENCE);
   const stash = join(runDir(run.id), "stash");
 
   if (existsSync(stash)) {
@@ -197,6 +202,7 @@ const up = async () => {
   symlinkSync(dir, CURRENT);
 
   try {
+    if (existsSync(INFERENCE)) renameSync(INFERENCE, join(dir, "inference"));
     if (existsSync(STORAGE)) {
       renameSync(STORAGE, join(dir, "stash"));
       run = { ...run, stashed: true };

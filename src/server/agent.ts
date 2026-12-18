@@ -2,9 +2,9 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import { Cause, Effect, Predicate, Schema } from "effect";
-import { ServerFrame } from "../shared/contract";
+import { CREDIT_TOKENS, ServerFrame } from "../shared/contract";
 import type { ServerEvent } from "../shared/contract";
-import { readConfig } from "./config";
+import { readConfig, readRouter } from "./config";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object wires the agent's dependencies here
 import { makeAgent, PoolUnavailable } from "./conversation";
 import type { AgentDeps } from "./conversation";
@@ -15,6 +15,9 @@ import { makeOpenSubtitles } from "./opensubtitles";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object builds the TMDB client from config
 import { makeTmdb } from "./tmdb";
 import { anthropicLayer } from "./runner";
+import { inferenceHost } from "./sdk";
+import type { Snapshot } from "./sdk";
+import { gateway, router } from "./router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
 import { makeStore } from "./store";
 import type { Sql } from "./store";
@@ -53,11 +56,32 @@ export const backgroundRunner = Effect.gen(function* () {
     run(effect.pipe(Effect.tapCause((cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`background ${operation} failed`, cause))));
 });
 
+class Inference extends Cloudflare.DurableObject<Inference>()(
+  "Inference",
+  Effect.map(Cloudflare.DurableObjectState, (state) =>
+    Effect.gen(function* () {
+      const config = yield* readRouter.pipe(Effect.orDie);
+
+      const upstream = gateway(config);
+
+      const runtime = inferenceHost(state.raw, upstream?.messages ?? (() => Promise.reject(new Error("Inference disabled"))));
+
+      return {
+        migrate: (snapshot: Snapshot) => Effect.promise(() => runtime.migrate(snapshot)),
+        erase: (generation: number) => Effect.promise(() => runtime.erase(generation)),
+        receipt: (key: string) => Effect.promise(() => runtime.receipt(key)),
+        send: (key: string, body: string, snapshot: Snapshot, sequence: number) => Effect.promise(() => runtime.send(key, body, snapshot, sequence)),
+        cancel: (key: string) => Effect.sync(() => runtime.cancel(key)),
+      };
+    })),
+) {}
+
 export default class Puterminator extends Cloudflare.DurableObject<Puterminator>()(
   DO_CLASS_NAME,
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState;
     const agents = yield* Cloudflare.DurableObjectScope;
+    const inference = yield* Inference;
 
     return Effect.gen(function* () {
       const config = yield* readConfig.pipe(Effect.orDie);
@@ -70,22 +94,53 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       };
 
       const store = makeStore(sql);
+      const sdk = inference.getByName(raw.id.toString());
       const runtime = yield* RuntimeContext;
       const runBackground = yield* backgroundRunner;
       let ruleDue: (rule: string, due: number) => Effect.Effect<void> = () => Effect.void;
       const dueRule = yield* Alchemy.makeCallback(RULE_CALLBACK, (job: { readonly rule: string; readonly due: number }) => ruleDue(job.rule, job.due));
       const scheduled = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie, Effect.asVoid);
 
+      const pool = (m: string, tokens: number) => reportPool(agents.getByName(POOL_NAME), m, raw.id.toString(), tokens);
+      const run = Effect.runPromiseWith(yield* Effect.context<never>());
+
+      const upstream = gateway(config);
+      const erase = (generation: number) => sdk.erase(generation).pipe(Effect.tap(() => Effect.sync(() => store.finishErasure(generation))));
+
+      const recover = Effect.suspend(() => {
+        const generation = store.secret("inference_erase");
+
+        return generation === null ? Effect.void : erase(Number(generation));
+      });
+
+      yield* recover;
+
+      const transport = upstream && router({
+        store,
+        budget: config.poolBudgetCredits * CREDIT_TOKENS,
+        cap: () => config.unlimitedUsers.includes(store.loadState(Date.now()).username ?? "") ? Number.MAX_SAFE_INTEGER : config.monthlyCredits * CREDIT_TOKENS,
+        pool: (m, tokens) => run(pool(m, tokens)),
+        lookup: upstream.lookup,
+        receipt: (key) => run(sdk.receipt(key)),
+        send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence)),
+        cancel: (key) => run(sdk.cancel(key)),
+      });
+
+      if (transport && store.secret("inference_pending")) {
+        yield* Effect.tryPromise(() => transport.reconcile()).pipe(Effect.catch(() => Effect.logWarning("inference usage unresolved")));
+      }
+
       const deps: AgentDeps = {
         store,
         model: config.model,
         monthlyCredits: config.monthlyCredits,
         poolBudgetCredits: config.poolBudgetCredits,
-        pool: (m, tokens) => reportPool(agents.getByName(POOL_NAME), m, raw.id.toString(), tokens),
+        pool,
         unlimitedUsers: config.unlimitedUsers,
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
-        anthropic: anthropicLayer({ apiKey: config.anthropicApiKey, maxRetries: 0, fetch: dev?.fetch }),
+        anthropic: anthropicLayer({ apiKey: config.anthropicApiKey, maxRetries: 0, fetch: transport?.fetch ?? (() => Promise.reject(new Error("Inference disabled"))) }),
+        inference: { erase: (generation) => sdk.erase(generation) },
         broadcast: (event: ServerEvent) => {
           const frame = encodeEvent(event);
 
@@ -114,6 +169,14 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
 
       return {
         fetch: Effect.gen(function* () {
+          yield* recover;
+
+          if (upstream) {
+            const thread = store.thread();
+
+            if (thread.first) yield* sdk.migrate(thread);
+          }
+
           const [response, socket] = yield* Cloudflare.upgrade();
 
           for (const event of agent.greeting()) yield* socket.send(encodeEvent(event));
