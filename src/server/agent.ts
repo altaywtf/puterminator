@@ -60,7 +60,7 @@ export const backgroundRunner = Effect.gen(function* () {
     run(effect.pipe(Effect.tapCause((cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`background ${operation} failed`, cause))));
 });
 
-class Inference extends Cloudflare.DurableObject<Inference>()(
+export class Inference extends Cloudflare.DurableObject<Inference>()(
   "Inference",
   Effect.map(Cloudflare.DurableObjectState, (state) =>
     Effect.gen(function* () {

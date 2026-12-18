@@ -2,7 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect } from "effect";
 import { HttpServerRequest } from "effect/http/HttpServerRequest";
 import { WORKER_ROUTES } from "../shared/contract";
-import Puterminator from "./agent";
+import Puterminator, { Inference } from "./agent";
 import { readConfig } from "./config";
 import { upstreamFetch } from "./dev";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Worker wires route dependencies here
@@ -37,6 +37,7 @@ export default Cloudflare.Worker(
   },
   Effect.gen(function* () {
     const config = yield* readConfig;
+    yield* Inference;
     const agents = yield* Puterminator;
     const email = yield* Cloudflare.Email.Send(FeedbackEmail);
 
