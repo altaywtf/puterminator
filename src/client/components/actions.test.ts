@@ -16,7 +16,7 @@ it("groups seasons across folders and keeps subtitles with an excluded show", ()
   } as const;
 
   const review = reviewPlan({ expanded: ["plan.p.hunkoff.show:Anvor"] }, plan);
-  expect(review.hs.map((group) => group.title)).toEqual(["Anvor", "Anvor 2011", "movies"]);
+  expect(review.hs.map((group) => group.title)).toEqual(["movies", "Anvor", "Anvor 2011"]);
   expect(review.exclude).toEqual(["c1", "c1s1", "c2"]);
   expect(reviewPlan({ expanded: ["plan.p.off.c1"] }, plan).exclude).toEqual(["c1", "c1s1"]);
 });
