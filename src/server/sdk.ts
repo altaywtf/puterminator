@@ -1,6 +1,6 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { Plugin } from "@opencode/plugin";
-import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
+import type { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { Data, Effect, Predicate, Schema } from "effect";
 import type { Redacted } from "effect";
 import { OLLAMA_MODEL, ollamaCharge, ollamaMessages } from "./ollama";
@@ -87,8 +87,10 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     }
   };
 
-  const start = () =>
-    (host ??= OpenCodeWorkerd.create({
+  const createHost = async () => {
+    const { OpenCodeWorkerd } = await import("@opencode/sdk/workerd");
+
+    return OpenCodeWorkerd.create({
       storage,
       log: { emit: () => undefined },
       config: { providers: { anthropic: { settings: { apiKey: "internal" } } } },
@@ -109,7 +111,10 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
         }),
       ],
       fetch: async () => new Response(null, { status: 403 }),
-    }));
+    });
+  };
+
+  const start = () => (host ??= createHost());
 
   const migrate = async (snapshot: Snapshot, grant?: { key: string; sequence: number }) => {
     const result = await state.blockConcurrencyWhile(async () => {

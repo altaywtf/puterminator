@@ -48,6 +48,7 @@ jobs:
           for pid in "$checks" "$billing" "$chat"; do
             wait "$pid" || status=1
           done
+          node --experimental-vm-modules proof/opencode/startup.mjs
           exit "$status"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

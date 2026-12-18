@@ -27,6 +27,7 @@ const { outputFiles: [bundle] } = await build({
   entryPoints: ["worker.mjs"],
   bundle: true,
   format: "esm",
+  define: { "import.meta.url": JSON.stringify("file:///worker.mjs") },
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire("/worker.mjs");' },
   conditions: ["workerd", "worker", "browser"],
   external: ["cloudflare:*", "node:*"],
