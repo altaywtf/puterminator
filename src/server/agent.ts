@@ -68,12 +68,13 @@ export class Inference extends Cloudflare.DurableObject<Inference>()(
 
       const upstream = gateway(config);
 
-      const runtime = inferenceHost(state.raw, upstream?.messages ?? (() => Promise.reject(new Error("Inference disabled"))));
+      const runtime = inferenceHost(state.raw, upstream?.messages ?? (() => Promise.reject(new Error("Inference disabled"))), config.ollamaKey);
 
       return {
         migrate: (snapshot: Snapshot) => sdkCall("migrate", () => runtime.migrate(snapshot)),
         erase: (generation: number, keepReceipt: boolean) => sdkCall("erase", () => runtime.erase(generation, keepReceipt)),
         receipt: (key: string, sequence?: number) => sdkCall("receipt", () => runtime.receipt(key, sequence)),
+        ollamaUsage: (key: string) => sdkCall("ollamaUsage", () => runtime.ollamaUsage(key)),
         forgetReceipt: (key: string) => sdkCall("forgetReceipt", () => runtime.forgetReceipt(key)),
         send: (key: string, body: string, snapshot: Snapshot, sequence: number) => sdkCall("send", () => runtime.send(key, body, snapshot, sequence)),
         cancel: (key: string) => sdkCall("cancel", () => runtime.cancel(key)),
@@ -149,6 +150,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         background: (task) => raw.waitUntil(task),
         settled: () => run(cleanup.pipe(Effect.andThen(() => store.token() ? refreshCredits : Effect.void))),
         lookup: upstream.lookup,
+        ollamaUsage: (key) => run(sdk.ollamaUsage(key)),
         receipt: (key, sequence) => run(sdk.receipt(key, sequence)),
         send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence).pipe(
           Effect.tapError(() => Effect.logWarning("inference dispatch RPC failed")),

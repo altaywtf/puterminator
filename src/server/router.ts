@@ -3,6 +3,7 @@ import type { AppConfig } from "./config";
 import { CREDIT_TOKENS } from "../shared/contract";
 import { blockedBy } from "./credits";
 import { InferenceFailed, inferenceRun } from "./inference-machine";
+import { OLLAMA_MODEL } from "./ollama";
 import { month } from "./store";
 import type { PoolHold, Store } from "./store";
 import type { Snapshot } from "./sdk";
@@ -149,6 +150,7 @@ type Options = {
   readonly background: (task: Promise<void>) => void;
   readonly settled?: () => Promise<void>;
   readonly lookup: (id: string, signal: AbortSignal) => Promise<Response>;
+  readonly ollamaUsage?: (key: string) => Promise<number | null>;
   readonly receipt: (key: string, sequence?: number) => Promise<string | null>;
   readonly send: (key: string, body: string, snapshot: Snapshot, sequence: number) => Promise<Response>;
   readonly cancel: (key: string) => Promise<void>;
@@ -164,8 +166,19 @@ const retryReceipt = Schedule.recurs(delays.length).pipe(
   Schedule.addDelay(({ attempt }) => Effect.succeed(delays[attempt - 1] ?? 0)),
 );
 
-export const finalCost = (id: string, lookup: Options["lookup"]) =>
+export const finalCost = (id: string, lookup: Options["lookup"], key?: string, ollamaUsage?: Options["ollamaUsage"]) =>
   Effect.gen(function* () {
+    if (id.startsWith("gen-ollama-")) {
+      if (!key || id !== `gen-ollama-${key}` || !ollamaUsage) return yield* new InferenceFailed({ message: "Wrong Ollama grant" });
+      const units = yield* Effect.tryPromise(() => ollamaUsage(key));
+
+      if (units === null) return yield* new ReceiptPending({ message: "Missing Ollama usage" });
+
+      if (!Number.isSafeInteger(units) || units <= 0) return yield* new InferenceFailed({ message: "Invalid Ollama usage" });
+
+      return units;
+    }
+
     const response = yield* Effect.tryPromise({
       try: (signal) => lookup(id, signal),
       catch: (cause) => new ReceiptPending({ message: "Unresolved usage", cause }),
@@ -227,7 +240,7 @@ export const router = (options: Options) => {
       return yield* new InferenceFailed({ message: "Missing generation" });
     }
 
-    const cost = finalCost(id, options.lookup).pipe(
+    const cost = finalCost(id, options.lookup, record.key, options.ollamaUsage).pipe(
       Effect.tapError((error) => Effect.logWarning(`inference receipt failed: ${error._tag}`)),
     );
 
@@ -246,10 +259,12 @@ export const router = (options: Options) => {
     if (request.method !== "POST" || url.origin !== "https://openrouter.ai" || url.pathname !== "/api/v1/messages") throw new Error("Unexpected model request");
     const body = bodyOf(await request.text());
 
-    if ((body.model !== "claude-sonnet-5-5" && body.model !== "claude-haiku-5-5") || body.stream !== true) throw new Error("Unexpected model");
+    const ollama = body.model === OLLAMA_MODEL && options.ollamaUsage && Array.isArray(body.tools);
+
+    if (!Predicate.isString(body.model) || (!ollama && body.model !== "claude-sonnet-5-5" && body.model !== "claude-haiku-5-5") || body.stream !== true) throw new Error("Unexpected model");
     const { fallbacks: _fallbacks, ...params } = body;
 
-    const payload = JSON.stringify({
+    const payload = JSON.stringify(ollama ? params : {
       ...params,
       model: `anthropic/${body.model.replace(/-(\d+)-(\d+)$/, "-$1.$2")}`,
       provider: { only: ["anthropic"], allow_fallbacks: false, data_collection: "deny" },

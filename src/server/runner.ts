@@ -290,7 +290,11 @@ const frame = Schema.decodeUnknownSync(
     index: Schema.optional(Schema.Int),
     content_block: Schema.optional(ContentBlock),
     delta: Schema.optional(Schema.JsonObject),
-    usage: Schema.optional(Schema.Struct({ output_tokens: Schema.Finite })),
+    usage: Schema.optional(Schema.Struct({
+      input_tokens: Schema.optionalKey(Schema.Finite),
+      cache_read_input_tokens: Schema.optionalKey(Schema.Finite),
+      output_tokens: Schema.Finite,
+    })),
   }),
 );
 

@@ -93,7 +93,7 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
   const cancelled: Array<string> = [];
   const data = { is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: "stop" };
 
-  const start = (budget = 1e9, receipt: (key: string) => Promise<string | null> = async () => null) =>
+  const start = (budget = 1e9, receipt: (key: string) => Promise<string | null> = async () => null, ollamaUsage?: (key: string) => Promise<number | null>) =>
     router({
       store: makeStore(sql),
       budget,
@@ -116,6 +116,7 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
       },
       lookup: lookup ?? (async (id) => Response.json({ data: { id, ...data } })),
       receipt,
+      ...(ollamaUsage && { ollamaUsage }),
       cancel: async (id) => {
         cancelled.push(id);
       },
@@ -125,6 +126,24 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
 
   return { store, calls, checks, data, boot, start, cancelled };
 };
+
+it("recovers only the matching Ollama charge after eviction, without an OpenRouter lookup", async () => {
+  const lookup = vi.fn(async () => Response.json({}));
+  const { store, start } = fixture(undefined, lookup);
+  const key = "grant-trial";
+  const usage = vi.fn(async () => 660);
+  store.reserveInference(JSON.stringify({ key, month: m, generation: "gen-ollama-grant-other" }));
+  await expect(Effect.runPromise(start(undefined, undefined, usage).reconcile)).rejects.toThrow();
+  expect(usage).not.toHaveBeenCalled();
+  expect(store.used(m)).toBe(0);
+  store.setSecret("inference_pending", JSON.stringify({ key, month: m, generation: null, sequence: 1 }));
+  const recover = () => Effect.runPromise(start(undefined, async () => `gen-ollama-${key}`, usage).reconcile);
+  await recover();
+  await recover();
+  expect(store.used(m)).toBe(660);
+  expect(usage).toHaveBeenCalledExactlyOnceWith(key);
+  expect(lookup).not.toHaveBeenCalled();
+});
 
 it.each([400, 401, 402, 403, 404, 429])("releases a rejected request (%i) without replay", async (status) => {
   const { store, calls, boot } = fixture(() => new Response(null, { status }));

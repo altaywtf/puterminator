@@ -1,5 +1,6 @@
 import { Config, Effect, Option, Record, Redacted, Schema } from "effect";
 import { DevUpstream } from "./dev";
+import { OLLAMA_MODEL } from "./ollama";
 import type { OpenSubtitlesCredentials } from "./opensubtitles";
 
 const Secret = Schema.String.check(
@@ -74,7 +75,12 @@ export const readRouter = Effect.gen(function* () {
   if (!devUpstream && !byok) return yield* Effect.die(new Error("Set OPENROUTER_BYOK_ONLY=true for hosted inference"));
   const routerKey = devUpstream ? null : Option.getOrThrowWith(Option.filter(key, (k) => Schema.is(Secret)(Redacted.value(k))), () => new Error("Set OPENROUTER_API_KEY for hosted inference"));
 
-  return { devUpstream, routerKey };
+  const model = yield* Config.schema(Schema.Literals(["claude-sonnet-5-5", "claude-haiku-5-5", OLLAMA_MODEL]), "MODEL").pipe(Config.withDefault("claude-sonnet-5-5"));
+  const ollamaKey = model === OLLAMA_MODEL ? yield* Config.Redacted("OLLAMA_API_KEY") : null;
+
+  if (ollamaKey && !Schema.is(Secret)(Redacted.value(ollamaKey))) return yield* Effect.die(new Error("Set OLLAMA_API_KEY"));
+
+  return { devUpstream, routerKey, model, ollamaKey };
 });
 
 /**
@@ -86,9 +92,8 @@ export const readConfig = Effect.gen(function* () {
   const PUTIO_CLIENT_ID = yield* Config.String("PUTIO_CLIENT_ID");
   const PUTIO_CLIENT_SECRET = yield* Config.Redacted("PUTIO_CLIENT_SECRET");
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
-  const { routerKey, devUpstream } = yield* readRouter;
+  const { routerKey, devUpstream, model } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
-  const model = yield* Config.String("MODEL").pipe(Config.withDefault("claude-sonnet-5-5"));
   const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(300));
   const poolBudgetCredits = yield* Config.Int("POOL_BUDGET_CREDITS").pipe(Config.withDefault(19_000));
   const consoleSpend = yield* Config.String("CONSOLE_SPEND").pipe(Config.withDefault(""));

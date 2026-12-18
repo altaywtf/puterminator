@@ -2,6 +2,8 @@ import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { Plugin } from "@opencode/plugin";
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { Data, Effect, Predicate, Schema } from "effect";
+import type { Redacted } from "effect";
+import { OLLAMA_MODEL, ollamaCharge, ollamaMessages } from "./ollama";
 import { MessageParam } from "../shared/contract";
 import { generationID, rejected } from "./router";
 
@@ -23,7 +25,7 @@ class SdkFailure extends Data.TaggedError("SdkFailure")<{ operation: string; cau
 export const sdkCall = <A>(operation: keyof ReturnType<typeof inferenceHost>, run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new SdkFailure({ operation, cause }) });
 
-export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], dispatch: (body: string, signal: AbortSignal) => Promise<Response>) => {
+export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], dispatch: (body: string, signal: AbortSignal) => Promise<Response>, ollamaKey?: Redacted.Redacted<string> | null) => {
   const storage = state.storage;
   let host: Promise<OpenCodeWorkerd.Interface> | undefined;
 
@@ -57,9 +59,26 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
 
     try {
       await storage.put("receipt", { key, generation: null });
-      const response = await dispatch(grant.body, grant.abort.signal);
+      const ollama = decode(grant.body).model === OLLAMA_MODEL;
+
+      if (ollama && !ollamaKey) throw new Error("Ollama disabled");
+      let response = ollama && ollamaKey ? await ollamaMessages(ollamaKey, grant.body) : await dispatch(grant.body, grant.abort.signal);
+
+      if (ollama && response.ok) {
+        response = new Response(response.body, { headers: { "content-type": "text/event-stream", "x-generation-id": `gen-ollama-${key}` } });
+      }
+
       const generation = (await rejected(response)) ? "unused" : await generationID(response);
       await storage.put("receipt", { key, generation });
+
+      if (ollama && response.ok) {
+        state.waitUntil(ollamaCharge(response.clone()).then((units) => state.blockConcurrencyWhile(async () => {
+          const last = await storage.get<{ key: string }>("receipt");
+
+          if (last?.key === key) await storage.put("receipt", { key, generation, units });
+        })));
+      }
+
       grant.reply(response.clone());
 
       return response;
@@ -238,5 +257,11 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     if (last?.key === key) await storage.delete("receipt");
   });
 
-  return { migrate, erase, send, receipt, cancel, forgetReceipt };
+  const ollamaUsage = async (key: string) => {
+    const last = await storage.get<{ key: string; units?: number }>("receipt");
+
+    return last?.key === key ? last.units ?? null : null;
+  };
+
+  return { migrate, erase, send, receipt, cancel, forgetReceipt, ollamaUsage };
 };
