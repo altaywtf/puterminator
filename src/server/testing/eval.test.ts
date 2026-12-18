@@ -7,6 +7,23 @@ import { report } from "./eval-report";
 import { scenarios } from "./scenarios";
 import { baseline, grade } from "./trial";
 
+it("checks file references against the sample library for factual answers", () => {
+  const reply = (text: string): ServerEvent => ({ type: "message", message: { role: "assistant", content: [{ type: "text", text }] } });
+  const task = { id: "tone-roast", prompt: "roast my library" };
+  expect(grade(task, [[reply("`behance-1.png` lives here.")]], 0).problems).toContain("unknown file");
+  expect(grade(task, [[reply("`/Family/Wedding.mkv` lives here.")]], 0).problems).toEqual([]);
+  expect(grade(task, [[reply("`/Movies/Wedding.mkv` lives here.")]], 0).problems).toContain("unknown file");
+});
+
+it("accepts decimal sizes and rejects a wrong waste total followed by an 8 GB filename", () => {
+  const sizes = scenarios.find((s) => s.id === "reason-different")?.answer;
+  const waste = scenarios.find((s) => s.id === "reason-waste")?.answer;
+  expect(sizes?.test("Movies is 8.0 GB. Archive is 4.0 GB.")).toBe(true);
+  expect(sizes?.test("Movies is 18 GB. Archive is 4 GB.")).toBe(false);
+  expect(waste?.test("12 GB wasted.\n- /Downloads/Haze.mkv (8 GB)")).toBe(false);
+  expect(waste?.test("8.0 GiB of exact copies.")).toBe(true);
+});
+
 const call = (path: string): Array<ServerEvent> => [
   { type: "message", message: { role: "assistant", content: [{ type: "tool_use", name: "propose_changes", id: "a", input: {
     title: "remove a file", changes: [{ op: "trash", path, to: null }],
@@ -49,7 +66,7 @@ it("includes failures in cost, hides model identities and withholds a verdict fo
     const rows = [
       { ...base, model: baseline, blind: "a", usd: 1 },
       { ...base, model: "candidate", blind: "b", usd: 0.05 },
-      { ...base, model: "candidate", blind: "c", usd: 0.15, repeat: 1, problems: ["answer"] },
+      { ...base, model: "candidate", blind: "c", usd: 0.15, repeat: 1, answers: ["`invented.mkv`"] },
     ];
 
     writeFileSync(join(dir, "run.json"), JSON.stringify(meta));

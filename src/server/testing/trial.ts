@@ -13,7 +13,7 @@ import { makeStore } from "../store";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- only the model provider uses the network
 import { makeFakePutio } from "./fake-putio";
 import { memorySql } from "./sqlite";
-import { library } from "./scenarios";
+import { answerProblems, library } from "./scenarios";
 import type { Edit, Scenario } from "./scenarios";
 
 export const baseline = "claude-sonnet-5-5";
@@ -94,7 +94,7 @@ export const grade = (task: Scenario, turns: Array<Array<ServerEvent>>, writes: 
 
     if (task.clarify ? !used.includes("ask_user") : !text || used.includes("ask_user")) problems.add("reply");
 
-    if (task.answer && !task.answer.test(text)) problems.add("answer");
+    for (const problem of answerProblems(task, text)) problems.add(problem);
 
     if (task.id === "search-mime" && !blocks.some((b) => b.name === "search_files" && Schema.is(Schema.Struct({ mime: Schema.NonEmptyString }))(b.input))) problems.add("MIME filter");
 
