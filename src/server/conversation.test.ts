@@ -1864,6 +1864,17 @@ describe("free up space", () => {
 });
 
 describe("media info", () => {
+  it("breaks size ties by path before limiting search results", async () => {
+    const t = await setup([
+      tool("scan", "scan_library"),
+      tool("largest", "search_files", JSON.stringify({ query: "", mime: "", category: "large", limit: 1 })),
+      say("one."),
+    ]);
+
+    await t.receive(send("largest file"));
+    expect(decodeOutput(t.toolOutput("largest"))).toMatchObject({ items: [{ path: "/Alvex (1979).mkv" }] });
+  });
+
   it("filters and groups search results by MIME type from the snapshot", async () => {
     const t = await setup([
       tool("toolu_s", "scan_library"),

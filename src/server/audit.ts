@@ -25,6 +25,9 @@ const MB = 2 ** 20;
 
 type Finding = { path: string; size: number; why: string };
 
+export const largestFirst = (a: WalkedFile, b: WalkedFile) =>
+  b.size - a.size || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.id - b.id);
+
 export type Audit = {
   at: string;
   rootName: string;
@@ -202,7 +205,7 @@ export function audit(files: Array<WalkedFile>, rootName: string, truncated: boo
   const dupFiles = dupGroups.reduce((a, g) => a + g.length - 1, 0);
   const wasted = dupGroups.reduce((a, g) => a + g.slice(1).reduce((s, f) => s + f.size, 0), 0);
 
-  const never = videos.filter((f) => !f.first_accessed_at).sort((a, b) => b.size - a.size);
+  const never = videos.filter((f) => !f.first_accessed_at).sort(largestFirst);
 
   const clamp = (n: number) => Math.max(0, Math.min(100, n));
 

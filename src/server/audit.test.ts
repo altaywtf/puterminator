@@ -25,6 +25,13 @@ const file = (path: string, over: Partial<WalkedFile> = {}): WalkedFile => {
   };
 };
 
+it("reports equal-sized unplayed files in path order regardless of listing order", () => {
+  const files = [file("/Z.mkv"), file("/A.mkv")];
+  const examples = (rows: Array<WalkedFile>) => audit(rows, "Files", false).neverPlayed.examples.map((item) => item.path);
+  expect(examples(files)).toEqual(["/A.mkv", "/Z.mkv"]);
+  expect(examples(files.toReversed())).toEqual(examples(files));
+});
+
 describe("naming", () => {
   it("flags scene release names and keeps clean ones", () => {
     expect(isMessyName("The.Cubicle.S02E01.720p.HDTV.x264.mkv")).toBe(true);

@@ -12,7 +12,7 @@ import {
   initialAgentState,
 } from "../shared/contract";
 import type { AgentState, Blocked, Credits, Folder, ServerEvent, Library } from "../shared/contract";
-import { audit, isMessyName, junkFinder } from "./audit";
+import { audit, isMessyName, junkFinder, largestFirst } from "./audit";
 import type { Change, Run } from "../shared/actions";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
@@ -162,7 +162,7 @@ const byMime = (rows: ReadonlyArray<WalkedFile>) => {
   }
 
   return [...groups]
-    .sort(([, a], [, b]) => b.bytes - a.bytes)
+    .sort(([left, a], [right, b]) => b.bytes - a.bytes || left.localeCompare(right, "en"))
     .slice(0, 10)
     .map(([mime, g]) => ({ mime, count: g.count, bytes: formatSize(g.bytes) }));
 };
@@ -1204,7 +1204,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
             const rows = all.success
               .filter((f) => f.depth === depth && (clean ? f.path.startsWith(`${clean}/`) : true))
-              .sort((a, b) => a.name.localeCompare(b.name));
+              .sort((a, b) => a.name.localeCompare(b.name, "en") || a.id - b.id);
 
             return JSON.stringify({
               path: clean || "/",
@@ -1249,7 +1249,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (category === "large") rows = rows.filter((f) => f.file_type !== "FOLDER");
 
-            if (category === "large" || category === "never_played") rows.sort((a, b) => b.size - a.size);
+            rows = rows.toSorted(category === "large" || category === "never_played" ? largestFirst : (a, b) => a.id - b.id);
 
             return JSON.stringify({
               total: rows.length,
