@@ -239,6 +239,7 @@ export interface AgentDeps {
   readonly inference?: {
     readonly erase: (generation: number) => Effect.Effect<void>;
     readonly reconcile: Effect.Effect<void, Error>;
+    readonly scheduleRecovery: Effect.Effect<void>;
   };
   /** Sends to every open socket. */
   readonly broadcast: (event: ServerEvent) => void;
@@ -1769,6 +1770,9 @@ export const makeAgent = (deps: AgentDeps) =>
       deleteData: frames.withPermits(1)(Effect.gen(function* () {
         if (!isIdle(activity.getSnapshot())) return false;
 
+        if (deps.inference) yield* deps.inference.scheduleRecovery;
+
+        if (!isIdle(activity.getSnapshot())) return false;
         const generation = sessionGen() + 1;
         epoch++;
         store.deleteUserData(month(yield* Clock.currentTimeMillis), deps.inference ? generation : undefined);

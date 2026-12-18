@@ -1,5 +1,6 @@
 import { Clock, Duration, Effect, Option, Redacted, Schema } from "effect";
 import type { Cookies } from "effect/http";
+import type { Store } from "./store";
 
 /** `__Host-`: only this exact origin over https can set them, so a sibling subdomain can't plant a session. */
 export const SESSION_COOKIE = "__Host-pt_session";
@@ -19,6 +20,22 @@ const Session = Schema.Struct({ uid: Schema.String, exp: Schema.Finite, gen: Sch
 
 /** `gen`: the user's session generation when signed; signing out bumps it, which ends every earlier session. */
 export type Session = typeof Session.Type;
+
+export const socketSessions = (store: Store) => {
+  const tag = () => `session:${store.secret("session_gen") ?? "0"}`;
+  const active = (candidate: string) => Boolean(store.token()) && tag() === candidate;
+
+  return {
+    tag,
+    authorize: (session: Option.Option<Session>) => {
+      if (Option.isNone(session)) return null;
+      const candidate = `session:${session.value.gen ?? 0}`;
+
+      return active(candidate) ? candidate : null;
+    },
+    accepts: (tags: ReadonlyArray<string>) => tags.some(active),
+  };
+};
 
 const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(Session));
 

@@ -26,6 +26,15 @@ describe("blockedBy", () => {
 });
 
 describe("pool totals", () => {
+  it("adds other outstanding holds above the spend floor and releases them exactly once", () => {
+    const pool = makeStore(memorySql());
+    const report = (user: string, paid: number, amount: number) => pool.poolReport("2026-11", user, paid, { key: "grant", amount }, 2000);
+    expect(report("first", 100, 1800)).toBe(2000);
+    expect(blockedBy({ ...base, pool: report("second", 200, 10) })?.reason).toBe("paused");
+    expect(report("first", 300, 0)).toBe(2010);
+    expect(report("first", 300, 0)).toBe(2010);
+    expect(report("second", 1800, 0)).toBe(2100);
+  });
   it("keeps each user's largest reported total, so a retried or stale report changes nothing, and forgets past months", () => {
     const pool = makeStore(memorySql());
 

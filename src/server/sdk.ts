@@ -232,5 +232,11 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     grant.abort.abort();
   };
 
-  return { migrate, erase, send, receipt, cancel };
+  const forgetReceipt = (key: string) => state.blockConcurrencyWhile(async () => {
+    const last = await storage.get<{ key: string }>("receipt");
+
+    if (last?.key === key) await storage.delete("receipt");
+  });
+
+  return { migrate, erase, send, receipt, cancel, forgetReceipt };
 };

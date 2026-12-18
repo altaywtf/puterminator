@@ -104,6 +104,7 @@ export const makeStore = (sql: Sql) => {
 
         if (eraseGeneration !== undefined) {
           sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('inference_erase', ?), ('session_gen', ?)", String(eraseGeneration), String(eraseGeneration));
+          sql.exec("INSERT INTO secrets (key, value) SELECT 'inference_cleanup', json_extract(value, '$.key') FROM secrets WHERE key = 'inference_pending' AND json_valid(value)");
         }
 
         sql.exec("DELETE FROM usage WHERE month != ?", keepMonth);
@@ -115,6 +116,9 @@ export const makeStore = (sql: Sql) => {
     finishErasure: (generation: number) => {
       sql.exec("DELETE FROM secrets WHERE key = 'inference_erase' AND value = ?", String(generation));
     },
+    finishCleanup: (key: string) => {
+      sql.exec("DELETE FROM secrets WHERE key = 'inference_cleanup' AND value = ?", key);
+    },
     reserveInference: (reservation: string) => sql.transaction(() => {
       sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_pending', ?)", reservation);
 
@@ -123,8 +127,10 @@ export const makeStore = (sql: Sql) => {
     rejectInference: (reservation: string) => {
       sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ?", reservation);
     },
-    settle: (reservation: string, m: string, tokens: number) => sql.transaction(() => {
+    settle: (reservation: string, m: string, tokens: number, key: string) => sql.transaction(() => {
       if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
+
+      if (m !== month(Date.now()) && sql.exec("SELECT 1 FROM secrets WHERE key = 'inference_cleanup' AND value = ?", key).length) return true;
       sql.exec("INSERT INTO usage (month, tokens) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens", m, tokens);
 
       return true;

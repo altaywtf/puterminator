@@ -89,7 +89,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       pool: pool ?? ((m, tokens) => Effect.sync(() => poolStore.poolReport(m, "putio-1", tokens))),
       unlimitedUsers: unlimited ?? [],
       modelClient: modelLayer(transport ? transport.fetch : anthropic.fetch),
-      ...(transport && { inference: { reconcile: transport.reconcile, erase: () => Effect.void } }),
+      ...(transport && { inference: { reconcile: transport.reconcile, erase: () => Effect.void, scheduleRecovery: Effect.void } }),
       putioFetch: putio.fetch,
       openSubtitles: online ? makeOpenSubtitles({ apiKey: Redacted.make("os-key"), username: "altay", password: Redacted.make("pw") }, opensubtitles.fetch) : null,
       tmdb: tmdb ? makeTmdb(Redacted.make("tmdb-token"), movieDb.fetch) : null,
@@ -444,12 +444,30 @@ describe("a turn", () => {
     expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "the model won't answer that one. try asking another way." }]);
   });
 
-  it("tells the user when a turn runs out of steps with tool calls still going", async () => {
-    const t = await setup(Array.from({ length: 8 }, (_, i) => tool(`toolu_${i}`, "list_folder", JSON.stringify({ path: `/${i}` }))));
+  it("finishes both tools on step eight and sends their signed history only on continuation", async () => {
+    const last = toolUseTurn({ id: "left", name: "list_folder", inputJsonChunks: ['{"path":"/left"}'] }, { input: 10, output: 5 });
+    last.splice(-2, 0,
+      { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: "right", name: "list_folder", input: {} } },
+      { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: '{"path":"/right"}' } },
+      { type: "content_block_stop", index: 2 },
+    );
+
+    const t = await setup([
+      tool("scan", "scan_library"),
+      ...Array.from({ length: 6 }, (_, i) => tool(`toolu_${i}`, "list_folder", JSON.stringify({ path: `/${i}` }))),
+      { kind: "sse", events: last },
+      say("done"),
+    ]);
+
     await t.receive(send("look around"));
     expect(t.anthropic.requests).toHaveLength(8);
-    expect(t.store.history().at(-1)?.role).toBe("user");
+    expect(decodeOutput(t.toolOutput("left")).path).toBe("/left");
+    expect(decodeOutput(t.toolOutput("right")).path).toBe("/right");
     expect(t.events.filter((e) => e.type === "error")).toEqual([{ type: "error", message: "hit my 8-step limit. say keep going and i'll pick up from here." }]);
+    const history = t.store.history();
+    expect(history.at(-2)?.content[0]).toMatchObject({ type: "thinking", signature: "c2lnLTE=" });
+    await t.receive(send("keep going"));
+    expect(t.anthropic.requests[8]?.body.messages.slice(0, -1)).toEqual(history);
   });
 
   it("keeps answering with Claude for a user on the unlimited list after the cap", async () => {

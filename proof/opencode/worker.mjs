@@ -1,9 +1,57 @@
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { Plugin } from "@opencode/plugin";
 import { DurableObject } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
+import { signSession, socketSessions, verifySession } from "../../src/server/session.ts";
+// oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root for the isolated workerd object
+import { makeStore } from "../../src/server/store.ts";
 import { inferenceHost, sdkCall } from "../../src/server/sdk.ts";
 import { gateway } from "../../src/server/router.ts";
+
+export class Connections extends DurableObject {
+  store = makeStore({
+    exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray(),
+    transaction: (body) => this.ctx.storage.transactionSync(body),
+  });
+  sockets = socketSessions(this.store);
+  waiting = Promise.withResolvers();
+  resume = Promise.withResolvers();
+
+  async upgrade() {
+    this.store.setToken("fixture");
+    const secret = Redacted.make("synthetic");
+    const cookie = await Effect.runPromise(signSession(secret, "fixture", 0));
+    const session = await Effect.runPromise(verifySession(secret, cookie));
+    const tag = this.sockets.authorize(session);
+    const pair = new globalThis.WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [tag]);
+    this.waiting.resolve();
+    await this.resume.promise;
+
+    return {
+      greeting: this.sockets.authorize(session),
+      broadcasts: this.ctx.getWebSockets(this.sockets.tag()).length,
+      frame: this.sockets.accepts(this.ctx.getTags(pair[1])),
+    };
+  }
+
+  async revoke(deleting) {
+    await this.waiting.promise;
+
+    if (deleting) this.store.deleteUserData("2026-12", 1);
+    else {
+      this.store.deleteToken();
+      this.store.setSecret("session_gen", "1");
+    }
+
+    this.store.setToken("replacement");
+    this.resume.resolve();
+  }
+
+  webSocketClose(socket) {
+    socket.close(1000, "done");
+  }
+}
 
 export class Runtime extends DurableObject {
   sdk = inferenceHost(this.ctx, gateway({ routerKey: null, devUpstream: "https://fixture.invalid" }).messages);
@@ -30,6 +78,26 @@ export class Runtime extends DurableObject {
       return new Response(await this.sdk.receipt(key, 1));
     }
 
+    if (action === "cleanup") {
+      const { key } = await this.ctx.storage.get("receipt");
+      await this.sdk.forgetReceipt("another-grant");
+      const retained = await this.sdk.receipt(key);
+      await this.sdk.forgetReceipt(key);
+
+      return Response.json([retained, await this.sdk.receipt(key)]);
+    }
+
+    if (action === "retention") {
+      const sql = this.ctx.storage.sql;
+      const tables = sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*'").toArray();
+
+      const found = (needle) => tables.filter(({ name }) => sql.exec(`SELECT * FROM "${name}"`).toArray().some((row) =>
+        Object.values(row).some((cell) => (cell instanceof ArrayBuffer ? new TextDecoder().decode(cell) : String(cell)).includes(needle)),
+      )).map(({ name }) => name);
+
+      return Response.json({ translated: found("synthetic-translation"), imported: found("puterminator1_0") });
+    }
+
     if (action === "erase") await this.sdk.erase(1, true);
 
     if (action === "settled") {
@@ -51,6 +119,13 @@ export class Runtime extends DurableObject {
 export default {
   async fetch(request, env) {
     const [, user] = new URL(request.url).pathname.split("/");
+
+    if (user === "logout" || user === "delete") {
+      const connections = env.CONNECTIONS.getByName(user);
+      const [result] = await Promise.all([connections.upgrade(), connections.revoke(user === "delete")]);
+
+      return Response.json(result);
+    }
 
     if (user === "runtime") {
       const runtime = env.RUNTIME.getByName(new URL(request.url).pathname.split("/")[2]);

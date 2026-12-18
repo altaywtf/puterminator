@@ -27,7 +27,8 @@ flowchart LR
 Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDITS` ([`config.ts`](../src/server/config.ts)); 1 credit is 1 cent of model cost.
 
 - Before each request, [`router.ts`](../src/server/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. A final BYOK receipt replaces the hold with actual spend, including provider fees. Missing receipts block further inference for that user.
-- After the first SDK import, use `INFERENCE_PAUSED=true` on an SDK-aware deploy to stop new imports and requests. Keep receipt recovery and deletion active. Older builds cannot erase SDK history.
+- If [recovery](../src/server/agent.ts) leaves a hold unresolved, match the pending grant and sequence to the SDK dispatch record. Release only on proof the grant was unused or the provider definitively rejected it. To settle, require the matching generation's final BYOK receipt, including both costs and a finish or cancellation. Preserve the original billing month. If the generation ID is missing, request provider evidence. Keep the hold until verified. Never replay the request, charge the hold amount, or clear pending storage by hand.
+- Use `INFERENCE_PAUSED=true` to stop imports and requests during recovery. Redeploy a revision that registers `inference-recovery` and can erase SDK history. Earlier revisions can strand alarms or leave data behind.
 - [`credits.ts`](../src/server/credits.ts) decides: under the pace line, run; past it, paused until the line catches up; past the budget or the user's own cap, out until the 1st.
 - If the pool doesn't answer, new work is refused. Keep the OpenRouter key's monthly limit inclusive of BYOK. [`console-spend.ts`](../scripts/console-spend.ts) adds the cutover month's direct spend to the key's monthly charges.
 

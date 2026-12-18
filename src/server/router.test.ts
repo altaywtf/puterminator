@@ -232,6 +232,40 @@ it("settles once when stopped headers arrive during receipt lookup", async () =>
   expect(calls).toHaveLength(1);
 });
 
+it("preserves an unknown dispatch through deletion and rollover without restoring old usage", async () => {
+  const sql = memorySql();
+  const store = makeStore(sql);
+  const prior = "2025-11";
+  const saved = JSON.stringify({ key: "lost", month: prior, generation: null, sequence: 1 });
+  store.reserveInference(saved);
+  store.deleteUserData("2025-12", 2);
+  store.finishErasure(2);
+  const ledger = makeStore(memorySql());
+  const restored = makeStore(sql);
+  let generation: string | null = null;
+  const sends = vi.fn(async () => new Response());
+
+  const reconcile = router({
+    store: restored, cap: () => 1e9, budget: 1e9,
+    background: () => {},
+    send: sends,
+    pool: async (period, paid, hold) => ledger.poolReport(period, "owner", paid, hold),
+    cancel: async () => {},
+    receipt: async () => generation,
+    lookup: async (id) => Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: true, finish_reason: null } }),
+  }).recoverIdle;
+
+  await expect(Effect.runPromise(reconcile)).rejects.toThrow("Missing generation");
+  expect(restored.secret("inference_pending")).toEqual(saved);
+  generation = "gen-recovered";
+  await Effect.runPromise(reconcile);
+  await Effect.runPromise(reconcile);
+  expect(restored.secret("inference_pending")).toBeNull();
+  expect(restored.used(prior)).toBe(0);
+  expect(ledger.poolReport(prior, "other", 0)).toBe(1000);
+  expect(sends).not.toHaveBeenCalled();
+});
+
 it("keeps uncertain gateway errors reserved", async () => {
   const { calls, boot } = fixture(() => new Response(null, { status: 502 }));
   await expect(boot()(request())).rejects.toThrow("Missing generation");

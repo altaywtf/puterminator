@@ -682,6 +682,7 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
 const RESTART_NONCE = randomBytes(3).toString("hex");
 let messageCount = 0;
 const generations = new Map<string, boolean>();
+const delayed = new Map<string, number>();
 
 const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
   const body = decodeAnthropicBody(await readBody(req));
@@ -710,6 +711,8 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
   };
 
   const id = `gen-${RESTART_NONCE}-${++messageCount}`;
+
+  if (textOf(body.messages.at(-1)).includes("late receipt")) delayed.set(id, 6);
   generations.set(id, false);
   res.on("close", () => generations.set(id, true));
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-generation-id": id });
@@ -768,6 +771,19 @@ const server = createServer((req, res) => {
 
   if (url.pathname === "/v1/generation") {
     const id = url.searchParams.get("id") ?? "";
+    const remaining = delayed.get(id);
+
+    if (remaining !== undefined) {
+      log(`delayed receipt remaining=${remaining}`);
+
+      if (remaining > 0) {
+        delayed.set(id, remaining - 1);
+
+        return json(res, 404, {});
+      }
+
+      delayed.delete(id);
+    }
 
     return json(res, 200, { data: { id, is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: generations.get(id) ? "stop" : null } });
   }

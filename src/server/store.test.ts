@@ -2,7 +2,7 @@ import { makeRpcStub } from "@alchemy.run/cloudflare/Workers";
 import { Cause, Effect, Exit, Logger, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { activityMachine } from "./activity-machine";
-import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, reportPool, RULE_CALLBACK } from "./agent";
+import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, RECOVERY_CALLBACK, reportPool, RULE_CALLBACK } from "./agent";
 import { planMachine } from "./plan-machine";
 import { ruleMachine } from "./rule-machine";
 import { makeStore } from "./store";
@@ -102,11 +102,12 @@ describe("store", () => {
       .map((row) => row.name);
 
     expect(tables).toEqual(V1_TABLES);
-    expect({ className: DO_CLASS_NAME, ctorName: Puterminator.name, pool: POOL_NAME, ruleCallback: RULE_CALLBACK }).toEqual({
+    expect({ className: DO_CLASS_NAME, ctorName: Puterminator.name, pool: POOL_NAME, ruleCallback: RULE_CALLBACK, recovery: RECOVERY_CALLBACK }).toEqual({
       className: "Puterminator",
       ctorName: "Puterminator",
       pool: "pool",
       ruleCallback: "rule-due",
+      recovery: "inference-recovery",
     });
   });
 

@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Cause, Effect, Option, Predicate, Schema } from "effect";
+import { Cause, Clock, Effect, Option, Predicate, Schema } from "effect";
 import { HttpServerRequest } from "effect/http/HttpServerRequest";
 import { HttpServerResponse } from "effect/http";
 import { CREDIT_TOKENS, ServerFrame } from "../shared/contract";
@@ -18,7 +18,7 @@ import { makeOpenSubtitles } from "./opensubtitles";
 import { makeTmdb } from "./tmdb";
 import { modelLayer } from "./runner";
 import { inferenceHost, sdkCall } from "./sdk";
-import { SESSION_COOKIE, verifySession } from "./session";
+import { SESSION_COOKIE, socketSessions, verifySession } from "./session";
 import type { Snapshot } from "./sdk";
 import { gateway, router } from "./router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
@@ -30,6 +30,7 @@ const encodeEvent = Schema.encodeSync(ServerFrame);
 export const DO_CLASS_NAME = "Puterminator";
 export const POOL_NAME = "pool";
 export const RULE_CALLBACK = "rule-due";
+export const RECOVERY_CALLBACK = "inference-recovery";
 const FEEDBACK_PER_DAY = 5;
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -73,6 +74,7 @@ class Inference extends Cloudflare.DurableObject<Inference>()(
         migrate: (snapshot: Snapshot) => sdkCall("migrate", () => runtime.migrate(snapshot)),
         erase: (generation: number, keepReceipt: boolean) => sdkCall("erase", () => runtime.erase(generation, keepReceipt)),
         receipt: (key: string, sequence?: number) => sdkCall("receipt", () => runtime.receipt(key, sequence)),
+        forgetReceipt: (key: string) => sdkCall("forgetReceipt", () => runtime.forgetReceipt(key)),
         send: (key: string, body: string, snapshot: Snapshot, sequence: number) => sdkCall("send", () => runtime.send(key, body, snapshot, sequence)),
         cancel: (key: string) => sdkCall("cancel", () => runtime.cancel(key)),
       };
@@ -97,7 +99,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       };
 
       const store = makeStore(sql);
-      const sessionTag = () => `session:${store.secret("session_gen") ?? "0"}`;
+      const sockets = socketSessions(store);
       const sdk = inference.getByName(raw.id.toString());
       const runtime = yield* RuntimeContext;
       const runBackground = yield* backgroundRunner;
@@ -117,26 +119,53 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         return generation === null ? Effect.void : erase(Number(generation)).pipe(Effect.tap(() => Effect.sync(() => store.finishErasure(Number(generation)))));
       });
 
-      yield* recover.pipe(Effect.orDie);
-
       let refreshCredits = Effect.void;
+
+      const scheduleRecovery: Effect.Effect<void> = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+
+        for (const minutes of [1, 5, 30]) {
+          yield* scheduled(recovery.schedule(String(minutes), { at: now + minutes * 60_000, payload: null }));
+        }
+      });
+
+      const cleanup = Effect.gen(function* () {
+        const key = store.secret("inference_cleanup");
+
+        if (key && !store.secret("inference_pending")) {
+          yield* sdk.forgetReceipt(key).pipe(
+            Effect.tap(() => Effect.sync(() => store.finishCleanup(key))),
+            Effect.catch(() => Effect.logWarning("inference receipt cleanup pending")),
+          );
+        }
+      });
 
       const transport = upstream && router({
         store,
+        scheduleRecovery: () => run(scheduleRecovery),
         budget: config.poolBudgetCredits * CREDIT_TOKENS,
         cap: () => config.unlimitedUsers.includes(store.loadState(Date.now()).username ?? "") ? Number.MAX_SAFE_INTEGER : config.monthlyCredits * CREDIT_TOKENS,
         pool: (m, tokens, hold) => run(pool(m, tokens, hold)),
         background: (task) => raw.waitUntil(task),
-        settled: () => run(refreshCredits),
+        settled: () => run(cleanup.pipe(Effect.andThen(() => store.token() ? refreshCredits : Effect.void))),
         lookup: upstream.lookup,
         receipt: (key, sequence) => run(sdk.receipt(key, sequence)),
         send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence)),
         cancel: (key) => run(sdk.cancel(key)),
       });
 
-      if (transport && store.secret("inference_pending")) {
-        yield* transport.reconcile.pipe(Effect.catch(() => Effect.logWarning("inference usage unresolved")));
-      }
+      const recoverPending: Effect.Effect<void> = Effect.gen(function* () {
+        yield* recover.pipe(Effect.catch(() => Effect.logWarning("inference erasure pending")));
+
+        if (transport && store.secret("inference_pending")) {
+          yield* transport.recoverIdle.pipe(Effect.catch(() => Effect.logWarning("inference usage unresolved")));
+        }
+
+        yield* cleanup;
+      });
+
+      const recovery = yield* Alchemy.makeCallback(RECOVERY_CALLBACK, () => recoverPending);
+      yield* recoverPending;
 
       const deps: AgentDeps = {
         store,
@@ -148,11 +177,11 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
         modelClient: modelLayer(transport && !config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled"))),
-        inference: { erase: (generation) => erase(generation).pipe(Effect.orDie), reconcile: transport?.reconcile ?? Effect.void },
+        inference: { erase: (generation) => erase(generation).pipe(Effect.orDie), reconcile: transport?.reconcile ?? Effect.void, scheduleRecovery },
         broadcast: (event: ServerEvent) => {
           const frame = encodeEvent(event);
 
-          for (const ws of raw.getWebSockets(sessionTag())) {
+          for (const ws of raw.getWebSockets(sockets.tag())) {
             try {
               ws.send(frame);
             } catch {}
@@ -189,8 +218,16 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
           const request = yield* HttpServerRequest;
           const session = config.auth ? yield* verifySession(config.auth.sessionSecret, request.cookies[SESSION_COOKIE]) : Option.none();
 
-          if (Option.isNone(session) || !store.token() || (session.value.gen ?? 0) !== (yield* agent.sessionGen)) return HttpServerResponse.empty({ status: 401 });
-          const [response, socket] = yield* Cloudflare.upgrade({ tags: [sessionTag()] });
+          const tag = sockets.authorize(session);
+
+          if (!tag) return HttpServerResponse.empty({ status: 401 });
+          const [response, socket] = yield* Cloudflare.upgrade({ tags: [tag] });
+
+          if (!sockets.accepts(raw.getTags(socket.ws))) {
+            yield* socket.close(4001, "signed out");
+
+            return response;
+          }
 
           for (const event of agent.greeting()) yield* socket.send(encodeEvent(event));
 
@@ -199,7 +236,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
           return response;
         }).pipe(Effect.orDie),
         webSocketMessage: Effect.fn(function* (socket: Cloudflare.WebSocket, message: string | ArrayBuffer) {
-          if (!store.token() || !raw.getTags(socket.ws).includes(sessionTag())) return yield* socket.close(4001, "signed out");
+          if (!sockets.accepts(raw.getTags(socket.ws))) return yield* socket.close(4001, "signed out");
 
           if (!Predicate.isString(message)) return;
           yield* agent.receive(message);

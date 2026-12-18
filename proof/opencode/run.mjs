@@ -37,13 +37,23 @@ const options = convertV4MiniflareOptions({
   durableObjects: {
     APP: { className: "App", useSQLite: true },
     RUNTIME: { className: "Runtime", useSQLite: true },
+    CONNECTIONS: { className: "Connections", useSQLite: true },
     CHAT: { className: "Chat", useSQLite: true },
   },
   outboundService(request) {
     if (request.url === "https://fixture.invalid/v1/messages") {
       dispatched++;
 
-      return new Response("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", { headers: { "content-type": "text/event-stream", "x-generation-id": "gen-workerd" } });
+      const frames = [
+        { type: "message_start", message: { id: "gen-workerd", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 4, output_tokens: 1 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "synthetic-translation" } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+        { type: "message_stop" },
+      ];
+
+      return new Response(frames.map((frame) => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream", "x-generation-id": "gen-workerd" } });
     }
 
     blocked++;
@@ -78,6 +88,13 @@ async function run(path) {
 }
 
 try {
+  for (const action of ["logout", "delete"]) {
+    const response = await mf.dispatchFetch(`https://proof.invalid/${action}`, { signal: AbortSignal.timeout(10_000) });
+    const body = await response.text();
+    assert.equal(response.status, 200, body.slice(0, 500));
+    assert.deepEqual(JSON.parse(body), { greeting: null, broadcasts: 0, frame: false });
+  }
+
   const runtime = async (path) => {
     const response = await mf.dispatchFetch(`https://proof.invalid/runtime/${path}`, { signal: AbortSignal.timeout(10_000) });
     const text = await response.text();
@@ -96,6 +113,7 @@ try {
   await assert.rejects(runtime("a/send"), /Duplicate dispatch/);
   assert.equal(await runtime("a/erase"), "[]");
   assert.equal(await runtime("a/receipt"), "gen-workerd");
+  assert.deepEqual(JSON.parse(await runtime("a/cleanup")), ["gen-workerd", null]);
   assert.deepEqual(JSON.parse(await runtime("a/expired")), { tag: "SdkFailure", operation: "migrate", expired: true });
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(await runtime("b/import"), expected);
@@ -138,6 +156,9 @@ try {
   mf = start();
   assert.equal(await runtime("b/import"), expected);
   await assert.rejects(runtime("b/send"), /Duplicate dispatch/);
+  const retained = JSON.parse(await runtime("b/retention"));
+  assert.ok(retained.imported.includes("session_message"));
+  assert.deepEqual(retained.translated, []);
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(dispatched, 2);
   assert.match(await runtime("b/again"), /message_stop/);

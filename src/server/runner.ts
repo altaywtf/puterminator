@@ -44,11 +44,14 @@ type ModelRequest = {
 
 const provider = (transport: typeof fetch, signal: AbortSignal, payload: ModelRequest) => {
   let error: unknown;
+  let requests = 0;
 
   const ai = AI.make({
     fetch: async () => {
       try {
         signal.throwIfAborted();
+
+        if (++requests > (payload.tools ? MAX_STEPS : 1)) throw new Error("Model request limit reached");
 
         const response = await transport("https://openrouter.ai/api/v1/messages", {
           method: "POST",
@@ -444,13 +447,14 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
                 prompt: Predicate.isString(last) ? last : (last?.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n") ?? ""),
                 tools,
                 includeRaw: true,
-                until: ({ steps }) => steps.length >= MAX_STEPS || input.canContinue?.() === false,
+                until: () => input.canContinue?.() === false,
               },
               { signal: abort.signal },
             );
 
             let step: ReturnType<typeof signedStep> | undefined;
             let remaining = 0;
+            let atLimit = false;
             const results: Array<{ type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean }> = [];
 
             try {
@@ -470,10 +474,7 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
 
                   if (message.stop_reason === "refusal" || input.canContinue?.() === false) break;
 
-                  if (remaining && event.index + 1 >= MAX_STEPS) {
-                    Queue.offerUnsafe(queue, { type: "capped" });
-                    break;
-                  }
+                  atLimit = event.index + 1 >= MAX_STEPS;
                 } else if (event.type === "tool-result") {
                   const { value, type } = event.result;
                   const result = { type: "tool_result", tool_use_id: event.id, content: Predicate.isString(value) ? value : JSON.stringify(value) } as const;
@@ -485,6 +486,11 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
                     Queue.offerUnsafe(queue, { type: "tool_results", message });
 
                     if (input.canContinue?.() === false) break;
+
+                    if (atLimit) {
+                      Queue.offerUnsafe(queue, { type: "capped" });
+                      break;
+                    }
                   }
                 }
               }

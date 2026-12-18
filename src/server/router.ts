@@ -137,6 +137,7 @@ export const gateway = ({ routerKey, devUpstream }: Pick<AppConfig, "routerKey" 
 };
 
 type Options = {
+  readonly scheduleRecovery?: () => Promise<void>;
   readonly store: Store;
   readonly budget: number;
   readonly cap: () => number;
@@ -218,7 +219,7 @@ export const router = (options: Options) => {
     if (store.secret(pending) !== saved) return;
     yield* Effect.tryPromise(() => options.pool(record.month, store.used(record.month) + tokens, { key: record.key, amount: 0 }));
 
-    if (store.settle(saved, record.month, tokens) && options.settled) yield* Effect.tryPromise(options.settled);
+    if (store.settle(saved, record.month, tokens, record.key) && options.settled) yield* Effect.tryPromise(options.settled);
   });
 
   const transport: typeof fetch = async (input, init) => {
@@ -251,6 +252,8 @@ export const router = (options: Options) => {
     let m = "";
 
     const reserve = async () => {
+      signal.throwIfAborted();
+      await options.scheduleRecovery?.();
       signal.throwIfAborted();
       m = month(Date.now());
       const used = store.used(m);
@@ -371,5 +374,11 @@ export const router = (options: Options) => {
     return reply.promise;
   };
 
-  return { fetch: transport, reconcile: lock.withPermits(1)(inferenceRun(reconcile())) };
+  const recovery = inferenceRun(reconcile());
+
+  return {
+    fetch: transport,
+    reconcile: lock.withPermits(1)(recovery),
+    recoverIdle: lock.withPermitsIfAvailable(1)(recovery).pipe(Effect.asVoid),
+  };
 };
