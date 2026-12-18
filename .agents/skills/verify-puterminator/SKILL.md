@@ -1,6 +1,6 @@
 ---
 name: verify-puterminator
-description: Verify puterminator chat locally and after deployment. Use for changes to Worker startup, OAuth, SDK, OpenRouter, billing, tool continuation, plans, rules, library audit, sign-in, or downloads.
+description: Verify puterminator chat locally and after deployment. Use for changes to Worker startup, OAuth, SDK, Ollama, billing, tool continuation, plans, rules, library audit, sign-in, or downloads.
 ---
 
 # Verify puterminator

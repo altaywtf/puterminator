@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { Redacted } from "effect";
-import { baseline, models } from "../models";
+import { credential, models } from "../models";
 import { trial } from "./trial";
 import { scenarios } from "./scenarios";
 import { rate, report } from "./report";
@@ -45,18 +44,7 @@ if (!Number.isInteger(runs) || runs < 1 || runs > 3) throw new Error("Choose 1 t
 
 if (selected.some((model) => !models.includes(model)) || new Set(selected).size !== selected.length) throw new Error("Unknown or duplicate model");
 
-const credentials = new Map(selected.map((model) => {
-  const name = model === baseline ? "OPENROUTER_API_KEY" : "OLLAMA_API_KEY";
-  const value = process.env[name]?.trim();
-
-  if (!value) throw new Error(`Supply ${name} through a secret manager`);
-
-  return [model, Redacted.make(value)];
-}));
-
-delete process.env.OPENROUTER_API_KEY;
-
-delete process.env.OLLAMA_API_KEY;
+const key = credential();
 
 mkdirSync(".verify", { recursive: true });
 
@@ -74,15 +62,14 @@ process.stdout.write(`${dir}: ${order.length} live trials\n`);
 let completed = 0;
 const stopped = new Set<string>();
 
-const group = async (claude: boolean) => {
-  const queue = order.filter(({ model }) => (model === baseline) === claude);
+const group = async () => {
+  const queue = order.slice();
 
   const worker = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) {
       const { model, task, repeat } = item;
-      const key = model && credentials.get(model);
 
-      if (!model || !key) throw new Error("Missing provider");
+      if (!model) throw new Error("Missing model");
 
       if (stopped.has(model)) continue;
       const result = await trial(task, model, key);
@@ -102,7 +89,7 @@ const group = async (claude: boolean) => {
   await Promise.all(Array.from({ length: 3 }, worker));
 };
 
-await Promise.all([group(true), group(false)]);
+await group();
 
 process.stdout.write(`${completed}/${order.length} saved in ${dir}\n`);
 

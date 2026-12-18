@@ -87,21 +87,14 @@ jobs:
         with:
           name: client-${{ github.sha }}
           path: dist/
-      - name: Read this month's console spend
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          DIRECT_SPEND: ${{ vars.DIRECT_SPEND }}
-        run: node scripts/console-spend.ts >> "$GITHUB_ENV"
       - name: Deploy
         env:
-          MODEL: deepseek-v4.1-flash:1214
+          CONSOLE_SPEND: ${{ vars.CONSOLE_SPEND }}
           OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
           DO_NOT_TRACK: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          OPENROUTER_BYOK_ONLY: ${{ vars.OPENROUTER_BYOK_ONLY }}
           INFERENCE_PAUSED: ${{ vars.INFERENCE_PAUSED || 'false' }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           PUTIO_CLIENT_ID: ${{ secrets.PUTIO_CLIENT_ID }}
           PUTIO_CLIENT_SECRET: ${{ secrets.PUTIO_CLIENT_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
@@ -110,9 +103,7 @@ jobs:
           OPENSUBTITLES_PASSWORD: ${{ secrets.OPENSUBTITLES_PASSWORD }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
         run: |
-          test "$OPENROUTER_BYOK_ONLY" = true
           test -n "$OLLAMA_API_KEY"
-          test -n "$OPENROUTER_API_KEY"
           pnpm exec alchemy deploy --stage prod --yes
       - name: Check deployed assets and public configuration
         run: |
@@ -127,9 +118,8 @@ jobs:
           done
           curl -sf --max-time 10 "https://puterminator.com$want" -o /dev/null
           policy="$(curl -fsSL --max-time 10 https://puterminator.com/privacy)"
-          for provider in https://ollama.com/privacy https://openrouter.ai/privacy https://www.anthropic.com/legal/commercial-terms; do
-            grep -qF "$provider" <<< "$policy"
-          done
+          grep -qF 'https://ollama.com/privacy' <<< "$policy"
+          if grep -Eiq 'openrouter|anthropic' <<< "$policy"; then exit 1; fi
           curl -sf --max-time 10 https://puterminator.com/api/me | grep -q '"configured":true'
       - name: Select critical integration changes
         id: integration

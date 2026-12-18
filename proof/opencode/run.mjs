@@ -43,6 +43,7 @@ process.stdout.write(`gzip bytes ${gzipSync(bundle.contents).length}\n`);
 
 let blocked = 0;
 let dispatched = 0;
+let translations = 0;
 const dir = await mkdtemp(join(tmpdir(), "b1-"));
 
 const options = convertV4MiniflareOptions({
@@ -56,16 +57,26 @@ const options = convertV4MiniflareOptions({
     CONNECTIONS: { className: "Connections", useSQLite: true },
     CHAT: { className: "Chat", useSQLite: true },
   },
-  outboundService(request) {
-    if (request.url === "https://fixture.invalid/v1/messages") {
-      dispatched++;
+  async outboundService(request) {
+    const ollama = request.url === "https://ollama.com/v1/messages";
+
+    if (ollama || request.url === "https://fixture.invalid/v1/messages") {
+      if (ollama) {
+        const body = await request.json();
+        assert.equal(request.headers.get("authorization"), "Bearer fixture");
+        assert.equal(body.thinking.type, "disabled");
+        assert.equal(body.model, "deepseek-v4.1-flash:1214");
+        assert.match(body.system, /"required":\["sentences"\]/);
+        assert.equal(body.tools, undefined);
+        translations++;
+      } else dispatched++;
 
       const frames = [
-        { type: "message_start", message: { id: "gen-workerd", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 4, output_tokens: 1 } } },
+        { type: "message_start", message: { id: "gen-workerd", type: "message", role: "assistant", model: "deepseek-v4.1-flash:1214", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 4, output_tokens: 1 } } },
         { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
         { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "synthetic-translation" } },
         { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { input_tokens: 4, output_tokens: 5 } },
         { type: "message_stop" },
       ];
 
@@ -134,6 +145,9 @@ try {
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(await runtime("b/import"), expected);
   assert.match(await runtime("b/send"), /message_stop/);
+  const translation = JSON.parse(await runtime("sub/subtitle"));
+  assert.equal(translation.id, `gen-ollama-${translation.key}`);
+  assert.equal(translations, 1);
   const control = await mf.dispatchFetch("https://proof.invalid/control");
   assert.equal(control.status, 403);
   assert.equal(blocked, 1);
@@ -170,6 +184,8 @@ try {
   assert.deepEqual(crash.messages, ["e:count", "e:crash"]);
   await mf.dispose();
   mf = start();
+  assert.deepEqual(JSON.parse(await runtime("sub/charge")), { key: translation.key, units: 4 });
+  assert.equal(translations, 1);
   assert.equal(await runtime("b/import"), expected);
   await assert.rejects(runtime("b/send"), /Duplicate dispatch/);
   const retained = JSON.parse(await runtime("b/retention"));

@@ -175,7 +175,7 @@ export const subtitleReport = (dir: string) => {
     "# English → Turkish subtitles",
     "",
     `${rows.length}/${selected.length * runs * sources} trials recorded. ${items.filter((i) => i.meaning && i.naturalness).length}/${items.length} timed files reviewed.`,
-    "Times include all translation batches and repairs. Cost includes failures. Ollama uses list prices; Haiku uses OpenRouter receipts.",
+    "Times include all translation batches and repairs. Cost includes failures. Ollama uses list prices.",
     "",
     "| Model | Timed files | Cues | Requests | Seconds | USD | Unchanged | Speaker / italic / break changes | >20 chars/s | >42 chars/line | Meaning / naturalness (n) |",
     "|---|---|---|---|---|---|---|---|---|---|---|",

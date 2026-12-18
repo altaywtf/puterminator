@@ -10,13 +10,26 @@ const prompt = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
     role: Schema.Literals(["user", "assistant"]),
     content: Schema.Union([Schema.String, Schema.Array(Schema.JsonObject)]),
   })),
-  tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String, input_schema: Schema.JsonObject })),
+  tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String, input_schema: Schema.JsonObject }))),
+  output_config: Schema.optionalKey(Schema.Struct({
+    format: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("json_schema"), schema: Schema.JsonObject })),
+    instructions: Schema.optionalKey(Schema.String),
+  })),
 })));
 
-export const ollamaMessages = (key: Redacted.Redacted<string>, body: string, model: string = OLLAMA_MODEL) => {
+export const ollamaMessages = (key: Redacted.Redacted<string>, body: string, model: string = OLLAMA_MODEL, instructions?: string) => {
   const request = prompt(body);
+  const format = request.output_config?.format;
 
   if (request.model !== model) throw new Error("Unexpected Ollama request model");
+
+  if (!!format === !!request.tools) throw new Error("Expected either chat tools or a subtitle schema");
+
+  const system = format ? [
+    request.system,
+    `Return only a JSON object matching this schema. No Markdown or commentary. ${JSON.stringify(format.schema)}`,
+    instructions ?? request.output_config?.instructions,
+  ].filter(Boolean).join("\n\n") : request.system;
 
   const messages = request.messages.map(({ role, content }) => ({
     role,
@@ -27,8 +40,8 @@ export const ollamaMessages = (key: Redacted.Redacted<string>, body: string, mod
     method: "POST",
     redirect: "manual",
     headers: { authorization: `Bearer ${Redacted.value(key)}`, "content-type": "application/json", "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ ...request, model, messages, stream: true, temperature: 0, max_tokens: 4096, thinking: { type: "disabled" } }),
-    signal: AbortSignal.timeout(90_000),
+    body: JSON.stringify({ model, messages, tools: request.tools, system, stream: true, temperature: 0, max_tokens: format ? 32_000 : 4096, thinking: { type: "disabled" } }),
+    signal: AbortSignal.timeout(format ? 300_000 : 90_000),
   });
 };
 

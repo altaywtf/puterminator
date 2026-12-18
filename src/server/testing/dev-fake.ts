@@ -434,7 +434,7 @@ const requestProblems = (body: AnthropicBody): Array<string> => {
 
   if (body.tool_choice && body.tool_choice.type !== "auto") problems.push("forced tool_choice");
 
-  if (body.thinking?.type !== "adaptive" && !(body.model.includes("haiku") && body.thinking?.type === "disabled")) problems.push("invalid thinking mode");
+  if (body.thinking?.type !== "adaptive" && body.thinking?.type !== "disabled") problems.push("invalid thinking mode");
 
   for (const t of body.tools ?? []) {
     if (t.strict !== true) problems.push(`${t.name}: strict is not true`);

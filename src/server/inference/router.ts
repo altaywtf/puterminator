@@ -1,5 +1,4 @@
-import { Data, Effect, Option, Predicate, Redacted, Schedule, Schema, Semaphore } from "effect";
-import type { AppConfig } from "../config";
+import { Data, Effect, Option, Schedule, Schema, Semaphore } from "effect";
 import { CREDIT_TOKENS } from "../../shared/contract";
 import { blockedBy } from "./credits";
 import { InferenceFailed, inferenceRun } from "./inference-machine";
@@ -38,6 +37,7 @@ const reservation = Schema.decodeUnknownSync(
 );
 
 const bodyOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
+const subtitleFormat = Schema.is(Schema.Struct({ format: Schema.Struct({ type: Schema.Literal("json_schema"), schema: Schema.JsonObject }) }));
 
 const start = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -109,25 +109,10 @@ export const rejected = async (response: Response) => {
   return [400, 401, 402, 403, 404, 429].includes(response.status);
 };
 
-const holdAmount = (model: string, output: number) => {
-  const haiku = model === "claude-haiku-5-5";
-  const inputReserveUsd = haiku ? 1 : 4;
-  const outputUsdPerMillion = haiku ? 2.5 : 10;
+const holdAmount = (chat: boolean) => Math.ceil((chat ? 416 : 108) * 1.05 * CREDIT_TOKENS);
 
-  return Math.ceil((inputReserveUsd + (output * outputUsdPerMillion) / 1_000_000) * 1.05 * 100 * CREDIT_TOKENS);
-};
-
-export const gateway = ({ routerKey, devUpstream }: Pick<AppConfig, "routerKey" | "devUpstream">) => {
-  if (!routerKey && !devUpstream) return null;
-  const base = devUpstream ?? "https://openrouter.ai/api";
-
-  const call = (path: string, init: RequestInit) => {
-    const headers = new Headers(init.headers);
-
-    if (routerKey && !devUpstream) headers.set("authorization", `Bearer ${Redacted.value(routerKey)}`);
-
-    return fetch(`${base}/v1/${path}`, { ...init, headers, redirect: "manual" });
-  };
+export const fakeGateway = (base: string) => {
+  const call = (path: string, init: RequestInit) => fetch(`${base}/v1/${path}`, { ...init, redirect: "manual" });
 
   return {
     messages: (body: string, signal: AbortSignal) =>
@@ -149,7 +134,7 @@ type Options = {
   readonly pool: (m: string, tokens: number, hold: PoolHold) => Promise<number>;
   readonly background: (task: Promise<void>) => void;
   readonly settled?: () => Promise<void>;
-  readonly lookup: (id: string, signal: AbortSignal) => Promise<Response>;
+  readonly lookup?: (id: string, signal: AbortSignal) => Promise<Response>;
   readonly ollamaUsage?: (key: string) => Promise<number | null>;
   readonly receipt: (key: string, sequence?: number) => Promise<string | null>;
   readonly send: (key: string, body: string, snapshot: Snapshot, sequence: number) => Promise<Response>;
@@ -178,6 +163,8 @@ export const finalCost = (id: string, lookup: Options["lookup"], key?: string, o
 
       return units;
     }
+
+    if (!lookup) return yield* new InferenceFailed({ message: "Legacy generation requires receipt review" });
 
     const response = yield* Effect.tryPromise({
       try: (signal) => lookup(id, signal),
@@ -256,21 +243,17 @@ export const router = (options: Options) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
 
-    if (request.method !== "POST" || url.origin !== "https://openrouter.ai" || url.pathname !== "/api/v1/messages") throw new Error("Unexpected model request");
+    if (request.method !== "POST" || url.href !== "https://ollama.com/v1/messages") throw new Error("Unexpected model request");
     const body = bodyOf(await request.text());
 
-    const ollama = body.model === OLLAMA_MODEL && options.ollamaUsage && Array.isArray(body.tools);
+    const chat = Array.isArray(body.tools);
+    const structured = subtitleFormat(body.output_config);
 
-    if (!Predicate.isString(body.model) || (!ollama && body.model !== "claude-sonnet-5-5" && body.model !== "claude-haiku-5-5") || body.stream !== true) throw new Error("Unexpected model");
+    if (body.model !== OLLAMA_MODEL || chat === structured || body.stream !== true) throw new Error("Unexpected model request");
     const { fallbacks: _fallbacks, ...params } = body;
 
-    const payload = JSON.stringify(ollama ? params : {
-      ...params,
-      model: `anthropic/${body.model.replace(/-(\d+)-(\d+)$/, "-$1.$2")}`,
-      provider: { only: ["anthropic"], allow_fallbacks: false, data_collection: "deny" },
-    });
-
-    const amount = holdAmount(body.model, Predicate.isNumber(body.max_tokens) ? body.max_tokens : 32_000);
+    const payload = JSON.stringify(params);
+    const amount = holdAmount(chat);
 
     const key = `grant-${crypto.randomUUID()}`;
     const stop = new AbortController();

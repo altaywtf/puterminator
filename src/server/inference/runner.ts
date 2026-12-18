@@ -53,7 +53,7 @@ const provider = (transport: typeof fetch, signal: AbortSignal, payload: ModelRe
 
         if (++requests > (payload.tools ? MAX_STEPS : 1)) throw new Error("Model request limit reached");
 
-        const response = await transport("https://openrouter.ai/api/v1/messages", {
+        const response = await transport("https://ollama.com/v1/messages", {
           method: "POST",
           body: JSON.stringify({ ...payload, stream: true }),
           signal,
@@ -75,18 +75,9 @@ const provider = (transport: typeof fetch, signal: AbortSignal, payload: ModelRe
   return { ai, error: () => error };
 };
 
-const PRICE_VS_SONNET: ReadonlyArray<readonly [string, number]> = [
-  ["claude-haiku", 0.05],
-  ["claude-sonnet", 1],
-];
-
-const OTHER_MODELS = 2;
-
-const priceVsSonnet = (model: string) => PRICE_VS_SONNET.find(([prefix]) => model.startsWith(prefix))?.[1] ?? OTHER_MODELS;
-
-const weightedTokens = (u: Usage, model: string) =>
+const weightedTokens = (u: Usage) =>
   Math.ceil(
-    (u.input_tokens + (u.cache_creation_input_tokens ?? 0) * 1.25 + (u.cache_read_input_tokens ?? 0) * 0.05 + u.output_tokens * 5) * priceVsSonnet(model),
+    u.input_tokens + (u.cache_creation_input_tokens ?? 0) * 1.25 + (u.cache_read_input_tokens ?? 0) * 0.05 + u.output_tokens * 5,
   );
 
 const CHARS_PER_TOKEN = 4;
@@ -113,7 +104,7 @@ const usageMeter = (pay: (tokens: number) => void) => {
   let charged = 0;
 
   const charge = (m: Metered) => {
-    const total = weightedTokens(m.usage, m.model);
+    const total = weightedTokens(m.usage);
 
     if (total > charged) pay(total - charged);
     charged = Math.max(charged, total);
@@ -367,19 +358,19 @@ const signedStep = (pay?: (tokens: number) => void, partialEveryMs = Infinity, e
 
 export const structured = async (
   client: typeof fetch,
-  request: { model: string; system: string; content: string; schema: Schema.JsonObject; think: boolean },
+  request: { model: string; system: string; content: string; schema: Schema.JsonObject; instructions: string },
   signal: AbortSignal,
   pay?: (tokens: number) => void,
 ) => {
-  const { model, system, content, schema, think } = request;
+  const { model, system, content, schema, instructions } = request;
 
   const session = provider(client, signal, {
     model,
     system,
     messages: [{ role: "user", content }],
     max_tokens: 32_000,
-    thinking: think ? { type: "adaptive" } : { type: "disabled" },
-    output_config: { effort: "low", format: { type: "json_schema", schema } },
+    thinking: { type: "disabled" },
+    output_config: { format: { type: "json_schema", schema }, instructions },
   });
 
   await using ai = session.ai;

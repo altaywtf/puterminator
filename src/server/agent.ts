@@ -20,7 +20,7 @@ import { modelLayer } from "./inference/runner";
 import { inferenceHost, sdkCall } from "./inference/sdk";
 import { SESSION_COOKIE, socketSessions, verifySession } from "./http/session";
 import type { Snapshot } from "./inference/sdk";
-import { gateway, router } from "./inference/router";
+import { fakeGateway, router } from "./inference/router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
 import { makeStore } from "./store";
 import type { PoolHold, Sql } from "./store";
@@ -66,9 +66,9 @@ export class Inference extends Cloudflare.DurableObject<Inference>()(
     Effect.gen(function* () {
       const config = yield* readRouter.pipe(Effect.orDie);
 
-      const upstream = gateway(config);
-
-      const runtime = inferenceHost(state.raw, upstream?.messages ?? (() => Promise.reject(new Error("Inference disabled"))), config.ollamaKey);
+      const runtime = inferenceHost(state.raw, config.devUpstream !== null
+        ? { kind: "fake", messages: fakeGateway(config.devUpstream).messages }
+        : { kind: "ollama", key: config.ollamaKey });
 
       return {
         migrate: (snapshot: Snapshot) => sdkCall("migrate", () => runtime.migrate(snapshot)),
@@ -111,7 +111,6 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       const pool = (m: string, tokens: number, hold?: PoolHold) => reportPool(agents.getByName(POOL_NAME), m, raw.id.toString(), tokens, hold);
       const run = Effect.runPromiseWith(yield* Effect.context<never>());
 
-      const upstream = gateway(config);
       const erase = (generation: number) => Effect.suspend(() => sdk.erase(generation, store.secret("inference_pending") !== null)).pipe(Effect.retry({ times: 1 }));
 
       const recover = Effect.suspend(() => {
@@ -141,7 +140,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         }
       });
 
-      const transport = upstream && router({
+      const transport = router({
         store,
         scheduleRecovery: () => run(scheduleRecovery),
         budget: config.poolBudgetCredits * CREDIT_TOKENS,
@@ -149,7 +148,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         pool: (m, tokens, hold) => run(pool(m, tokens, hold)),
         background: (task) => raw.waitUntil(task),
         settled: () => run(cleanup.pipe(Effect.andThen(() => store.token() ? refreshCredits : Effect.void))),
-        lookup: upstream.lookup,
+        ...(dev && { lookup: fakeGateway(dev.base).lookup }),
         ollamaUsage: (key) => run(sdk.ollamaUsage(key)),
         receipt: (key, sequence) => run(sdk.receipt(key, sequence)),
         send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence).pipe(
@@ -162,7 +161,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       const recoverPending: Effect.Effect<void> = Effect.gen(function* () {
         yield* recover.pipe(Effect.catch(() => Effect.logWarning("inference erasure pending")));
 
-        if (transport && store.secret("inference_pending")) {
+        if (store.secret("inference_pending")) {
           yield* transport.recoverIdle.pipe(Effect.catch(() => Effect.logWarning("inference usage unresolved")));
         }
 
@@ -182,8 +181,8 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         pool,
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
-        modelClient: modelLayer(transport && !config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled"))),
-        inference: { erase: (generation) => erase(generation).pipe(Effect.orDie), reconcile: transport?.reconcile ?? Effect.void, scheduleRecovery },
+        modelClient: modelLayer(!config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled"))),
+        inference: { erase: (generation) => erase(generation).pipe(Effect.orDie), reconcile: transport.reconcile, scheduleRecovery },
         broadcast: (event: ServerEvent) => {
           const frame = encodeEvent(event);
 
@@ -215,7 +214,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         fetch: Effect.gen(function* () {
           yield* recover;
 
-          if (upstream && !config.paused) {
+          if (!config.paused) {
             const thread = store.thread();
 
             if (thread.first) yield* sdk.migrate(thread).pipe(Effect.catch(() => Effect.logWarning("inference import deferred")));

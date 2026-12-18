@@ -82,7 +82,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
 
   const deps: AgentDeps = {
       store,
-      model: "claude-sonnet-5-5",
+      model: "deepseek-v4.1-flash:1214",
       monthlyCredits: (cap ?? 1_000_000) / CREDIT_TOKENS,
       poolBudgetCredits: budget ?? 1_000_000,
       pool: pool ?? ((m, tokens) => Effect.sync(() => poolStore.poolReport(m, "putio-1", tokens))),
@@ -1446,7 +1446,7 @@ describe("translate subtitles", () => {
     return { planId, charged: t.store.used(m) - before };
   };
 
-  it("translates the English subtitle with Haiku, keeps every timing, uploads it beside the video, and undo trashes only that file", async () => {
+  it("translates the English subtitle with DeepSeek, keeps every timing, uploads it beside the video, and undo trashes only that file", async () => {
     const t = await setup([...proposeChecking(matches(true)), matches(true), say(JSON.stringify({ sentences: [{ id: 0, english: "Hello.", text: "Merhaba.\n\nNasılsın?" }, { id: 1, english: "<i>Run!</i>", text: "<i>Koş!</i>" }] }), { input: 1000, output: 1000 })], {
       files,
       subtitles: { 2: [{ key: "k1", language_code: "eng", source: "opensubtitles_rest", name: "English", srt: english }] },
@@ -1457,7 +1457,7 @@ describe("translate subtitles", () => {
     expect(t.putio.uploads).toEqual([
       { name: "Haze (1995).tur.srt", parentId: 1, text: "1\n00:00:01,000 --> 00:00:02,000\nMerhaba.\nNasılsın?\n\n2\n00:00:03,000 --> 00:00:04,500\n<i>Koş!</i>\n" },
     ]);
-    expect(t.anthropic.requests.at(-1)?.body.model).toBe("claude-haiku-5-5");
+    expect(t.anthropic.requests.at(-1)?.body.model).toBe("deepseek-v4.1-flash:1214");
     expect(t.store.plans()[0]?.record.status).toBe("done");
 
     await t.receive({ type: "undo", plan: planId });
@@ -1466,10 +1466,10 @@ describe("translate subtitles", () => {
 
     expect(deleted).toHaveLength(1);
     expect(deleted[0]).not.toBe("2");
-    expect([uploadedId, charged]).toEqual([undefined, Math.ceil((1 + 1 * 5) / 20) + Math.ceil((1000 + 1000 * 5) / 20)]);
+    expect([uploadedId, charged]).toEqual([undefined, (1 + 1 * 5) + (1000 + 1000 * 5)]);
   });
 
-  it("fails the step with the real reason when Haiku declines to translate", async () => {
+  it("fails the step with the real reason when the model declines to translate", async () => {
     const t = await setup([...proposeChecking(matches(true)), matches(true), { kind: "sse", events: refusalTurn({ input: 1, output: 1 }) }], {
       files,
       subtitles: { 2: [{ key: "k1", language_code: "eng", source: "opensubtitles_rest", name: "English", srt: english }] },
@@ -1537,7 +1537,7 @@ describe("translate subtitles", () => {
     ]);
   });
 
-  it("skips an OpenSubtitles match Haiku says is for another video and translates the next one", async () => {
+  it("skips an OpenSubtitles match for another video and translates the next one", async () => {
     const drama = "1\n00:00:01,000 --> 00:00:02,000\nPut it down now!\n";
 
     const t = await setup(

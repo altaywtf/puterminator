@@ -77,9 +77,9 @@ it.effect("rejects a mismatched generation immediately", () =>
 );
 
 const request = (signal?: AbortSignal) =>
-  new Request("https://openrouter.ai/api/v1/messages", {
+  new Request("https://ollama.com/v1/messages", {
     method: "POST",
-    body: JSON.stringify({ model: "claude-sonnet-5-5", stream: true, fallbacks: "default", messages: [] }),
+    body: JSON.stringify({ model: "deepseek-v4.1-flash:1214", tools: [], stream: true, fallbacks: "default", messages: [] }),
     signal: signal ?? null,
   });
 
@@ -108,7 +108,7 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
       },
       send: async (key, body) => {
         expect(store.secret("inference_pending")).toContain(key);
-        expect(body).toContain('"allow_fallbacks":false');
+        expect(body).toContain('"model":"deepseek-v4.1-flash:1214"');
         expect(body).not.toContain('"fallbacks":');
         calls.push(key);
 

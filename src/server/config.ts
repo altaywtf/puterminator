@@ -27,14 +27,13 @@ type AuthConfig = {
 export type AppConfig = {
   /** null when a sign-in secret is invalid: every route but /api/me fails closed. */
   readonly auth: AuthConfig | null;
-  readonly routerKey: Redacted.Redacted<string> | null;
   readonly paused: boolean;
   readonly model: string;
   /** Each user's monthly credits. */
   readonly monthlyCredits: number;
   /** Everyone's monthly credits together; the pace line spreads them over the month. */
   readonly poolBudgetCredits: number;
-  /** `YYYY-MM:credits` from OpenRouter plus direct spend during cutover. */
+  /** `YYYY-MM:credits` minimum spend for the cutover month. */
   readonly consoleSpend: string;
   /** null when any of the three OpenSubtitles keys is unset: translations then use put.io's subtitles only. */
   readonly openSubtitles: OpenSubtitlesCredentials | null;
@@ -68,18 +67,13 @@ const validateAuth = (raw: { readonly [K in keyof typeof AuthFields]: string }) 
 
 export const readRouter = Effect.gen(function* () {
   const devUpstream = Option.getOrNull(yield* Config.schema(DevUpstream, "DEV_FAKE_UPSTREAM").pipe(Config.option));
-  const byok = yield* Config.Boolean("OPENROUTER_BYOK_ONLY").pipe(Config.withDefault(false));
-  const key = yield* Config.option(Config.Redacted("OPENROUTER_API_KEY"));
 
-  if (!devUpstream && !byok) return yield* Effect.die(new Error("Set OPENROUTER_BYOK_ONLY=true for hosted inference"));
-  const routerKey = devUpstream ? null : Option.getOrThrowWith(Option.filter(key, (k) => Schema.is(Secret)(Redacted.value(k))), () => new Error("Set OPENROUTER_API_KEY for hosted inference"));
+  if (devUpstream !== null) return { devUpstream, ollamaKey: null };
+  const ollamaKey = yield* Config.Redacted("OLLAMA_API_KEY");
 
-  const model = yield* Config.schema(Schema.Literals(["claude-sonnet-5-5", "claude-haiku-5-5", OLLAMA_MODEL]), "MODEL").pipe(Config.withDefault("claude-sonnet-5-5"));
-  const ollamaKey = model === OLLAMA_MODEL ? yield* Config.Redacted("OLLAMA_API_KEY") : null;
+  if (!Schema.is(Secret)(Redacted.value(ollamaKey))) return yield* Effect.die(new Error("Set OLLAMA_API_KEY"));
 
-  if (ollamaKey && !Schema.is(Secret)(Redacted.value(ollamaKey))) return yield* Effect.die(new Error("Set OLLAMA_API_KEY"));
-
-  return { devUpstream, routerKey, model, ollamaKey };
+  return { devUpstream, ollamaKey };
 });
 
 /**
@@ -91,7 +85,7 @@ export const readConfig = Effect.gen(function* () {
   const PUTIO_CLIENT_ID = yield* Config.String("PUTIO_CLIENT_ID");
   const PUTIO_CLIENT_SECRET = yield* Config.Redacted("PUTIO_CLIENT_SECRET");
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
-  const { routerKey, devUpstream, model } = yield* readRouter;
+  const { devUpstream } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
   const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(DEFAULT_MONTHLY_CREDITS));
   const poolBudgetCredits = yield* Config.Int("POOL_BUDGET_CREDITS").pipe(Config.withDefault(19_000));
@@ -112,7 +106,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, routerKey, paused, model, monthlyCredits, poolBudgetCredits, consoleSpend, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, paused, model: OLLAMA_MODEL, monthlyCredits, poolBudgetCredits, consoleSpend, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

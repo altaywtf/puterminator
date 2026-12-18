@@ -15,8 +15,7 @@ const valid = {
   PUTIO_CLIENT_ID: "1234",
   PUTIO_CLIENT_SECRET: "client-secret",
   SESSION_SECRET: "s".repeat(32),
-  OPENROUTER_BYOK_ONLY: "true",
-  OPENROUTER_API_KEY: "sk-test-router",
+  OLLAMA_API_KEY: "test-ollama",
 };
 
 const configFrom = (env: Record<string, string>) =>
@@ -37,9 +36,9 @@ const call = async (env: Record<string, string>, path: string, init?: RequestIni
 };
 
 describe("config", () => {
-  it("requires hosted BYOK for real inference and exempts loopback fakes", async () => {
-    expect(Exit.isFailure(await configFrom({ ...valid, OPENROUTER_BYOK_ONLY: "false" }))).toBe(true);
-    expect(Exit.isSuccess(await configFrom({ ...valid, DEV_FAKE_UPSTREAM: "http://localhost:8788", OPENROUTER_BYOK_ONLY: "false" }))).toBe(true);
+  it("requires an Ollama key for real inference and exempts loopback fakes", async () => {
+    expect(Exit.isFailure(await configFrom({ ...valid, OLLAMA_API_KEY: "" }))).toBe(true);
+    expect(Exit.isSuccess(await configFrom({ ...valid, DEV_FAKE_UPSTREAM: "http://localhost:8788", OLLAMA_API_KEY: "" }))).toBe(true);
   });
   it("fails Init when a required key is missing, so a deploy cannot drop a live secret", async () => {
     for (const key of Object.keys(valid)) {
@@ -50,7 +49,7 @@ describe("config", () => {
 
   it("reads defaults for MODEL and the credit limits", async () => {
     const exit = await configFrom(valid);
-    expect(Exit.isSuccess(exit) && [exit.value.model, exit.value.monthlyCredits, exit.value.poolBudgetCredits, exit.value.consoleSpend]).toEqual(["claude-sonnet-5-5", 600, 19_000, ""]);
+    expect(Exit.isSuccess(exit) && [exit.value.model, exit.value.monthlyCredits, exit.value.poolBudgetCredits, exit.value.consoleSpend]).toEqual(["deepseek-v4.1-flash:1214", 600, 19_000, ""]);
   });
 
   it("serves configured:true and starts OAuth with valid secrets", async () => {

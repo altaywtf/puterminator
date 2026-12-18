@@ -8,15 +8,13 @@ pushing. The [proof map](AGENTS.md#proof-map) lists the checks for each change.
 Copy [the environment template](.env.example) to `.env`, fill in the values,
 and run `pnpm dev`. Set the put.io OAuth callback to `<origin>/auth/callback`.
 
-## Try DeepSeek chat
+## Chat and translation
 
-Set `MODEL=deepseek-v4.1-flash:1214` and inject `OLLAMA_API_KEY` from your secret manager.
-Run `pnpm dev:fake` for the sample library or `pnpm dev` for your own account.
-Both send chat history and tool results to [Ollama Cloud](https://docs.ollama.com/api/anthropic-compatibility).
-Continuing a thread sends earlier messages and tool results to the selected provider. Start a new thread to exclude them.
-Production pins DeepSeek with thinking disabled in [CI](.github/workflows/ci.yml). Subtitle translation uses Claude Haiku through OpenRouter.
+Inject `OLLAMA_API_KEY` from your secret manager for `pnpm dev`. `pnpm dev:fake` uses local fixtures.
+[DeepSeek](src/server/inference/ollama.ts) runs on [Ollama Cloud](https://docs.ollama.com/api/anthropic-compatibility) with thinking disabled.
+Continuing a thread sends earlier messages and tool results. Subtitle matching and translation send video context and English dialogue.
 
-Chat credits use [peak token rates](https://ollama.com/pricing), including the cached input rate.
+Chat and translation credits use [peak token rates](https://ollama.com/pricing), including the cached input rate.
 Stopping a reply lets the current request finish for metering. If the final stream is lost,
 the reservation stays open. Ollama's [usage API](https://docs.ollama.com/api/cloud-usage) only reports aggregates.
 Keep the sign-in disclosure and [privacy policy](privacy.html) in sync with the deployed providers.
@@ -24,14 +22,14 @@ Keep the sign-in disclosure and [privacy policy](privacy.html) in sync with the 
 ## Compare chat models locally
 
 `pnpm eval --list` shows the models and [scenarios](src/server/evals/chat/scenarios.ts) without sending requests.
-For live runs, inject `OLLAMA_API_KEY` for Ollama and `OPENROUTER_API_KEY` for Claude from your secret manager.
-Each trial starts a fresh agent with a sample library and an in-memory database. Only inference and receipt reads use real APIs.
+For live runs, inject `OLLAMA_API_KEY` from your secret manager.
+Each trial starts a fresh agent with a sample library and an in-memory database. Only inference uses a real provider.
 No browser, Worker deployment or put.io credentials are needed.
 
 ```sh
 pnpm eval --model deepseek-v4.1-flash:1214 --case cleanup-protect
-pnpm eval                 # 6 scenarios × 5 models
-pnpm eval --full          # 50 scenarios × 5 models × 3 repetitions
+pnpm eval                 # 6 scenarios × 4 models
+pnpm eval --full          # 50 scenarios × 4 models × 3 repetitions
 ```
 
 Live calls use provider quota and can cost money. Repeat `--case` or `--model` to select a subset.
@@ -54,7 +52,7 @@ Ollama dollar estimates use [peak list prices](https://ollama.com/pricing). Chec
 ## Compare subtitle translations
 
 `pnpm eval:subtitles --list` prints the models and two original English samples offline.
-For live translation, supply the same keys as for chat. Each provider receives the English dialogue.
+For live translation, inject `OLLAMA_API_KEY`. Ollama Cloud receives the English dialogue.
 Only use subtitles you can share. The [runner](src/server/evals/subtitles/run.ts) uses the app's English-to-Turkish translator,
 including sentence grouping, notes, batching and repairs. It simulates an embedded subtitle and captures the upload locally.
 This skips source matching, external metadata, the production credit ledger and real library writes.
@@ -67,7 +65,7 @@ pnpm eval:subtitles --report .verify/subtitles-XXXXXX
 
 Repeat `--input` to add numbered UTF-8 SRTs to the two samples. Pass `--only-input` to skip the samples.
 Repeat `--model` to select candidates.
-`--instructions file.txt` replaces the extra Ollama instructions. Haiku uses the production structured request.
+`--instructions file.txt` overrides the production instructions for structured requests.
 To include the Blender Foundation films, download [Sintel](https://durian.blender.org/wp-content/content/subtitles/sintel_en.srt)
 and [Tears of Steel](https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt) and pass both with `--input`.
 

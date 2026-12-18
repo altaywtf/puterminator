@@ -15,8 +15,7 @@ it("can initialize Inference before any user object runs in the isolate", async 
         PUTIO_CLIENT_ID: "fixture",
         PUTIO_CLIENT_SECRET: "fixture",
         SESSION_SECRET: "s".repeat(32),
-        OPENROUTER_BYOK_ONLY: "true",
-        OPENROUTER_API_KEY: "k".repeat(64),
+        OLLAMA_API_KEY: "k".repeat(64),
       }),
     },
   );

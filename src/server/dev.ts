@@ -6,7 +6,7 @@ const UPSTREAMS = new Set([PUTIO_API, UPLOAD_API]);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * `DEV_FAKE_UPSTREAM`: a local fake for put.io and OpenRouter (`pnpm dev:fake`). Only a loopback
+ * `DEV_FAKE_UPSTREAM`: a local fake for put.io and inference (`pnpm dev:fake`). Only a loopback
  * http URL decodes, so a deployed Worker can never be pointed at a real host through it.
  */
 export const DevUpstream = Schema.String.check(

@@ -25,7 +25,9 @@ class SdkFailure extends Data.TaggedError("SdkFailure")<{ operation: string; cau
 export const sdkCall = <A>(operation: keyof ReturnType<typeof inferenceHost>, run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new SdkFailure({ operation, cause }) });
 
-export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], dispatch: (body: string, signal: AbortSignal) => Promise<Response>, ollamaKey?: Redacted.Redacted<string> | null) => {
+type Provider = { kind: "ollama"; key: Redacted.Redacted<string> } | { kind: "fake"; messages: (body: string, signal: AbortSignal) => Promise<Response> };
+
+export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], provider: Provider) => {
   const storage = state.storage;
   let host: Promise<OpenCodeWorkerd.Interface> | undefined;
 
@@ -59,10 +61,9 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
 
     try {
       await storage.put("receipt", { key, generation: null });
-      const ollama = decode(grant.body).model === OLLAMA_MODEL;
+      const ollama = provider.kind === "ollama";
 
-      if (ollama && !ollamaKey) throw new Error("Ollama disabled");
-      let response = ollama && ollamaKey ? await ollamaMessages(ollamaKey, grant.body) : await dispatch(grant.body, grant.abort.signal);
+      let response = ollama ? await ollamaMessages(provider.key, grant.body, OLLAMA_MODEL) : await provider.messages(grant.body, grant.abort.signal);
 
       if (ollama && response.ok) {
         response = new Response(response.body, { headers: { "content-type": "text/event-stream", "x-generation-id": `gen-ollama-${key}` } });

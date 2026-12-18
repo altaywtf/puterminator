@@ -1,4 +1,4 @@
-import { Redacted } from "effect";
+import { Redacted, Schema } from "effect";
 import { expect, it, vi } from "vitest";
 import { OLLAMA_MODEL, ollamaCharge, ollamaMessages } from "./ollama";
 
@@ -21,6 +21,29 @@ it("continues an existing Claude thread on pinned DeepSeek without sending priva
       model: "deepseek-v4.1-flash:1214", messages: [messages[0], { role: "assistant", content: [text] }, messages[2]],
       stream: true, temperature: 0, thinking: { type: "disabled" },
     });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("sends subtitle schemas and dialogue to Ollama without chat tools or a forced Turkish translation", async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+  vi.stubGlobal("fetch", send);
+
+  try {
+    const messages = [{ role: "user", content: "sample" }];
+    const schema = { type: "object", required: ["sentences"] };
+    const body = JSON.stringify({ model: OLLAMA_MODEL, system: "Translate into German.", messages, output_config: { format: { type: "json_schema", schema } } });
+    await ollamaMessages(Redacted.make("fixture"), body);
+    const [url, init] = send.mock.calls[0] ?? [];
+    const payload = Schema.decodeUnknownSync(Schema.JsonObject)(await new Response(init?.body).json());
+    expect(url).toBe("https://ollama.com/v1/messages");
+    expect(payload).toMatchObject({ model: OLLAMA_MODEL, messages, temperature: 0, stream: true, max_tokens: 32_000, thinking: { type: "disabled" } });
+    expect(payload.system).toContain(JSON.stringify(schema));
+    expect(payload.system).toContain("German");
+    expect(payload.system).not.toContain("Turkish");
+    expect(payload).not.toHaveProperty("tools");
+    expect(payload).not.toHaveProperty("output_config");
   } finally {
     vi.unstubAllGlobals();
   }

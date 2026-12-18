@@ -13,12 +13,12 @@ puterminator is a chat agent for one person's put.io library, live at <https://p
 
 ```bash
 pnpm install --frozen-lockfile   # bootstrap
-pnpm dev:fake                    # boot at https://<branch>.puterminator.localhost:1355 (portless) with put.io and Anthropic faked; no secrets needed
+pnpm dev:fake                    # boot at https://<branch>.puterminator.localhost:1355 (portless) with put.io and inference faked; no secrets needed
 pnpm lab                         # every card in every fixture state on :5174/src/client/lab/
 pnpm verify                      # the gate: typecheck, lint, knip, test, build
 ```
 
-`pnpm dev` uses real put.io and OpenRouter on :1337. Supply the [required settings](.env.example) from the secret manager. Disable shared capacity for Anthropic in OpenRouter before enabling BYOK. `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.
+`pnpm dev` uses real put.io and Ollama Cloud on :1337. Supply the [required settings](.env.example) from the secret manager. `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.
 
 ## Proof map
 
@@ -38,7 +38,7 @@ Iterate on root Vitest suites with `pnpm test -- --since-last-run`, then finish 
 ## Hazards
 
 - The frozen Durable Object, alarm, and SQLite names tested in [`store.test.ts`](src/server/store.test.ts) and [`routes.test.ts`](src/server/http/routes.test.ts) hold live users' data and pending alarms; renaming them strands both.
-- Every Anthropic request is charged, stopped ones included, before the next one starts; the shared budget only holds if no path skips the pool.
+- Settle every Ollama request, stopped ones included, before the next one starts. All inference must use the shared pool.
 - A plan snapshot never resumes a run: a run cut off by eviction settles as interrupted on the next activation, and plans saved before the machine load from `record.status`.
 - History is append-only; editing a stored message breaks thinking signatures and the prompt cache.
 - The model only proposes library changes: trash, rename, move, restore and subtitle uploads start from browser frames (`apply`, `retry`, `undo`) or from the alarm of a rule the person approved, once per due time, and are never retried automatically. The one write a tool makes is asking put.io for download links.

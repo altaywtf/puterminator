@@ -6,7 +6,8 @@ import { signSession, socketSessions, verifySession } from "../../src/server/htt
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root for the isolated workerd object
 import { makeStore } from "../../src/server/store.ts";
 import { inferenceHost, sdkCall } from "../../src/server/inference/sdk.ts";
-import { gateway } from "../../src/server/inference/router.ts";
+import { fakeGateway } from "../../src/server/inference/router.ts";
+import { OLLAMA_MODEL } from "../../src/server/inference/ollama.ts";
 
 export class Connections extends DurableObject {
   store = makeStore({
@@ -54,7 +55,7 @@ export class Connections extends DurableObject {
 }
 
 export class Runtime extends DurableObject {
-  sdk = inferenceHost(this.ctx, gateway({ routerKey: null, devUpstream: "https://fixture.invalid" }).messages);
+  sdk = inferenceHost(this.ctx, { kind: "fake", messages: fakeGateway("https://fixture.invalid").messages });
 
   async expired() {
     const result = await Effect.runPromise(Effect.flip(sdkCall("migrate", () => this.sdk.migrate({ first: 1, generation: 0, rows: [] }))));
@@ -65,6 +66,28 @@ export class Runtime extends DurableObject {
   async fetch(request) {
     const [, , user, action] = new URL(request.url).pathname.split("/");
     const snapshot = { first: 1, generation: 0, rows: [JSON.stringify({ role: "user", content: user }), JSON.stringify({ role: "assistant", content: "done" })] };
+
+    if (action === "subtitle") {
+      const runtime = inferenceHost(this.ctx, { kind: "ollama", key: Redacted.make("fixture") });
+      const key = `grant-${crypto.randomUUID()}`;
+
+      const body = JSON.stringify({
+        model: OLLAMA_MODEL, system: "Translate into German.", messages: [{ role: "user", content: "Hello!" }],
+        output_config: { format: { type: "json_schema", schema: { type: "object", required: ["sentences"] } } },
+      });
+
+      const response = await runtime.send(key, body, snapshot, 1);
+
+      if (!(await response.text()).includes("message_stop")) throw new Error("Translation stream incomplete");
+
+      return Response.json({ key, id: response.headers.get("x-generation-id") });
+    }
+
+    if (action === "charge") {
+      const { key } = await this.ctx.storage.get("receipt");
+
+      return Response.json({ key, units: await this.sdk.ollamaUsage(key) });
+    }
 
     if (action === "send") return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), snapshot, 1);
 

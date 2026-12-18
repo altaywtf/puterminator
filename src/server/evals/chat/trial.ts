@@ -105,7 +105,7 @@ export const trial = async (task: Scenario, model: string, key: Redacted.Redacte
   const store = makeStore(memorySql());
   const jobs: Array<Promise<void>> = [];
   const turns: Array<Array<ServerEvent>> = [];
-  const { client, status, cost } = measuredClient(model, key, { kind: "chat" });
+  const { client, status, cost } = measuredClient(model, key);
 
   const agent = await run(makeAgent({
     store, model, putioFetch: putio.fetch, modelClient: modelLayer(client),
