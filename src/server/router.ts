@@ -2,6 +2,7 @@ import { Effect, Option, Predicate, Redacted, Schema, Semaphore } from "effect";
 import type { AppConfig } from "./config";
 import { CREDIT_TOKENS } from "../shared/contract";
 import { blockedBy } from "./credits";
+import { inferenceRun } from "./inference-machine";
 import { month } from "./store";
 import type { Store } from "./store";
 import type { Snapshot } from "./sdk";
@@ -144,27 +145,19 @@ export const router = (options: Options) => {
     });
 
     const key = `grant-${crypto.randomUUID()}`;
-    const signal = request.signal;
+    const stop = new AbortController();
+    const signal = AbortSignal.any([request.signal, stop.signal]);
     const snapshot = store.thread();
-    await Effect.runPromise(lock.take(1), { signal });
-    let released = false;
+    const reply = Promise.withResolvers<Response>();
+    const end = Promise.withResolvers<void>();
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let saved = "";
+    let sequence = 0;
+    let m = "";
 
-    const release = () => {
-      if (released) return;
-      released = true;
-      signal.removeEventListener("abort", cancel);
-      Effect.runSync(lock.release(1));
-    };
-
-    const cancel = () => {
-      if (released) return;
-      void options.cancel(key).catch(() => undefined);
-      release();
-    };
-
-    try {
-      await reconcile();
-      const m = month(Date.now());
+    const reserve = async () => {
+      signal.throwIfAborted();
+      m = month(Date.now());
       const used = store.used(m);
       const pool = await options.pool(m, used);
       const now = Date.now();
@@ -173,10 +166,24 @@ export const router = (options: Options) => {
       if (month(now) !== m || !Number.isFinite(pool) || pool < used || store.secret(pending) || !store.token() ||
         snapshot.generation !== Number(store.secret("session_gen") ?? 0) ||
         blockedBy({ now, used, cap: options.cap(), pool, budget: options.budget })) throw new Error("Model unavailable");
-      const saved = JSON.stringify({ key, month: m, generation: null });
-      const sequence = store.reserveInference(saved);
-      signal.addEventListener("abort", cancel, { once: true });
+      saved = JSON.stringify({ key, month: m, generation: null });
+      sequence = store.reserveInference(saved);
+    };
+
+    const dispatch = async () => {
+      if (signal.aborted) {
+        store.rejectInference(saved);
+        signal.throwIfAborted();
+      }
+
       const response = await options.send(key, payload, snapshot, sequence);
+
+      if ([400, 401, 402, 403, 429].includes(response.status) && !response.headers.has("x-generation-id") &&
+        !response.headers.get("content-type")?.includes("text/event-stream")) {
+        store.rejectInference(saved);
+        throw new Error("Inference rejected");
+      }
+
       const id = await generationID(response);
 
       if (store.secret(pending) !== saved) throw new Error("Stale generation");
@@ -186,27 +193,46 @@ export const router = (options: Options) => {
       if (!response.ok || !response.body) throw new Error("Inference failed");
       const reader = response.body.getReader();
 
-      return new Response(new ReadableStream<Uint8Array>({
+      reply.resolve(new Response(new ReadableStream<Uint8Array>({
+        start(controller) { stream = controller; },
         async pull(controller) {
           try {
             const part = await reader.read();
 
             if (!part.done) return controller.enqueue(part.value);
-            await reconcile(key);
-            release();
-            controller.close();
+            end.resolve();
           } catch (cause) {
-            release();
-            controller.error(cause);
+            end.reject(cause);
           }
         },
-        cancel,
-      }), { headers: { "content-type": "text/event-stream" } });
-    } catch (cause) {
-      release();
-      throw cause;
-    }
+        cancel() {
+          stream = undefined;
+          stop.abort();
+          end.resolve();
+        },
+      }), { headers: { "content-type": "text/event-stream" } }));
+      await end.promise;
+    };
+
+    const run = inferenceRun(reconcile, {
+      signal, reserve, dispatch,
+      cancel: async () => {
+        end.resolve();
+        await options.cancel(key);
+      },
+      settle: () => reconcile(key),
+    });
+
+    void Effect.runPromise(lock.withPermits(1)(run)).then(
+      () => stream?.close(),
+      (cause: unknown) => {
+        reply.reject(cause);
+        stream?.error(cause);
+      },
+    );
+
+    return reply.promise;
   };
 
-  return { fetch: transport, reconcile };
+  return { fetch: transport, reconcile: () => Effect.runPromise(lock.withPermits(1)(inferenceRun(reconcile))) };
 };

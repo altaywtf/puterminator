@@ -45,6 +45,22 @@ const fixture = (reply?: () => Response) => {
   return { store, calls, checks, data, boot, cancelled };
 };
 
+it.each([400, 401, 402, 403, 429])("releases a rejected request (%i) without replay", async (status) => {
+  const { store, calls, boot } = fixture(() => new Response(null, { status }));
+  await expect(boot()(request())).rejects.toThrow("Inference rejected");
+  expect(store.secret("inference_pending")).toBeNull();
+  await expect(boot()(request())).rejects.toThrow("Inference rejected");
+  expect(calls).toHaveLength(2);
+  expect(store.used(m)).toBe(0);
+});
+
+it("keeps uncertain gateway errors reserved", async () => {
+  const { calls, boot } = fixture(() => new Response(null, { status: 502 }));
+  await expect(boot()(request())).rejects.toThrow("Missing generation");
+  await expect(boot()(request())).rejects.toThrow("Missing generation");
+  expect(calls).toHaveLength(1);
+});
+
 it("settles upstream spend before a concurrent continuation checks the shared pool", async () => {
   const { store, calls, checks, boot } = fixture();
   const run = boot(1000);
@@ -92,6 +108,7 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
   const abort = new AbortController();
   const response = await boot()(request(abort.signal));
   abort.abort();
+  await expect(response.text()).rejects.toThrow("Inference stopped");
   expect(cancelled).toEqual(calls);
   store.deleteUserData(m);
   store.setToken("return");
@@ -104,7 +121,6 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
   data.is_byok = true;
   data.total_cost = 0.001;
   await expect(boot(1500)(request())).rejects.toThrow("Model unavailable");
-  await response.body?.cancel();
   await expect(boot(1500)(request())).rejects.toThrow("Model unavailable");
   expect(store.used(m)).toBe(1500);
   expect(calls).toHaveLength(1);

@@ -118,6 +118,9 @@ export const makeStore = (sql: Sql) => {
 
       return num(sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_sequence', '1') ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value")[0]?.value);
     }),
+    rejectInference: (reservation: string) => {
+      sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ?", reservation);
+    },
     settle: (reservation: string, m: string, tokens: number) => sql.transaction(() => {
       if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
       sql.exec("INSERT INTO usage (month, tokens) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens", m, tokens);
