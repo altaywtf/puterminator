@@ -121,6 +121,10 @@ jobs:
             sleep 10
           done
           curl -sf --max-time 10 "https://puterminator.com$want" -o /dev/null
+          policy="$(curl -fsSL --max-time 10 https://puterminator.com/privacy)"
+          for provider in https://ollama.com/privacy https://openrouter.ai/privacy https://www.anthropic.com/legal/commercial-terms; do
+            grep -qF "$provider" <<< "$policy"
+          done
           curl -sf --max-time 10 https://puterminator.com/api/me | grep -q '"configured":true'
       - name: Select critical integration changes
         id: integration
