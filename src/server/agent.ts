@@ -8,10 +8,9 @@ import { CREDIT_TOKENS, ServerFrame } from "../shared/contract";
 import type { ServerEvent } from "../shared/contract";
 import { readConfig, readRouter } from "./config";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object wires the agent's dependencies here
-import { makeAgent, PoolUnavailable } from "./chat/conversation";
+import { makeAgent } from "./chat/conversation";
 import type { AgentDeps } from "./chat/conversation";
 import { upstreamFetch } from "./dev";
-import { consoleFloor } from "./inference/credits";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object builds the OpenSubtitles client from config
 import { makeOpenSubtitles } from "./subtitles/opensubtitles";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object builds the TMDB client from config
@@ -23,7 +22,7 @@ import type { Snapshot } from "./inference/sdk";
 import { fakeGateway, router } from "./inference/router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
 import { makeStore } from "./store";
-import type { PoolHold, Sql } from "./store";
+import type { Sql } from "./store";
 
 const encodeEvent = Schema.encodeSync(ServerFrame);
 
@@ -33,25 +32,6 @@ export const RULE_CALLBACK = "rule-due";
 export const RECOVERY_CALLBACK = "inference-recovery";
 const FEEDBACK_PER_DAY = 5;
 const today = () => new Date().toISOString().slice(0, 10);
-
-type PoolLedger = { readonly poolReport: (month: string, user: string, tokens: number, hold?: PoolHold) => Effect.Effect<unknown> };
-
-const decodeLedger = Schema.decodeUnknownSync(Schema.declare<PoolLedger>((stub): stub is PoolLedger =>
-  Predicate.isObject(stub) && Predicate.isFunction(stub.poolReport),
-));
-
-const decodePoolTotal = (tokens: number) => Schema.decodeUnknownEffect(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(tokens)));
-
-export const reportPool = (stub: ReturnType<Cloudflare.DurableObject["getByName"]>, month: string, user: string, tokens: number, hold?: PoolHold) =>
-  Effect.suspend(() => {
-    const call = decodeLedger(stub).poolReport(month, user, tokens, hold);
-
-    return Effect.isEffect(call) ? call : Effect.die(new Error("Invalid pool RPC effect"));
-  }).pipe(
-    Effect.flatMap(decodePoolTotal(tokens)),
-    Effect.mapError((cause) => new PoolUnavailable({ cause })),
-    Effect.catchDefect((cause) => Effect.fail(new PoolUnavailable({ cause }))),
-  );
 
 export const backgroundRunner = Effect.gen(function* () {
   const run = Effect.runPromiseExitWith(yield* Effect.context<never>());
@@ -86,7 +66,6 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
   DO_CLASS_NAME,
   Effect.gen(function* () {
     const state = yield* Cloudflare.DurableObjectState;
-    const agents = yield* Cloudflare.DurableObjectScope;
     const inference = yield* Inference;
 
     return Effect.gen(function* () {
@@ -108,7 +87,6 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       const dueRule = yield* Alchemy.makeCallback(RULE_CALLBACK, (job: { readonly rule: string; readonly due: number }) => ruleDue(job.rule, job.due));
       const scheduled = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie, Effect.asVoid);
 
-      const pool = (m: string, tokens: number, hold?: PoolHold) => reportPool(agents.getByName(POOL_NAME), m, raw.id.toString(), tokens, hold);
       const run = Effect.runPromiseWith(yield* Effect.context<never>());
 
       const erase = (generation: number) => Effect.suspend(() => sdk.erase(generation, store.secret("inference_pending") !== null)).pipe(Effect.retry({ times: 1 }));
@@ -143,9 +121,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       const transport = router({
         store,
         scheduleRecovery: () => run(scheduleRecovery),
-        budget: config.poolBudgetCredits * CREDIT_TOKENS,
         cap: config.monthlyCredits * CREDIT_TOKENS,
-        pool: (m, tokens, hold) => run(pool(m, tokens, hold)),
         background: (task) => raw.waitUntil(task),
         settled: () => run(cleanup.pipe(Effect.andThen(() => store.token() ? refreshCredits : Effect.void))),
         ...(dev && { lookup: fakeGateway(dev.base).lookup }),
@@ -177,8 +153,6 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         store,
         model: config.model,
         monthlyCredits: config.monthlyCredits,
-        poolBudgetCredits: config.poolBudgetCredits,
-        pool,
         openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
         tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
         modelClient: modelLayer(!config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled"))),
@@ -263,7 +237,6 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
             return { username: store.loadState(Date.now()).username ?? "unknown", email: yield* agent.contactEmail };
           }),
         returnFeedbackSlot: () => Effect.sync(() => store.returnFeedbackSlot(today())),
-        poolReport: (m: string, user: string, tokens: number, hold?: PoolHold) => Effect.sync(() => store.poolReport(m, user, tokens, hold, consoleFloor(config.consoleSpend, m))),
       };
     }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks));
   }),

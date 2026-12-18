@@ -109,7 +109,7 @@ export const trial = async (task: Scenario, model: string, key: Redacted.Redacte
 
   const agent = await run(makeAgent({
     store, model, putioFetch: putio.fetch, modelClient: modelLayer(client),
-    monthlyCredits: DEFAULT_MONTHLY_CREDITS, poolBudgetCredits: 19_000, pool: () => Effect.succeed(0),
+    monthlyCredits: DEFAULT_MONTHLY_CREDITS,
     broadcast: (e) => { if (e.type !== "partial") turns.at(-1)?.push(e); },
     disconnect: () => {},
     background: (_, job) => jobs.push(run(job)),

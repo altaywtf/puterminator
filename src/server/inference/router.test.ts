@@ -83,28 +83,20 @@ const request = (signal?: AbortSignal) =>
     signal: signal ?? null,
   });
 
-const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: string) => Promise<Response>, ledger = makeStore(memorySql())) => {
-  const user = crypto.randomUUID();
+const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: string) => Promise<Response>) => {
   const sql = memorySql();
   const store = makeStore(sql);
   store.setToken("synthetic");
   const calls: Array<string> = [];
-  const checks: Array<number> = [];
   const cancelled: Array<string> = [];
   const data = { is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: "stop" };
 
-  const start = (budget = 1e9, receipt: (key: string) => Promise<string | null> = async () => null, ollamaUsage?: (key: string) => Promise<number | null>) =>
+  const start = (cap = 1e9, receipt: (key: string) => Promise<string | null> = async () => null, ollamaUsage?: (key: string) => Promise<number | null>) =>
     router({
       store: makeStore(sql),
-      budget,
-      cap: 1e8,
+      cap,
       background: (task) => {
         void task;
-      },
-      pool: async (period, tokens, hold) => {
-        checks.push(tokens);
-
-        return ledger.poolReport(period, user, tokens, hold);
       },
       send: async (key, body) => {
         expect(store.secret("inference_pending")).toContain(key);
@@ -124,7 +116,7 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
 
   const boot = (...args: Parameters<typeof start>) => start(...args).fetch;
 
-  return { store, calls, checks, data, boot, start, cancelled };
+  return { store, calls, data, boot, start, cancelled };
 };
 
 it("recovers only the matching Ollama charge after eviction, without an OpenRouter lookup", async () => {
@@ -154,21 +146,19 @@ it.each([400, 401, 402, 403, 404, 429])("releases a rejected request (%i) withou
   expect(store.used(m)).toBe(0);
 });
 
-it("reserves shared capacity until a cancelled receipt becomes final", async () => {
-  const ledger = makeStore(memorySql());
+it("lets another account work while a cancelled receipt is pending", async () => {
   const ready = Promise.withResolvers<Response>();
-  const first = fixture(undefined, () => ready.promise, ledger);
-  const second = fixture(undefined, undefined, ledger);
+  const first = fixture(undefined, () => ready.promise);
+  const second = fixture();
   const abort = new AbortController();
   const response = await first.boot(1000)(request(abort.signal));
   abort.abort();
   await expect(response.text()).rejects.toThrow();
   expect(first.store.used(m)).toBe(0);
-  await expect(second.boot(1000)(request())).rejects.toThrow("Model unavailable");
-  expect(second.calls).toHaveLength(0);
+  expect(await (await second.boot(1000)(request())).text()).toBe("stream");
+  await vi.waitFor(() => expect(second.store.used(m)).toBe(1000));
   ready.resolve(Response.json({ data: { id: "gen-1", ...first.data, cancelled: true } }));
   await vi.waitFor(() => expect(first.store.used(m)).toBe(1000));
-  expect(ledger.poolReport(m, "observer", 0)).toBe(1000);
 });
 
 it("unblocks a failed SDK start only on proof the grant was unused", async () => {
@@ -202,14 +192,13 @@ it("delivers the answer while retrying missing and unfinished receipts without a
 });
 
 it("settles a stopped request without another user turn", async () => {
-  const { boot, store, checks, data } = fixture();
+  const { boot, store, data } = fixture();
   data.cancelled = true;
   const abort = new AbortController();
   const response = await boot()(request(abort.signal));
   abort.abort();
   await expect(response.text()).rejects.toThrow();
   await vi.waitFor(() => expect(store.used(m)).toBe(1000));
-  expect(checks.at(-1)).toBe(1000);
 });
 
 it("settles a cancellation before headers from durable dispatch evidence", async () => {
@@ -271,15 +260,12 @@ it("settles once when stopped headers arrive during receipt lookup", async () =>
 
 it("retains a reviewed reservation across a new turn and deletion", () => {
   const store = makeStore(memorySql());
-  const ledger = makeStore(memorySql());
   const saved = JSON.stringify({ key: "old", generation: "gen-reviewed", month: m, sequence: 1 });
   store.setSecret("inference_review", saved);
   store.setSecret("inference_sequence", "1");
-  ledger.poolReport(m, "owner", 0, { key: "old", amount: 300 });
   const next = JSON.stringify({ key: "new", generation: "gen-other", month: m, sequence: 2 });
   expect(store.reserveInference(next)).toBe(2);
   expect(store.settle(next, m, 100, "new")).toBe(true);
-  expect(ledger.poolReport(m, "owner", store.used(m), { key: "new", amount: 0 })).toBe(400);
   store.deleteUserData(m, 1);
   expect(store.secret("inference_review")).toBe(saved);
   expect(store.used(m)).toBe(100);
@@ -293,16 +279,14 @@ it("preserves an unknown dispatch through deletion and rollover without restorin
   store.reserveInference(saved);
   store.deleteUserData("2025-12", 2);
   store.finishErasure(2);
-  const ledger = makeStore(memorySql());
   const restored = makeStore(sql);
   let generation: string | null = null;
   const sends = vi.fn(async () => new Response());
 
   const reconcile = router({
-    store: restored, cap: 1e9, budget: 1e9,
+    store: restored, cap: 1e9,
     background: () => {},
     send: sends,
-    pool: async (period, paid, hold) => ledger.poolReport(period, "owner", paid, hold),
     cancel: async () => {},
     receipt: async () => generation,
     lookup: async (id) => Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: true, finish_reason: null } }),
@@ -315,7 +299,6 @@ it("preserves an unknown dispatch through deletion and rollover without restorin
   await Effect.runPromise(reconcile);
   expect(restored.secret("inference_pending")).toBeNull();
   expect(restored.used(prior)).toBe(0);
-  expect(ledger.poolReport(prior, "other", 0)).toBe(1000);
   expect(sends).not.toHaveBeenCalled();
 });
 
@@ -335,15 +318,14 @@ it("releases only a confirmed routing failure on 503", async () => {
   expect(uncertain.store.secret("inference_pending")).not.toBeNull();
 });
 
-it("settles upstream spend before a concurrent continuation checks the shared pool", async () => {
-  const { store, calls, checks, boot } = fixture();
+it("settles upstream spend before a concurrent continuation checks the account cap", async () => {
+  const { store, calls, boot } = fixture();
   const run = boot(1000);
   const response = await run(request());
   const next = expect(run(request())).rejects.toThrow("Model unavailable");
   expect(await response.text()).toBe("stream");
   await next;
   expect(calls).toHaveLength(1);
-  expect(checks).toEqual([0, 1000, 1000, 1000]);
   expect(store.used(m)).toBe(1000);
 });
 

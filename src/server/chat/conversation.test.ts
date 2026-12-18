@@ -3,7 +3,7 @@ import { Cause, Effect, Exit, Predicate, Redacted, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { CREDIT_TOKENS, FileFlag } from "../../shared/contract";
 import type { ClientEvent, MessageParam, ServerEvent } from "../../shared/contract";
-import { makeAgent, PoolUnavailable } from "./conversation";
+import { makeAgent } from "./conversation";
 import type { AgentDeps } from "./conversation";
 import { makeOpenSubtitles } from "../subtitles/opensubtitles";
 import { makeTmdb } from "../subtitles/tmdb";
@@ -39,9 +39,8 @@ const send = (text: string) => frame({ type: "send", text, folder: { id: 0, name
 
 type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
   routed?: boolean;
+  holdReceipt?: () => Promise<void>;
   cap?: number;
-  budget?: number;
-  pool?: AgentDeps["pool"];
   history?: Array<MessageParam>;
   seed?: (store: ReturnType<typeof makeStore>) => void;
   online?: FakeOpenSubtitlesOptions;
@@ -51,10 +50,9 @@ type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
 };
 
 const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
-  const { routed, cap, budget, pool, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
+  const { routed, holdReceipt, cap, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
   const sql = memorySql();
   const store = makeStore(sql);
-  const poolStore = makeStore(memorySql());
 
   for (const m of history ?? []) store.append(m);
   seed?.(store);
@@ -70,12 +68,14 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
 
   const transport = routed && router({
     store,
-    budget: (budget ?? 1_000_000) * CREDIT_TOKENS,
     cap: cap ?? 1_000_000,
-    pool: async (m, tokens, hold) => poolStore.poolReport(m, "putio-1", tokens, hold),
     send: async (_key, body) => anthropic.fetch("https://fixture.invalid", { body }),
     receipt: async () => null,
-    lookup: async (id) => Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: false, finish_reason: "stop" } }),
+    lookup: async (id) => {
+      await holdReceipt?.();
+
+      return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: false, finish_reason: "stop" } });
+    },
     cancel: async () => {},
     background: (job) => turns.push(Effect.runPromiseExit(Effect.promise(() => job))),
   });
@@ -84,8 +84,6 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       store,
       model: "deepseek-v4.1-flash:1214",
       monthlyCredits: (cap ?? 1_000_000) / CREDIT_TOKENS,
-      poolBudgetCredits: budget ?? 1_000_000,
-      pool: pool ?? ((m, tokens) => Effect.sync(() => poolStore.poolReport(m, "putio-1", tokens))),
       modelClient: modelLayer(transport ? transport.fetch : anthropic.fetch),
       ...(transport && { inference: { reconcile: transport.reconcile, erase: () => Effect.void, scheduleRecovery: Effect.void } }),
       putioFetch: putio.fetch,
@@ -139,7 +137,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
     return result?.type === "tool_result" ? String(result.content) : "";
   };
 
-  return { sql, store, poolStore, agent, anthropic, putio, opensubtitles, movieDb, events, settle, receive, restart: boot, toolOutput, jobs, wakes, disconnects: () => disconnects };
+  return { sql, store, agent, anthropic, putio, opensubtitles, movieDb, events, settle, receive, restart: boot, toolOutput, jobs, wakes, disconnects: () => disconnects };
 };
 
 const tool = (id: string, name: string, input = "{}", usage = { input: 10, output: 5 }): Reply => ({ kind: "sse", events: toolUseTurn({ id, name, inputJsonChunks: [input] }, usage) });
@@ -262,14 +260,19 @@ describe("a turn", () => {
     expect(t.events.filter((e) => e.type === "state").map((e) => e.type === "state" && e.state.busy)).toContain(true);
   });
 
-  it("never shows busy for a turn stopped before Claude was called", async () => {
+  it("never shows busy for a turn stopped during receipt recovery", async () => {
     let release = () => {};
 
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
 
-    const t = await setup([say("hi.")], { pool: () => Effect.promise(() => held).pipe(Effect.as(0)) });
+    const t = await setup([say("hi.")], {
+      routed: true,
+      seed: (store) => store.reserveInference(JSON.stringify({ month: month(Date.now()), key: "prior", generation: "gen-prior" })),
+      holdReceipt: () => held,
+    });
+
     await Effect.runPromise(t.agent.receive(send("hello")));
     await t.receive({ type: "stop" });
     release();
@@ -385,35 +388,20 @@ describe("a turn", () => {
     expect(t.store.history().map((m) => m.role)).toEqual(["user", "assistant"]);
   });
 
-  it("refuses new work without calling Claude while the shared pool can't be reached", async () => {
-    const t = await setup([], { pool: () => Effect.fail(new PoolUnavailable({ cause: "down" })) });
-    await t.receive(send("hi"));
-    expect(t.anthropic.requests).toHaveLength(0);
-    expect(t.store.history().at(-1)?.content).toEqual([{ type: "text", text: "can't check credits right now. try again in a minute." }]);
-  });
-
-  it("stops everyone once the month's shared budget is spent", async () => {
-    const t = await setup([], { budget: 1, pool: () => Effect.succeed(CREDIT_TOKENS) });
-    await t.receive(send("hi"));
-    expect(t.anthropic.requests).toHaveLength(0);
-    expect(JSON.stringify(t.store.history().at(-1)?.content)).toMatch(/out of credits until [a-z]{3} 1\./);
-  });
-
   it("settles a prior hold before it can block the next turn on the same activation", async () => {
-    const t = await setup([{ kind: "error", status: 429, message: "slow down" }], { budget: 100, routed: true });
+    const t = await setup([{ kind: "error", status: 429, message: "slow down" }], { routed: true });
     const m = month(Date.now());
     t.store.reserveInference(JSON.stringify({ month: m, key: "prior", generation: "gen-prior" }));
-    t.poolStore.poolReport(m, "putio-1", 0, { key: "prior", amount: 100 * CREDIT_TOKENS });
     await t.receive(send("hi"));
     expect(t.store.used(m)).toBe(1000);
     expect(t.anthropic.requests).toHaveLength(1);
-    expect(t.poolStore.poolReport(m, "other", 0)).toBe(1000);
   });
 
   it.each([
-    [400, "You have reached your specified workspace API usage limits.", /^out of credits until [a-z]{3} 1\.$/],
-    [402, "Insufficient credits", /^out of credits until [a-z]{3} 1\.$/],
-    [429, "slow down", /^the model is busy\. try again in a minute\.$/],
+    [400, "You have reached your specified workspace API usage limits.", /try again later/],
+    [402, "Insufficient credits", /try again later/],
+    [429, "weekly usage limit reached", /try again later/],
+    [429, "slow down", /try again later/],
   ] as const)("explains routed provider rejection %i and releases its hold", async (status, message, expected) => {
     const t = await setup([{ kind: "error", status, message }], { routed: true });
     await t.receive(send("hi"));
@@ -421,7 +409,7 @@ describe("a turn", () => {
     expect(t.anthropic.requests).toHaveLength(1);
     expect(t.store.secret("inference_pending")).toBeNull();
     expect(t.store.used(month(Date.now()))).toBe(0);
-    expect(t.poolStore.poolReport(month(Date.now()), "other", 0)).toBe(0);
+    expect(t.agent.state().credits.blocked).toBeNull();
   });
 
   it("charges a stopped turn for the text it streamed, before the stop returns", async () => {
@@ -493,8 +481,6 @@ describe("a turn", () => {
         store,
         model: "m",
         monthlyCredits: 1,
-        poolBudgetCredits: 1,
-        pool: () => Effect.succeed(0),
         modelClient: modelLayer(makeFakeAnthropic([]).fetch),
         broadcast: () => {},
         disconnect: () => {},
@@ -1525,6 +1511,19 @@ describe("translate subtitles", () => {
     expect(deleted).toHaveLength(1);
     expect(deleted[0]).not.toBe("2");
     expect([uploadedId, charged]).toEqual([undefined, (1 + 1 * 5) + (1000 + 1000 * 5)]);
+  });
+
+  it("leaves credits available and skips the upload on a translation quota rejection", async () => {
+    const t = await setup([...proposeTurns, { kind: "error", status: 429, message: "weekly usage limit reached" }], {
+      files,
+      subtitles: { 2: [{ key: "k1", language_code: "eng", source: "mkv", name: "English", srt: english }] },
+    });
+
+    const { charged } = await proposeAndApply(t);
+    expect(charged).toBe(0);
+    expect(t.putio.uploads).toEqual([]);
+    expect(t.store.plans()[0]?.record.run?.steps[0]?.error).toMatch(/try again later/);
+    expect(t.agent.state().credits.blocked).toBeNull();
   });
 
   it("fails the step with the real reason when the model declines to translate", async () => {

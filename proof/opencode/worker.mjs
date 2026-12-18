@@ -189,7 +189,7 @@ export class App extends DurableObject {
       "SELECT count(*) - count(charged) AS pending, total(charged) AS spent FROM fixture_usage",
     ).one();
 
-    const reason = pending ? "unresolved" : this.user === "c" && spent >= 0.001 ? "pool" : "allow";
+    const reason = pending ? "unresolved" : this.user === "c" && spent >= 0.001 ? "account cap" : "allow";
     this.sql.exec("INSERT INTO checks VALUES (?)", reason);
 
     if (reason !== "allow") return { reason };

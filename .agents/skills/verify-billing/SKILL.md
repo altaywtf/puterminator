@@ -11,14 +11,14 @@ It writes the trace, state counts and Vitest output in the printed `.verify/bill
 One accepted grant can dispatch once. Missing evidence must preserve the reservation.
 Only a final receipt can increase usage, once. A broken fence can charge the same user twice.
 
-1. [Broken.cfg](model/Broken.cfg) removes the local settlement guard. Require everystate 0.4.13 exit 12 for `SettleOnce`: two recoveries read the pending grant and report it, then both charge.
+1. [Broken.cfg](model/Broken.cfg) removes the local settlement guard. Require everystate 0.4.13 exit 12 for `SettleOnce`: two recoveries read the pending grant, then both charge.
 2. [Billing.cfg](model/Billing.cfg) restores the guard. Require exit 0 and an empty state queue.
 3. Require [router](../../../src/server/inference/router.test.ts) and [credits](../../../src/server/inference/credits.test.ts) tests to pass. Replay counterexamples against those owners before calling a trace a product bug.
 
 ## Mapping and limits
 
-[Billing.tla](model/Billing.tla) starts after [reserve](../../../src/server/inference/router.ts) obtains a hold. `Claim`, `Dispatch`, `Identify` and `RecoverUnused` correspond to [migrate, route and receipt](../../../src/server/inference/sdk.ts). `Read` uses the verified outcome from `reconcile`; `PoolReport` and `Settle` are separate [store transactions](../../../src/server/store.ts). Eviction drops volatile work. Alarm counts up to three wakeups; a wakeup can do nothing. Recovery can also start on activation.
+[Billing.tla](model/Billing.tla) starts after [reserve](../../../src/server/inference/router.ts) obtains a hold. `Claim`, `Dispatch`, `Identify` and `RecoverUnused` correspond to [migrate, route and receipt](../../../src/server/inference/sdk.ts). `Read` uses the verified outcome from `reconcile`. `Settle` removes the matching grant and records usage in [one transaction](../../../src/server/store.ts). Eviction drops volatile work. Alarm counts up to three wakeups; a wakeup can do nothing. Recovery can also start on activation.
 
-One grant, one month, one unit of final cost, two competing readers. The real semaphore serializes readers; the model also allows overlapping reports. It assumes a working SDK sequence fence, durable storage, correct receipt matching and idempotent pool totals. It checks safety, with no promise that missing evidence eventually appears. Timing, deletion, rollover, multiple users, manual exceptions and network behavior need the concrete tests and [chat journey](../verify-puterminator/SKILL.md).
+One grant, one month, one unit of final cost, two competing readers. The real semaphore serializes readers; the model allows overlapping reads. It assumes a working SDK sequence fence, durable storage and correct receipt matching. It checks safety, with no promise that missing evidence eventually appears. Timing, deletion, rollover, multiple users, manual exceptions and network behavior need the concrete tests and [chat journey](../verify-puterminator/SKILL.md).
 
 Synced at `89c1a7e` for the linked product code and [inference machine](../../../src/server/inference/inference-machine.ts). Run `sync-verify-skill` on changes. Keep the bound and failing trace on a finding.

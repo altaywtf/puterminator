@@ -82,8 +82,8 @@ import {
   trashEnabled,
 } from "../library/putio";
 import type { PutioError } from "../library/putio";
-import { blockedBy, outOfBudget } from "../inference/credits";
-import { effectTool, inferenceFailure, logUsage, MAX_STEPS, runTurn } from "../inference/runner";
+import { blockedBy } from "../inference/credits";
+import { MODEL_LIMIT, effectTool, inferenceFailure, logUsage, MAX_STEPS, runTurn } from "../inference/runner";
 import type { ModelClient, TurnError } from "../inference/runner";
 import { month } from "../store";
 import type { Store, StoredRecord } from "../store";
@@ -225,31 +225,23 @@ const isReplayHistory = Schema.is(Schema.mutable(Schema.Array(Schema.Struct({
   content: Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]),
 }))));
 
-const POOL_DOWN = "can't check credits right now. try again in a minute.";
-const POOL_TIMEOUT = "5 seconds";
+const USAGE_PENDING = "can't check credits right now. try again in a minute.";
 const BROKE = "something broke on my side. try again in a moment.";
 const DECLINED = "the model won't answer that one. try asking another way.";
 const CAPPED = `hit my ${MAX_STEPS}-step limit. say keep going and i'll pick up from here.`;
 
 const errorMessage = (e: TurnError) =>
   Match.value(e).pipe(
-    Match.tag("AnthropicRateLimited", "AnthropicOverloaded", () => "the model is busy. try again in a minute."),
+    Match.tag("AnthropicRateLimited", () => MODEL_LIMIT),
+    Match.tag("AnthropicOverloaded", () => "the model is busy. try again in a minute."),
     Match.tag("PutioUnauthorized", () => "put.io signed you out. sign in again."),
-    Match.tag("AnthropicOutOfBudget", () => blockedText(outOfBudget(Date.now()))),
     Match.orElse(() => BROKE),
   );
-
-export class PoolUnavailable extends Schema.TaggedError<PoolUnavailable, { readonly brand: unique symbol }>()("PoolUnavailable", {
-  cause: Schema.Defect(),
-}) {}
 
 export interface AgentDeps {
   readonly store: Store;
   readonly model: string;
   readonly monthlyCredits: number;
-  readonly poolBudgetCredits: number;
-  /** Records this Durable Object's month total in the shared pool and returns everyone's total; totals only grow, so a retry is harmless. */
-  readonly pool: (month: string, tokens: number) => Effect.Effect<number, PoolUnavailable>;
   readonly modelClient: Layer.Layer<ModelClient>;
   readonly inference?: {
     readonly erase: (generation: number) => Effect.Effect<void>;
@@ -307,10 +299,6 @@ export const makeAgent = (deps: AgentDeps) =>
     let state: AgentState = store.loadState(yield* Clock.currentTimeMillis);
     const sources = { online: deps.openSubtitles ?? null, tmdb: deps.tmdb ?? null };
     const cap = deps.monthlyCredits * CREDIT_TOKENS;
-    const budget = deps.poolBudgetCredits * CREDIT_TOKENS;
-    let poolTotal: number | null = null;
-    let syncing = false;
-    let dirty = false;
     const thumbs = new Map<number, string | null>();
     let streamToken: string | null = null;
 
@@ -344,12 +332,12 @@ export const makeAgent = (deps: AgentDeps) =>
       broadcast({ type: "state", state: next });
     };
 
-    const blockedAt = (now: number): Blocked | null => blockedBy({ now, used: store.used(month(now)), cap, pool: poolTotal ?? budget, budget });
+    const blockedAt = (now: number): Blocked | null => blockedBy({ now, used: store.used(month(now)), cap });
 
     const refreshCredits = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const m = month(now);
-      const credits: Credits = { month: m, used: store.used(m), cap, blocked: poolTotal === null ? null : blockedAt(now) };
+      const credits: Credits = { month: m, used: store.used(m), cap, blocked: blockedAt(now) };
       const c = state.credits;
 
       if (c.month !== m || c.used !== credits.used || c.cap !== credits.cap || c.blocked?.reason !== credits.blocked?.reason || c.blocked?.until !== credits.blocked?.until) setState({ ...state, credits });
@@ -357,54 +345,18 @@ export const makeAgent = (deps: AgentDeps) =>
       return credits;
     });
 
-    const syncPool = Effect.gen(function* () {
-      const m = month(yield* Clock.currentTimeMillis);
-
-      const total = yield* deps.pool(m, store.used(m)).pipe(
-        Effect.timeout(POOL_TIMEOUT),
-        Effect.tapError((error) => Effect.logWarning("pool sync failed", error._tag)),
-        Effect.option,
-      );
-
-      poolTotal = Option.getOrNull(total);
-    });
+    let unresolved = false;
 
     const checkCredits = Effect.gen(function* () {
-      if (deps.inference && store.secret("inference_pending")) {
-        const recovered = yield* Effect.result(deps.inference.reconcile);
-
-        if (Result.isFailure(recovered)) {
-          poolTotal = null;
-
-          return;
-        }
-      }
-
-      yield* syncPool;
+      if (deps.inference && store.secret("inference_pending")) yield* Effect.ignore(deps.inference.reconcile);
+      unresolved = store.secret("inference_pending") !== null;
     });
 
-    const pushPool: Effect.Effect<void> = Effect.gen(function* () {
-      while (dirty) {
-        dirty = false;
-        yield* syncPool;
-      }
-
-      syncing = false;
-      yield* refreshCredits;
-    });
-
-    const chargeFor = (m: string) => deps.inference ? undefined : (tokens: number) => {
-      store.charge(m, tokens);
-      dirty = true;
-
-      if (syncing) return;
-      syncing = true;
-      deps.background("pool sync", pushPool);
-    };
+    const chargeFor = (m: string) => deps.inference ? undefined : (tokens: number) => store.charge(m, tokens);
 
     const spendFor = (m: string) => ({
       blocked: () => {
-        if (poolTotal === null) return POOL_DOWN;
+        if (unresolved) return USAGE_PENDING;
         const b = blockedAt(Date.now());
 
         return b === null ? null : blockedText(b);
@@ -1627,7 +1579,7 @@ export const makeAgent = (deps: AgentDeps) =>
         append(input);
         messages.push(input);
 
-        const refusal = poolTotal === null ? POOL_DOWN : credits.blocked ? blockedText(credits.blocked) : null;
+        const refusal = unresolved ? USAGE_PENDING : credits.blocked ? blockedText(credits.blocked) : null;
 
         if (refusal !== null) {
           append({ role: "assistant", content: [{ type: "text", text: refusal }] });
@@ -1644,7 +1596,7 @@ export const makeAgent = (deps: AgentDeps) =>
           tools,
           partialEveryMs: deps.partialEveryMs ?? 60,
           onUsage: chargeFor(credits.month),
-          canContinue: () => !asked && poolTotal !== null && blockedAt(Date.now()) === null,
+          canContinue: () => !asked && !unresolved && blockedAt(Date.now()) === null,
         });
 
         const token = store.token();
@@ -1745,7 +1697,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     return {
       state: () => state,
-      refreshCredits: syncPool.pipe(Effect.andThen(refreshCredits), Effect.asVoid),
+      refreshCredits: Effect.asVoid(refreshCredits),
       connected: () => deps.background("refresh", refreshStaleSnapshot),
       greeting: (): Array<ServerEvent> => {
         const lib = library();

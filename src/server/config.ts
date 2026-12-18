@@ -31,10 +31,6 @@ export type AppConfig = {
   readonly model: string;
   /** Each user's monthly credits. */
   readonly monthlyCredits: number;
-  /** Everyone's monthly credits together; the pace line spreads them over the month. */
-  readonly poolBudgetCredits: number;
-  /** `YYYY-MM:credits` minimum spend for the cutover month. */
-  readonly consoleSpend: string;
   /** null when any of the three OpenSubtitles keys is unset: translations then use put.io's subtitles only. */
   readonly openSubtitles: OpenSubtitlesCredentials | null;
   /** TMDB read access token; null translates without film and show facts. */
@@ -88,8 +84,6 @@ export const readConfig = Effect.gen(function* () {
   const { devUpstream } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
   const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(DEFAULT_MONTHLY_CREDITS));
-  const poolBudgetCredits = yield* Config.Int("POOL_BUDGET_CREDITS").pipe(Config.withDefault(19_000));
-  const consoleSpend = yield* Config.String("CONSOLE_SPEND").pipe(Config.withDefault(""));
   const openSubtitlesKey = yield* Config.option(Config.Redacted("OPENSUBTITLES_API_KEY"));
   const openSubtitlesUser = yield* Config.option(Config.String("OPENSUBTITLES_USERNAME"));
   const openSubtitlesPassword = yield* Config.option(Config.Redacted("OPENSUBTITLES_PASSWORD"));
@@ -106,7 +100,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, paused, model: OLLAMA_MODEL, monthlyCredits, poolBudgetCredits, consoleSpend, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, paused, model: OLLAMA_MODEL, monthlyCredits, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

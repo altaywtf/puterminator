@@ -173,7 +173,7 @@ try {
   }
 
   const limited = await run("c/limited");
-  assert.deepEqual(limited.checks, ["allow", "pool"]);
+  assert.deepEqual(limited.checks, ["allow", "account cap"]);
   assert.equal(limited.calls.length, 1);
   await run("e/count");
   assert.equal((await run("e/apply")).writes, 1);

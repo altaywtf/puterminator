@@ -117,7 +117,7 @@ const STOP_GRACE_MS = 5000;
 
 export const MAX_STEPS = 8;
 
-const SPEND_LIMIT = /usage limit|spend limit|regain access/i;
+const SPEND_LIMIT = /quota|usage limit|spend limit|regain access/i;
 
 export const inferenceFailure = (message: string) => {
   switch (message) {
@@ -135,7 +135,9 @@ export const inferenceFailure = (message: string) => {
   }
 };
 
-export const isSpendLimit = (cause: unknown) => cause instanceof ProviderError && cause.status >= 400 && cause.status < 500 && SPEND_LIMIT.test(cause.message);
+export const MODEL_LIMIT = "the model has reached its usage limit. try again later.";
+
+export const isProviderLimit = (cause: unknown) => cause instanceof ProviderError && (cause.status === 429 || (cause.status >= 400 && cause.status < 500 && SPEND_LIMIT.test(cause.message)));
 
 class AnthropicRateLimited extends Schema.TaggedError<AnthropicRateLimited, { readonly brand: unique symbol }>()("AnthropicRateLimited", {
   retryAfterSec: Schema.NullOr(Schema.Finite),
@@ -148,23 +150,19 @@ class AnthropicRejected extends Schema.TaggedError<AnthropicRejected, { readonly
   message: Schema.String,
 }) {}
 
-class AnthropicOutOfBudget extends Schema.TaggedError<AnthropicOutOfBudget, { readonly brand: unique symbol }>()("AnthropicOutOfBudget", {}) {}
-
 class AnthropicUnavailable extends Schema.TaggedError<AnthropicUnavailable, { readonly brand: unique symbol }>()("AnthropicUnavailable", {
   message: Schema.String,
 }) {}
 
-export type TurnError = AnthropicRateLimited | AnthropicOverloaded | AnthropicOutOfBudget | AnthropicRejected | AnthropicUnavailable | PutioUnauthorized;
+export type TurnError = AnthropicRateLimited | AnthropicOverloaded | AnthropicRejected | AnthropicUnavailable | PutioUnauthorized;
 
 const decodeRetryAfter = Schema.decodeUnknownOption(Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0)));
 
 const mapProviderError = (cause: unknown): TurnError => {
-  if (isSpendLimit(cause)) return new AnthropicOutOfBudget({});
-
   if (cause instanceof ProviderError) {
     const status = cause.status;
 
-    if (status === 429) {
+    if (isProviderLimit(cause)) {
       const ra = decodeRetryAfter(cause.headers.get("retry-after"));
 
       return new AnthropicRateLimited({ retryAfterSec: Option.getOrNull(ra) });

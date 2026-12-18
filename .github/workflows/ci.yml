@@ -89,7 +89,6 @@ jobs:
           path: dist/
       - name: Deploy
         env:
-          CONSOLE_SPEND: ${{ vars.CONSOLE_SPEND }}
           OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
           DO_NOT_TRACK: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

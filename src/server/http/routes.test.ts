@@ -49,7 +49,7 @@ describe("config", () => {
 
   it("reads defaults for MODEL and the credit limits", async () => {
     const exit = await configFrom(valid);
-    expect(Exit.isSuccess(exit) && [exit.value.model, exit.value.monthlyCredits, exit.value.poolBudgetCredits, exit.value.consoleSpend]).toEqual(["deepseek-v4.1-flash:1214", 1000, 19_000, ""]);
+    expect(Exit.isSuccess(exit) && [exit.value.model, exit.value.monthlyCredits]).toEqual(["deepseek-v4.1-flash:1214", 1000]);
   });
 
   it("serves configured:true and starts OAuth with valid secrets", async () => {

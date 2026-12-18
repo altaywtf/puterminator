@@ -4,7 +4,7 @@ import { blockedBy } from "./credits";
 import { InferenceFailed, inferenceRun } from "./inference-machine";
 import { OLLAMA_MODEL } from "./ollama";
 import { month } from "../store";
-import type { PoolHold, Store } from "../store";
+import type { Store } from "../store";
 import type { Snapshot } from "./sdk";
 
 const pending = "inference_pending";
@@ -109,8 +109,6 @@ export const rejected = async (response: Response) => {
   return [400, 401, 402, 403, 404, 429].includes(response.status);
 };
 
-const holdAmount = (chat: boolean) => Math.ceil((chat ? 416 : 108) * 1.05 * CREDIT_TOKENS);
-
 export const fakeGateway = (base: string) => {
   const call = (path: string, init: RequestInit) => fetch(`${base}/v1/${path}`, { ...init, redirect: "manual" });
 
@@ -129,9 +127,7 @@ export const fakeGateway = (base: string) => {
 type Options = {
   readonly scheduleRecovery?: () => Promise<void>;
   readonly store: Store;
-  readonly budget: number;
   readonly cap: number;
-  readonly pool: (m: string, tokens: number, hold: PoolHold) => Promise<number>;
   readonly background: (task: Promise<void>) => void;
   readonly settled?: () => Promise<void>;
   readonly lookup?: (id: string, signal: AbortSignal) => Promise<Response>;
@@ -198,15 +194,7 @@ export const router = (options: Options) => {
   const { store } = options;
   const lock = Semaphore.makeUnsafe(1);
 
-  const release = async (saved: string) => {
-    const record = reservation(saved);
-
-    if (store.secret(pending) !== saved) return;
-    const unused = JSON.stringify({ ...record, prepared: true });
-    store.setSecret(pending, unused);
-    await options.pool(record.month, store.used(record.month), { key: record.key, amount: 0 });
-    store.rejectInference(unused);
-  };
+  const release = (saved: string) => store.rejectInference(saved);
 
   const reconcile = Effect.fnUntraced(function* (key?: string, stopped?: Effect.Effect<never, DOMException>) {
     const saved = store.secret(pending);
@@ -216,10 +204,10 @@ export const router = (options: Options) => {
 
     if (key && key !== record.key) return;
 
-    if (record.prepared) return yield* Effect.tryPromise(() => release(saved));
+    if (record.prepared) return yield* Effect.sync(() => release(saved));
     const id = record.generation ?? (yield* Effect.tryPromise(() => options.receipt(record.key, record.sequence)));
 
-    if (id === "unused") return yield* Effect.tryPromise(() => release(saved));
+    if (id === "unused") return yield* Effect.sync(() => release(saved));
 
     if (!Schema.is(generation)(id)) {
       yield* Effect.logWarning("inference generation missing");
@@ -234,7 +222,6 @@ export const router = (options: Options) => {
     const tokens = yield* stopped ? Effect.raceFirst(cost, stopped) : cost;
 
     if (store.secret(pending) !== saved) return;
-    yield* Effect.tryPromise(() => options.pool(record.month, store.used(record.month) + tokens, { key: record.key, amount: 0 }));
 
     if (store.settle(saved, record.month, tokens, record.key) && options.settled) yield* Effect.tryPromise(options.settled);
   });
@@ -253,7 +240,6 @@ export const router = (options: Options) => {
     const { fallbacks: _fallbacks, ...params } = body;
 
     const payload = JSON.stringify(params);
-    const amount = holdAmount(chat);
 
     const key = `grant-${crypto.randomUUID()}`;
     const stop = new AbortController();
@@ -274,27 +260,24 @@ export const router = (options: Options) => {
       const used = store.used(m);
       saved = JSON.stringify({ key, month: m, generation: null, prepared: true });
       sequence = store.reserveInference(saved);
-      const pool = await options.pool(m, used, { key, amount });
       const now = Date.now();
 
       if (
         signal.aborted ||
         month(now) !== m ||
-        !Number.isFinite(pool) ||
-        pool < used ||
         store.secret(pending) !== saved ||
         !store.token() ||
         snapshot.generation !== Number(store.secret("session_gen") ?? 0) ||
-        blockedBy({ now, used, cap: options.cap, pool, budget: options.budget })
+        blockedBy({ now, used, cap: options.cap })
       ) {
-        await release(saved);
+        release(saved);
         throw new Error("Model unavailable");
       }
     };
 
     const dispatch = async () => {
       if (signal.aborted) {
-        await release(saved);
+        release(saved);
         signal.throwIfAborted();
       }
 
@@ -303,7 +286,7 @@ export const router = (options: Options) => {
       const response = await options.send(key, payload, snapshot, sequence);
 
       if (await rejected(response)) {
-        await release(saved);
+        release(saved);
         reply.resolve(response);
 
         return;

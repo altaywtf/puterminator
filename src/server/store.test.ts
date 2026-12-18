@@ -1,8 +1,7 @@
-import { makeRpcStub } from "@alchemy.run/cloudflare/Workers";
-import { Cause, Effect, Exit, Logger, Predicate } from "effect";
+import { Cause, Effect, Exit, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 import { activityMachine } from "./chat/activity-machine";
-import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, RECOVERY_CALLBACK, reportPool, RULE_CALLBACK } from "./agent";
+import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, RECOVERY_CALLBACK, RULE_CALLBACK } from "./agent";
 import { planMachine } from "./plans/plan-machine";
 import { ruleMachine } from "./rules/rule-machine";
 import { makeStore } from "./store";
@@ -33,29 +32,6 @@ const afterStates = (node: MachineStateNode): Array<string> => [
   ...(node.after.length > 0 || node.config.after !== undefined ? [node.id] : []),
   ...Object.values(node.states).flatMap(afterStates),
 ];
-
-it("accepts only finite credit totals from the pool RPC proxy", async () => {
-  const proxy = makeRpcStub<Parameters<typeof reportPool>[0]>({
-    poolReport: async (month: string, user: string, tokens: number) => month === "2026-01" && user === "user" ? tokens + 10 : "bad total",
-  });
-
-  expect(await Effect.runPromise(reportPool(proxy, "2026-01", "user", 42))).toBe(52);
-  const invalid = await Effect.runPromiseExit(reportPool(proxy, "2026-02", "user", 42));
-  expect(Exit.isFailure(invalid) && Predicate.isTagged(Cause.squash(invalid.cause), "PoolUnavailable")).toBe(true);
-});
-
-it("rejects a pool RPC total below the submitted usage", async () => {
-  const proxy = makeRpcStub<Parameters<typeof reportPool>[0]>({ poolReport: async () => 42 });
-  expect(await Effect.runPromise(reportPool(proxy, "2026-01", "user", 42))).toBe(42);
-  const invalid = await Effect.runPromiseExit(reportPool(proxy, "2026-01", "user", 43));
-  expect(Exit.isFailure(invalid) && Predicate.isTagged(Cause.squash(invalid.cause), "PoolUnavailable")).toBe(true);
-});
-
-it("preserves interruption of the pool RPC", async () => {
-  const stub = { fetch: () => Effect.die("unexpected fetch"), poolReport: () => Effect.interrupt };
-  const exit = await Effect.runPromiseExit(reportPool(stub, "2026-01", "user", 42));
-  expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-});
 
 it("reports background failures once through the captured logger and keeps the original exits", async () => {
   const reports: Array<unknown> = [];

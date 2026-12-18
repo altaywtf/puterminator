@@ -5,9 +5,7 @@ import type { OpenSubtitles } from "./opensubtitles";
 import type { Facts, Tmdb } from "./tmdb";
 import { downloadSubtitle, listSubtitles, mediaInfo, PutioFailed, uploadText } from "../library/putio";
 import type { PutioError } from "../library/putio";
-import { blockedText } from "../../shared/contract";
-import { outOfBudget } from "../inference/credits";
-import { ModelClient, isSpendLimit, logUsage, structured } from "../inference/runner";
+import { MODEL_LIMIT, ModelClient, isProviderLimit, logUsage, structured } from "../inference/runner";
 import { OLLAMA_MODEL } from "../inference/ollama";
 
 const json = "Output one compact JSON object, starting with { and ending with }. Use JSON escapes for embedded quotes and newlines. No code block.";
@@ -162,7 +160,7 @@ const ask = (system: string, content: string, schema: Schema.JsonObject, spend: 
       try: (signal) => structured(client, { model: OLLAMA_MODEL, system, content, schema, instructions }, signal, spend.charge),
       catch: (e) =>
         new PutioFailed({
-          message: isSpendLimit(e) ? blockedText(outOfBudget(Date.now())) : `translation failed: ${e instanceof Error ? e.message : String(e)}`,
+          message: isProviderLimit(e) ? MODEL_LIMIT : `translation failed: ${e instanceof Error ? e.message : String(e)}`,
           refused: true,
         }),
     });
