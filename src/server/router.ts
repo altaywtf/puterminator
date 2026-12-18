@@ -167,6 +167,8 @@ export const finalCost = (id: string, lookup: Options["lookup"]) =>
       catch: (cause) => new ReceiptPending({ message: "Unresolved usage", cause }),
     });
 
+    if (!response.ok) yield* Effect.logWarning(`inference receipt HTTP ${response.status}`);
+
     if ([404, 429, 502, 503, 504].includes(response.status)) return yield* new ReceiptPending({ message: "Unresolved usage" });
 
     if (!response.ok) return yield* new InferenceFailed({ message: "Generation unavailable" });
@@ -212,8 +214,16 @@ export const router = (options: Options) => {
 
     if (id === "unused") return yield* Effect.tryPromise(() => release(saved));
 
-    if (!Schema.is(generation)(id)) return yield* new InferenceFailed({ message: "Missing generation" });
-    const cost = finalCost(id, options.lookup);
+    if (!Schema.is(generation)(id)) {
+      yield* Effect.logWarning("inference generation missing");
+
+      return yield* new InferenceFailed({ message: "Missing generation" });
+    }
+
+    const cost = finalCost(id, options.lookup).pipe(
+      Effect.tapError((error) => Effect.logWarning(`inference receipt failed: ${error._tag}`)),
+    );
+
     const tokens = yield* stopped ? Effect.raceFirst(cost, stopped) : cost;
 
     if (store.secret(pending) !== saved) return;

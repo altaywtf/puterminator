@@ -128,6 +128,22 @@ export const MAX_STEPS = 8;
 
 const SPEND_LIMIT = /usage limit|spend limit|regain access/i;
 
+export const inferenceFailure = (message: string) => {
+  switch (message) {
+    case "Missing message start":
+    case "Missing content block":
+    case "Incomplete model response":
+    case "Missing generation":
+    case "Inference failed":
+    case "Model unavailable":
+    case "Model request limit reached":
+    case "Invalid provider frame":
+      return message;
+    default:
+      return "AnthropicUnavailable";
+  }
+};
+
 export const isSpendLimit = (cause: unknown) => cause instanceof ProviderError && cause.status >= 400 && cause.status < 500 && SPEND_LIMIT.test(cause.message);
 
 class AnthropicRateLimited extends Schema.TaggedError<AnthropicRateLimited, { readonly brand: unique symbol }>()("AnthropicRateLimited", {
@@ -168,7 +184,7 @@ const mapProviderError = (cause: unknown): TurnError => {
     if (status >= 400 && status < 500) return new AnthropicRejected({ status, message: cause.message });
   }
 
-  return new AnthropicUnavailable({ message: cause instanceof Error ? cause.message : String(cause) });
+  return new AnthropicUnavailable({ message: Schema.isSchemaError(cause) ? "Invalid provider frame" : cause instanceof Error ? cause.message : String(cause) });
 };
 
 export interface EffectTool<R> {

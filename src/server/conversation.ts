@@ -82,7 +82,7 @@ import {
 } from "./putio";
 import type { PutioError } from "./putio";
 import { blockedBy, outOfBudget } from "./credits";
-import { effectTool, logUsage, MAX_STEPS, runTurn } from "./runner";
+import { effectTool, inferenceFailure, logUsage, MAX_STEPS, runTurn } from "./runner";
 import type { ModelClient, TurnError } from "./runner";
 import { month } from "./store";
 import type { Store, StoredRecord } from "./store";
@@ -1659,7 +1659,11 @@ export const makeAgent = (deps: AgentDeps) =>
       }).pipe(
         Effect.catch((error: TurnError) =>
           Effect.gen(function* () {
-            if (!Predicate.isTagged(error, "PutioUnauthorized")) yield* Effect.logError("turn failed", error);
+            if (!Predicate.isTagged(error, "PutioUnauthorized")) {
+              const reason = Predicate.isTagged(error, "AnthropicUnavailable") ? inferenceFailure(error.message) : error._tag;
+              yield* Effect.logError(`turn failed: ${reason}`);
+            }
+
             broadcast({ type: "error", message: errorMessage(error) });
           }),
         ),

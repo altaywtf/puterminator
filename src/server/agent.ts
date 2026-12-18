@@ -150,7 +150,10 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         settled: () => run(cleanup.pipe(Effect.andThen(() => store.token() ? refreshCredits : Effect.void))),
         lookup: upstream.lookup,
         receipt: (key, sequence) => run(sdk.receipt(key, sequence)),
-        send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence)),
+        send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence).pipe(
+          Effect.tapError(() => Effect.logWarning("inference dispatch RPC failed")),
+          Effect.tap((response) => response.ok ? Effect.void : Effect.logWarning(`inference HTTP ${response.status}`)),
+        )),
         cancel: (key) => run(sdk.cancel(key)),
       });
 
@@ -160,6 +163,8 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         if (transport && store.secret("inference_pending")) {
           yield* transport.recoverIdle.pipe(Effect.catch(() => Effect.logWarning("inference usage unresolved")));
         }
+
+        yield* Effect.logInfo(store.secret("inference_pending") ? "inference hold pending" : "inference hold clear");
 
         yield* cleanup;
       });
