@@ -4,7 +4,7 @@ import { CREDIT_TOKENS } from "../shared/contract";
 export const OLLAMA_MODEL = "deepseek-v4.1-flash:1214";
 
 const prompt = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
-  model: Schema.Literal(OLLAMA_MODEL),
+  model: Schema.String,
   system: Schema.String,
   messages: Schema.Array(Schema.Struct({
     role: Schema.Literals(["user", "assistant"]),
@@ -13,8 +13,10 @@ const prompt = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
   tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String, input_schema: Schema.JsonObject })),
 })));
 
-export const ollamaMessages = (key: Redacted.Redacted<string>, body: string) => {
+export const ollamaMessages = (key: Redacted.Redacted<string>, body: string, model: string = OLLAMA_MODEL) => {
   const request = prompt(body);
+
+  if (request.model !== model) throw new Error("Unexpected Ollama request model");
 
   const messages = request.messages.map(({ role, content }) => ({
     role,
@@ -25,24 +27,24 @@ export const ollamaMessages = (key: Redacted.Redacted<string>, body: string) => 
     method: "POST",
     redirect: "manual",
     headers: { authorization: `Bearer ${Redacted.value(key)}`, "content-type": "application/json", "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ ...request, messages, stream: true, temperature: 0, max_tokens: 4096, thinking: { type: "disabled" } }),
+    body: JSON.stringify({ ...request, model, messages, stream: true, temperature: 0, max_tokens: 4096, thinking: { type: "disabled" } }),
     signal: AbortSignal.timeout(90_000),
   });
 };
 
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const event = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
-const start = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.Literal(OLLAMA_MODEL), id: Schema.NonEmptyString }));
+const start = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.String, id: Schema.NonEmptyString }));
 const usage = Schema.decodeUnknownSync(Schema.Struct({ input_tokens: count, output_tokens: count, cache_read_input_tokens: Schema.optional(count) }));
 
-export const ollamaCharge = async (response: Response) => {
+export const ollamaUsage = async (response: Response, model: string) => {
   const reader = response.body?.getReader();
 
   if (!reader) throw new Error("Missing Ollama stream");
   const decoder = new TextDecoder();
   let buffer = "";
   let started = false;
-  let units: number | undefined;
+  let counts: ReturnType<typeof usage> | undefined;
 
   try {
     for (;;) {
@@ -61,25 +63,31 @@ export const ollamaCharge = async (response: Response) => {
         if (frame.type === "ping") continue;
 
         if (frame.type === "message_start" && !started) {
-          start(frame.message);
+          if (start(frame.message).model !== model) throw new Error("Unexpected Ollama model");
           started = true;
         } else if (!started || frame.type === "error" || frame.type === "message_start") {
           throw new Error("Unexpected Ollama event");
         } else if (frame.type === "message_delta") {
-          const u = usage(frame.usage);
-          const nanoDollars = u.input_tokens * 300 + (u.cache_read_input_tokens ?? 0) * 6 + u.output_tokens * 1200;
-          const charge = Math.ceil(nanoDollars * CREDIT_TOKENS / 10_000_000);
-
-          if (units !== undefined || !Number.isSafeInteger(charge) || charge <= 0) throw new Error("Invalid Ollama usage");
-          units = charge;
+          if (counts) throw new Error("Duplicate Ollama usage");
+          counts = usage(frame.usage);
         } else if (frame.type === "message_stop") {
-          if (units === undefined) throw new Error("Missing Ollama usage");
+          if (!counts) throw new Error("Missing Ollama usage");
 
-          return units;
+          return counts;
         }
       }
     }
   } finally {
     void reader.cancel().catch(() => undefined);
   }
+};
+
+export const ollamaCharge = async (response: Response) => {
+  const u = await ollamaUsage(response, OLLAMA_MODEL);
+  const nanoDollars = u.input_tokens * 300 + (u.cache_read_input_tokens ?? 0) * 6 + u.output_tokens * 1200;
+  const charge = Math.ceil(nanoDollars * CREDIT_TOKENS / 10_000_000);
+
+  if (!Number.isSafeInteger(charge) || charge <= 0) throw new Error("Invalid Ollama usage");
+
+  return charge;
 };

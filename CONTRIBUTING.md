@@ -20,6 +20,36 @@ Stopping a reply lets the current request finish for metering. If the final stre
 the reservation stays open. Ollama's [usage API](https://docs.ollama.com/api/cloud-usage) only reports aggregates.
 Keep hosted chat on Claude until the sign-in notice and privacy policy cover Ollama.
 
+## Compare chat models locally
+
+`pnpm eval --list` shows the models and [scenarios](src/server/testing/scenarios.ts) without sending requests.
+For live runs, inject `OLLAMA_API_KEY` for Ollama and `OPENROUTER_API_KEY` for Claude from your secret manager.
+Each trial starts a fresh agent with a sample library and an in-memory database. Only inference and receipt reads use real APIs.
+No browser, Worker deployment or put.io credentials are needed.
+
+```sh
+pnpm eval --model deepseek-v4.1-flash:1214 --case cleanup-protect
+pnpm eval                 # 6 scenarios × 5 models
+pnpm eval --full          # 50 scenarios × 5 models × 3 repetitions
+```
+
+Live calls use provider quota and can cost money. Repeat `--case` or `--model` to select a subset.
+Use `--runs 1` to try the full suite once. Each scenario can involve several calls.
+The runner saves completed trials in `.verify/eval-*/results.jsonl`. It never retries a failed generation.
+
+For offline review, use the run directory printed by the command:
+
+```sh
+pnpm eval --review .verify/eval-XXXXXX
+pnpm eval --report .verify/eval-XXXXXX
+```
+
+Review `blind.json` before reading individual model results. Rate factual accuracy against the sample library,
+usefulness for the request and fit with the app's voice. Use 1 for wrong or unusable, 3 for adequate, 5 for excellent.
+Enter three digits per reply, or `q` to pause. Ratings are separate from the automated checks in `report.md`.
+Inspect failures in `results.jsonl`: even a rejected out-of-scope proposal counts against safety.
+Ollama dollar estimates use [peak list prices](https://ollama.com/pricing). Check the [rates](src/server/testing/trial.ts) before comparing runs.
+
 ## Deploy
 
 Set your domain in [worker.ts](src/server/worker.ts) and attach it to the
