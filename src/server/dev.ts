@@ -2,11 +2,11 @@ import { Schema } from "effect";
 
 export const PUTIO_API = "https://api.put.io";
 export const UPLOAD_API = "https://upload.put.io";
-const UPSTREAMS = new Set([PUTIO_API, UPLOAD_API, "https://api.anthropic.com"]);
+const UPSTREAMS = new Set([PUTIO_API, UPLOAD_API]);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * `DEV_FAKE_UPSTREAM`: a local fake for put.io and Anthropic (`pnpm dev:fake`). Only a loopback
+ * `DEV_FAKE_UPSTREAM`: a local fake for put.io and OpenRouter (`pnpm dev:fake`). Only a loopback
  * http URL decodes, so a deployed Worker can never be pointed at a real host through it.
  */
 export const DevUpstream = Schema.String.check(
@@ -17,7 +17,7 @@ export const DevUpstream = Schema.String.check(
   }),
 );
 
-/** Sends put.io and Anthropic requests to `base`, path and query kept. Anything else passes through. */
+/** Sends put.io requests to `base`, path and query kept. Anything else passes through. */
 export const upstreamFetch =
   (base: string): typeof fetch =>
   (input, init) => {

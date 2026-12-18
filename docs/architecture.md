@@ -12,7 +12,8 @@ flowchart LR
   W -- "getByName(putio-uid)" --> D[Durable Object Puterminator: agent.ts + conversation.ts]
   W -- OAuth code exchange --> P[put.io API]
   D -- "@putdotio/sdk" --> P
-  D -- "Tool Runner (runner.ts)" --> C[Anthropic API]
+  D -- "OpenCode ai.loop (runner.ts)" --> I[Per-user Inference object]
+  I -- "one-use grant" --> C[OpenRouter BYOK]
   D -- "poolReport(month, total)" --> L[Durable Object Puterminator named pool]
   D --- S[(SQLite in the Durable Object: store.ts)]
 ```
@@ -25,9 +26,10 @@ flowchart LR
 
 Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDITS` ([`config.ts`](../src/server/config.ts)); 1 credit is 1 cent of model cost.
 
-- Before each Anthropic request, a user's Durable Object sends its month total to the `pool` instance and gets everyone's total back. The pool keeps the largest total each instance reports, so retries never double count, and it never reads lower than the month's console spend CI passes in at deploy.
+- Before each request, [`router.ts`](../src/server/router.ts) reserves shared capacity. The pool adds outstanding holds to the greater of reported spend and CI's console floor. A final BYOK receipt replaces the hold with actual spend, including provider fees. Missing receipts block further inference for that user.
+- After the first SDK import, use `INFERENCE_PAUSED=true` on an SDK-aware deploy to stop new imports and requests. Keep receipt recovery and deletion active. Older builds cannot erase SDK history.
 - [`credits.ts`](../src/server/credits.ts) decides: under the pace line, run; past it, paused until the line catches up; past the budget or the user's own cap, out until the 1st.
-- If the pool doesn't answer, new work is refused. The Anthropic workspace spend limit is the hard stop.
+- If the pool doesn't answer, new work is refused. Keep the OpenRouter key's monthly limit inclusive of BYOK. [`console-spend.ts`](../scripts/console-spend.ts) adds the cutover month's direct spend to the key's monthly charges.
 
 ## A turn
 
@@ -35,7 +37,7 @@ Each user gets `MONTHLY_CREDITS` a month, and everyone shares `POOL_BUDGET_CREDI
 sequenceDiagram
   participant B as Browser
   participant D as Durable Object
-  participant C as Anthropic
+  participant C as OpenRouter via Inference
   participant P as put.io
   B->>D: send {text, folder}
   D->>D: append user message + <context>
@@ -50,7 +52,7 @@ sequenceDiagram
   D-->>B: state {busy: false}
 ```
 
-- History rows are Anthropic `BetaMessageParam`s, appended and never edited, so thinking signatures and the cached prompt prefix stay valid.
+- Append [`MessageParam`](../src/shared/contract.ts) rows without editing past messages, so thinking signatures and the cached prompt prefix stay valid.
 - Tools see only the snapshot of the folder last scanned. The snapshot records its root folder, and tools refuse to answer from a scan of another folder.
 - A browser connecting to a snapshot older than 10 minutes, or of another folder, starts a background rescan. The model sees the scan's age in `<context>` and rescans itself past that.
 

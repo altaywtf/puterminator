@@ -50,6 +50,8 @@ const num = Number;
 
 export const month = (now: number) => new Date(now).toISOString().slice(0, 7);
 
+export type PoolHold = { readonly key: string; readonly amount: number };
+
 /** The v1 tables and the Agents SDK state row, unchanged, so adopted Durable Objects keep their data. */
 export const makeStore = (sql: Sql) => {
   sql.exec("CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY NOT NULL, state TEXT)");
@@ -95,17 +97,49 @@ export const makeStore = (sql: Sql) => {
     deleteToken: () => {
       sql.exec("DELETE FROM secrets WHERE key IN ('putio_token', 'download_token')");
     },
-    deleteUserData: (keepMonth: string) =>
+    deleteUserData: (keepMonth: string, eraseGeneration?: number) =>
       sql.transaction(() => {
         for (const table of ["messages", "archived_messages", "files", "file_mime", "plans", "rules", "cf_agents_state", "feedback_sent"]) sql.exec(`DELETE FROM ${table}`);
-        sql.exec("DELETE FROM secrets WHERE key != 'session_gen'");
+        sql.exec("DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending')");
+
+        if (eraseGeneration !== undefined) {
+          sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('inference_erase', ?), ('session_gen', ?)", String(eraseGeneration), String(eraseGeneration));
+        }
+
         sql.exec("DELETE FROM usage WHERE month != ?", keepMonth);
       }),
     secret: (key: string): string | null => strOrNull(sql.exec("SELECT value FROM secrets WHERE key = ?", key)[0]?.value),
     setSecret: (key: string, value: string) => {
       sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES (?, ?)", key, value);
     },
+    finishErasure: (generation: number) => {
+      sql.exec("DELETE FROM secrets WHERE key = 'inference_erase' AND value = ?", String(generation));
+    },
+    reserveInference: (reservation: string) => sql.transaction(() => {
+      sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_pending', ?)", reservation);
 
+      return num(sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_sequence', '1') ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value")[0]?.value);
+    }),
+    rejectInference: (reservation: string) => {
+      sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ?", reservation);
+    },
+    settle: (reservation: string, m: string, tokens: number) => sql.transaction(() => {
+      if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
+      sql.exec("INSERT INTO usage (month, tokens) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens", m, tokens);
+
+      return true;
+    }),
+
+    thread: () => {
+      if (sql.exec("SELECT 1 FROM secrets WHERE key = 'inference_erase'").length) throw new Error("History deletion pending");
+      const rows = sql.exec("SELECT seq, json FROM messages ORDER BY seq");
+
+      return {
+        generation: num(sql.exec("SELECT value FROM secrets WHERE key = 'session_gen'")[0]?.value ?? 0),
+        first: num(rows[0]?.seq ?? 0),
+        rows: rows.map((row) => str(row.json)),
+      };
+    },
     history: (): Array<MessageParam> =>
       sql.exec("SELECT json FROM messages ORDER BY seq").flatMap((r) => Option.toArray(decodeMessage(str(r.json)))),
     append: (m: MessageParam) => {
@@ -126,7 +160,7 @@ export const makeStore = (sql: Sql) => {
       );
     },
 
-    poolReport: (m: string, user: string, tokens: number): number => {
+    poolReport: (m: string, user: string, tokens: number, hold?: PoolHold, floor = 0): number => sql.transaction(() => {
       sql.exec("DELETE FROM pool_spend WHERE month < ?", m);
       sql.exec(
         "INSERT INTO pool_spend (month, user, tokens) VALUES (?, ?, ?) ON CONFLICT(month, user) DO UPDATE SET tokens = MAX(tokens, excluded.tokens)",
@@ -135,8 +169,15 @@ export const makeStore = (sql: Sql) => {
         tokens,
       );
 
-      return num(sql.exec("SELECT COALESCE(SUM(tokens), 0) AS total FROM pool_spend WHERE month = ?", m)[0]?.total ?? 0);
-    },
+      const id = hold && `hold:${user}:${hold.key}`;
+
+      if (id) sql.exec("DELETE FROM pool_spend WHERE month = ? AND user = ?", m, id);
+      const totals = sql.exec("SELECT SUM(CASE WHEN user LIKE 'hold:%' THEN tokens ELSE 0 END) AS held, SUM(CASE WHEN user LIKE 'hold:%' THEN 0 ELSE tokens END) AS paid FROM pool_spend WHERE month = ?", m)[0];
+
+      if (id && hold.amount > 0) sql.exec("INSERT INTO pool_spend (month,user,tokens) VALUES (?,?,?)", m, id, hold.amount);
+
+      return Math.max(floor, num(totals?.paid ?? 0)) + num(totals?.held ?? 0);
+    }),
 
     plans: (): Array<StoredRecord> =>
       sql.exec("SELECT json FROM plans ORDER BY seq").flatMap((r) => Option.toArray(decodeRecord(str(r.json)))),

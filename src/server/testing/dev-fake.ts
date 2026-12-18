@@ -189,7 +189,7 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
   const video = subs && files.find((f) => f.id === Number(subs[1]) && f.file_type === "VIDEO");
 
   if (subs && !subs[2]) {
-    const list = video ? [{ key: `eng-${video.id}`, language: "English", language_code: "eng", name: "English", source: "mkv", format: "srt", url: "" }] : [];
+    const list = video ? [{ key: `eng-${video.id}`, language: "English", language_code: "eng", name: "English", source: video.name.startsWith("Haze") ? "opensubtitles" : "mkv", format: "srt", url: "" }] : [];
 
     return json(res, 200, { subtitles: list, default: null, status: "OK" });
   }
@@ -434,7 +434,7 @@ const requestProblems = (body: AnthropicBody): Array<string> => {
 
   if (body.tool_choice && body.tool_choice.type !== "auto") problems.push("forced tool_choice");
 
-  if (body.thinking?.type !== "adaptive") problems.push("thinking must be adaptive");
+  if (body.thinking?.type !== "adaptive" && !(body.model.includes("haiku") && body.thinking?.type === "disabled")) problems.push("invalid thinking mode");
 
   for (const t of body.tools ?? []) {
     if (t.strict !== true) problems.push(`${t.name}: strict is not true`);
@@ -681,6 +681,7 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
 
 const RESTART_NONCE = randomBytes(3).toString("hex");
 let messageCount = 0;
+const generations = new Map<string, boolean>();
 
 const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
   const body = decodeAnthropicBody(await readBody(req));
@@ -708,11 +709,14 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
     if (!closed) res.write(frame(e));
   };
 
-  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+  const id = `gen-${RESTART_NONCE}-${++messageCount}`;
+  generations.set(id, false);
+  res.on("close", () => generations.set(id, true));
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-generation-id": id });
   send({
     type: "message_start",
     message: {
-      id: `msg_fake_${RESTART_NONCE}_${++messageCount}`,
+      id,
       type: "message",
       role: "assistant",
       model: body.model,
@@ -761,6 +765,13 @@ const portOf = (address: AddressInfo | string | null) => (address === null || Pr
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", upstream);
+
+  if (url.pathname === "/v1/generation") {
+    const id = url.searchParams.get("id") ?? "";
+
+    return json(res, 200, { data: { id, is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: generations.get(id) ? "stop" : null } });
+  }
+
   const handle = url.pathname.startsWith("/v1/messages") ? anthropic(req, res) : putio(req, res, url);
   handle.catch((cause: unknown) => {
     log(`handler failed: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -778,7 +789,6 @@ server.listen(0, "localhost", () => {
   writeFileSync(
     ".alchemy/fake.env",
     [
-      "ANTHROPIC_API_KEY=sk-ant-fake",
       "PUTIO_CLIENT_ID=fake-client",
       "PUTIO_CLIENT_SECRET=fake-secret",
       `SESSION_SECRET=${sessionSecret}`,

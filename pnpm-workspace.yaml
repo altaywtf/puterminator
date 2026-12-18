@@ -1,8 +1,8 @@
 catalog:
-  effect: 4.2.1
-  "@effect/platform-node": 4.2.1
-  "@effect/platform-node-shared": 4.2.1
-  "@effect/sql-d1": 4.2.1
+  effect: ~4.2.1
+  "@effect/platform-node": ~4.2.1
+  "@effect/platform-node-shared": ~4.2.1
+  "@effect/sql-d1": ~4.2.1
 overrides:
   effect: "catalog:"
   "@effect/platform-node": "catalog:"
@@ -12,6 +12,7 @@ overrides:
   # capnp-es (via @alchemy.run/cloudflare-runtime) needs typescript only in its compiler entry, which nothing loads.
   "capnp-es>typescript:peer": "^5.7.3 || ^6.0.0 || 7"
 allowBuilds:
+  "@parcel/watcher": false
   esbuild: true
   workerd: true
   sharp: false
@@ -36,3 +37,16 @@ minimumReleaseAgeExclude:
   - "@effect/platform-node@4.2.0"
   - effect@4.2.0
   - "@effect/sql-d1@4.2.0"
+  - "@opencode/ai@2.6.3"
+  - "@opencode/client@2.6.3"
+  - "@opencode/codemode@2.6.3"
+  - "@opencode/core@2.6.3"
+  - "@opencode/plugin-browser@2.6.3"
+  - "@opencode/plugin@2.6.3"
+  - "@opencode/protocol@2.6.3"
+  - "@opencode/schema@2.6.3"
+  - "@opencode/sdk@2.6.3"
+  - "@opencode/server@2.6.3"
+  - "@opencode/simulation@2.6.3"
+  - "@opencode/util@2.6.3"
+  - miniflare@5.20261216.0

@@ -70,15 +70,17 @@ jobs:
       - run: pnpm verify
       - name: Read this month's console spend
         env:
-          ANTHROPIC_ADMIN_KEY: ${{ secrets.ANTHROPIC_ADMIN_KEY }}
-          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-        run: node scripts/console-spend.ts | tee -a "$GITHUB_ENV"
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DIRECT_SPEND: ${{ vars.DIRECT_SPEND }}
+        run: node scripts/console-spend.ts >> "$GITHUB_ENV"
       - name: Deploy
         env:
           DO_NOT_TRACK: "1"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_BYOK_ONLY: ${{ vars.OPENROUTER_BYOK_ONLY }}
+          INFERENCE_PAUSED: ${{ vars.INFERENCE_PAUSED || 'false' }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           PUTIO_CLIENT_ID: ${{ secrets.PUTIO_CLIENT_ID }}
           PUTIO_CLIENT_SECRET: ${{ secrets.PUTIO_CLIENT_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
@@ -87,7 +89,10 @@ jobs:
           OPENSUBTITLES_PASSWORD: ${{ secrets.OPENSUBTITLES_PASSWORD }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           UNLIMITED_USERS: ${{ vars.UNLIMITED_USERS }}
-        run: pnpm exec alchemy deploy --stage prod --yes
+        run: |
+          test "$OPENROUTER_BYOK_ONLY" = true
+          test -n "$OPENROUTER_API_KEY"
+          pnpm exec alchemy deploy --stage prod --yes
       - name: Smoke the live site
         run: |
           want="$(grep -o '/assets/index-[^"]*\.js' dist/index.html)"
