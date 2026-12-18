@@ -22,7 +22,7 @@ Ask for a file, play a video, get a download link or translate subtitles.
 
 ## Run locally
 
-Use Node 26 or later. The demo uses a sample library and needs no credentials.
+Use the Node version in `.node-version`. The demo uses a sample library and needs no credentials.
 
 ```sh
 pnpm install --frozen-lockfile
