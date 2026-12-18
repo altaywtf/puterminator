@@ -17,7 +17,7 @@ const receipt = Schema.decodeUnknownSync(
       id: generation,
       is_byok: Schema.Literal(true),
       total_cost: money,
-      upstream_inference_cost: money,
+      upstream_inference_cost: Schema.NullOr(money),
       cancelled: Schema.NullOr(Schema.Boolean),
       finish_reason: Schema.NullOr(Schema.String),
     }),
@@ -182,7 +182,7 @@ export const router = (options: Options) => {
 
       if (data.id !== id) throw new Error("Wrong generation");
 
-      if (!data.cancelled && !data.finish_reason) throw new Error("Unresolved usage");
+      if ((!data.cancelled && !data.finish_reason) || data.upstream_inference_cost === null) continue;
       const tokens = Math.ceil((data.total_cost + data.upstream_inference_cost) * 100 * CREDIT_TOKENS);
 
       if (!Number.isSafeInteger(tokens)) throw new Error("Invalid cost");

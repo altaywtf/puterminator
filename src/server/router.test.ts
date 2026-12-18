@@ -92,19 +92,21 @@ it("unblocks a failed SDK start only on proof the grant was unused", async () =>
   expect(store.used(m)).toBe(0);
 });
 
-it("delivers the answer while retrying delayed nullable receipts without another generation", async () => {
+it("delivers the answer while retrying missing and unfinished receipts without another generation", async () => {
   let lookups = 0;
 
   const { boot, store, calls } = fixture(undefined, async (id) => {
     if (++lookups === 1) return new Response(null, { status: 404 });
 
+    if (lookups === 2) return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: null, cancelled: null, finish_reason: null } });
+
     return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: null, finish_reason: "stop" } });
   });
 
   expect(await (await boot()(request())).text()).toBe("stream");
-  await vi.waitFor(() => expect(store.used(m)).toBe(1000));
+  await vi.waitFor(() => expect(store.used(m)).toBe(1000), { timeout: 2000 });
   expect(calls).toHaveLength(1);
-  expect(lookups).toBe(2);
+  expect(lookups).toBe(3);
 });
 
 it("settles a stopped request without another user turn", async () => {
@@ -210,7 +212,16 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
   expect(cancelled).toEqual(calls);
   store.deleteUserData(m);
   store.setToken("return");
-  await expect(boot()(request())).rejects.toThrow("Unresolved usage");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+  try {
+    const pending = expect(boot()(request())).rejects.toThrow("Unresolved usage");
+    await vi.advanceTimersByTimeAsync(18_000);
+    await pending;
+  } finally {
+    vi.useRealTimers();
+  }
+
   data.cancelled = true;
   data.is_byok = false;
   await expect(boot()(request())).rejects.toThrow();

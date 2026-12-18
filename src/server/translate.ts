@@ -51,7 +51,7 @@ const sourceRank = (source: string) => (source === "mkv" ? 0 : source.startsWith
 
 type Cue = { head: string; text: string };
 
-type Spend = { readonly blocked: () => string | null; readonly charge: (tokens: number) => void };
+type Spend = { readonly blocked: () => string | null; readonly charge: ((tokens: number) => void) | undefined };
 
 const nothingWritten = (e: PutioError): PutioError => (Predicate.isTagged(e, "PutioFailed") ? new PutioFailed({ message: e.message, refused: true }) : e);
 
@@ -151,7 +151,7 @@ const askHaiku = (system: string, content: string, schema: Schema.JsonObject, sp
     const client = yield* ModelClient;
 
     const message = yield* Effect.tryPromise({
-      try: (signal) => structured(client,{model:TRANSLATOR,system,content,schema,think},signal,spend.charge),
+      try: (signal) => structured(client, { model: TRANSLATOR, system, content, schema, think }, signal, spend.charge),
       catch: (e) =>
         new PutioFailed({
           message: isSpendLimit(e) ? blockedText(outOfBudget(Date.now())) : `translation failed: ${e instanceof Error ? e.message : String(e)}`,

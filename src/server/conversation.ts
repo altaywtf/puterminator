@@ -360,8 +360,7 @@ export const makeAgent = (deps: AgentDeps) =>
       yield* refreshCredits;
     });
 
-    const charge = (m: string, tokens: number) => {
-      if (deps.inference) return;
+    const chargeFor = (m: string) => deps.inference ? undefined : (tokens: number) => {
       store.charge(m, tokens);
       dirty = true;
 
@@ -377,7 +376,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
         return b === null ? null : blockedText(b);
       },
-      charge: (tokens: number) => charge(m, tokens),
+      charge: chargeFor(m),
     });
 
     let last: MessageParam | null = store.history().at(-1) ?? null;
@@ -1568,7 +1567,6 @@ export const makeAgent = (deps: AgentDeps) =>
         }
 
         yield* tellActivity({ type: "REPLYING" });
-        const m = credits.month;
 
         const events = runTurn({
           model: deps.model,
@@ -1576,7 +1574,7 @@ export const makeAgent = (deps: AgentDeps) =>
           messages,
           tools,
           partialEveryMs: deps.partialEveryMs ?? 60,
-          onUsage: (tokens) => charge(m, tokens),
+          onUsage: chargeFor(credits.month),
           canContinue: () => !asked && poolTotal !== null && blockedAt(Date.now()) === null,
         });
 

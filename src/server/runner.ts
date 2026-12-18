@@ -31,7 +31,18 @@ const Usage = Schema.Struct({
 
 type Usage = typeof Usage.Type;
 
-const provider = (transport: typeof fetch, signal: AbortSignal, payload: () => object) => {
+type ModelRequest = {
+  readonly model: string;
+  readonly system: string;
+  readonly messages: ReadonlyArray<MessageParam>;
+  readonly max_tokens: number;
+  readonly thinking: Schema.JsonObject;
+  readonly output_config: Schema.JsonObject;
+  readonly tools?: ReadonlyArray<{ name: string; description: string; strict: true; input_schema: JsonSchema.JsonSchema }>;
+  readonly cache_control?: { type: "ephemeral" };
+};
+
+const provider = (transport: typeof fetch, signal: AbortSignal, payload: ModelRequest) => {
   let error: unknown;
 
   const ai = AI.make({
@@ -41,7 +52,7 @@ const provider = (transport: typeof fetch, signal: AbortSignal, payload: () => o
 
         const response = await transport("https://openrouter.ai/api/v1/messages", {
           method: "POST",
-          body: JSON.stringify({ ...payload(), stream: true }),
+          body: JSON.stringify({ ...payload, stream: true }),
           signal,
         });
 
@@ -134,14 +145,14 @@ export type TurnError = AnthropicRateLimited | AnthropicOverloaded | AnthropicOu
 
 const decodeRetryAfter = Schema.decodeUnknownOption(Schema.FiniteFromString.check(Schema.isGreaterThanOrEqualTo(0)));
 
-const mapAnthropicError = (cause: unknown): TurnError => {
+const mapProviderError = (cause: unknown): TurnError => {
   if (isSpendLimit(cause)) return new AnthropicOutOfBudget({});
 
   if (cause instanceof ProviderError) {
     const status = cause.status;
 
     if (status === 429) {
-      const ra = decodeRetryAfter(cause.headers instanceof Headers ? cause.headers.get("retry-after") : null);
+      const ra = decodeRetryAfter(cause.headers.get("retry-after"));
 
       return new AnthropicRateLimited({ retryAfterSec: Option.getOrNull(ra) });
     }
@@ -237,9 +248,16 @@ export const effectTool = <S extends Schema.Codec<unknown, unknown>, R>(def: {
   };
 };
 
+type AssistantMessage = {
+  readonly model: string;
+  readonly usage: Usage;
+  readonly content: Array<ContentBlock>;
+  readonly stop_reason: string;
+};
+
 export type TurnEvent =
   | { readonly type: "partial"; readonly content: ReadonlyArray<ContentBlock> }
-  | { readonly type: "assistant"; readonly message: ReturnType<ReturnType<typeof signedStep>["finish"]> }
+  | { readonly type: "assistant"; readonly message: AssistantMessage }
   | { readonly type: "tool_results"; readonly message: MessageParam }
   | { readonly type: "capped" };
 
@@ -256,8 +274,8 @@ const frame = Schema.decodeUnknownSync(
 
 const parseInput = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject));
 
-const signedStep = (partialEveryMs: number, emit: (blocks: ReadonlyArray<ContentBlock>) => void, pay?: (tokens: number) => void) => {
-  const meter = usageMeter((tokens) => pay?.(tokens));
+const signedStep = (pay?: (tokens: number) => void, partialEveryMs = Infinity, emit?: (blocks: ReadonlyArray<ContentBlock>) => void) => {
+  const meter = pay && usageMeter(pay);
   let sent = 0;
   const content: Array<ContentBlock> = [];
   const inputs = new Map<number, string>();
@@ -281,7 +299,7 @@ const signedStep = (partialEveryMs: number, emit: (blocks: ReadonlyArray<Content
 
       if (event.type === "message_stop") complete = true;
 
-      if (event.type === "message_delta" || event.type === "message_start") meter.charge({ ...message, content });
+      if (event.type === "message_delta" || event.type === "message_start") meter?.charge({ ...message, content });
 
       if (index === undefined) return;
 
@@ -304,17 +322,17 @@ const signedStep = (partialEveryMs: number, emit: (blocks: ReadonlyArray<Content
 
       if (event.type === "content_block_stop" && json) content[index] = { ...block, input: parseInput(json) };
 
-      if (Date.now() - sent < partialEveryMs) return;
+      if (!emit || Date.now() - sent < partialEveryMs) return;
       sent = Date.now();
       emit([...content]);
     },
-    finish: () => {
+    finish: (): AssistantMessage => {
       if (!message || !complete || !stop) throw new Error("Incomplete model response");
 
       return { ...message, content, stop_reason: stop };
     },
     stop: () => {
-      if (message) meter.chargeStreamed({ ...message, content });
+      if (message) meter?.chargeStreamed({ ...message, content });
     },
   };
 };
@@ -323,20 +341,20 @@ export const structured = async (
   client: typeof fetch,
   request: { model: string; system: string; content: string; schema: Schema.JsonObject; think: boolean },
   signal: AbortSignal,
-  pay: (tokens: number) => void,
+  pay?: (tokens: number) => void,
 ) => {
   const { model, system, content, schema, think } = request;
 
-  const { ai, error } = provider(client, signal, () => ({
+  const { ai, error } = provider(client, signal, {
     model,
     system,
     messages: [{ role: "user", content }],
     max_tokens: 32_000,
     thinking: think ? { type: "adaptive" } : { type: "disabled" },
     output_config: { effort: "low", format: { type: "json_schema", schema } },
-  }));
+  });
 
-  const step = signedStep(Infinity, () => {}, pay);
+  const step = signedStep(pay);
 
   try {
     for await (const event of ai.stream({ model: anthropic({ apiKey: false }).model(model), prompt: content, includeRaw: true }, { signal })) {
@@ -358,8 +376,8 @@ export interface TurnInput<R> {
   readonly messages: ReadonlyArray<MessageParam>;
   readonly tools: ReadonlyArray<EffectTool<R>>;
   readonly partialEveryMs: number;
-  /** Weighted tokens as each request streams in, so a stopped or failed turn is still paid for. */
-  readonly onUsage?: (weightedTokens: number) => void;
+  /** Estimate weighted tokens only for callers without provider receipts. */
+  readonly onUsage?: ((weightedTokens: number) => void) | undefined;
   /** Checked before each follow-up request; false ends the turn with its tool calls unanswered. */
   readonly canContinue?: () => boolean;
 }
@@ -399,10 +417,9 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
 
             const messages = [...input.messages];
 
-            const { ai: loop, error } = provider(client, abort.signal, () => ({
+            const { ai, error } = provider(client, abort.signal, {
               model: input.model,
               max_tokens: 16_000,
-              stream: true,
               system: input.system,
               messages,
               tools: input.tools.map(({ name, description, jsonSchema }) => ({
@@ -414,11 +431,11 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
               thinking: { type: "adaptive", display: "summarized" },
               output_config: { effort: "medium" },
               cache_control: { type: "ephemeral" },
-            }));
+            });
 
             const last = messages.at(-1)?.content;
 
-            const events = loop.loop(
+            const events = ai.loop(
               {
                 model: anthropic({ apiKey: false }).model(input.model),
                 prompt: Predicate.isString(last) ? last : (last?.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n") ?? ""),
@@ -438,7 +455,7 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
                 if (fatal) throw fatal;
 
                 if (event.type === "step-start") {
-                  step = signedStep(input.partialEveryMs, (content) => Queue.offerUnsafe(queue, { type: "partial", content }), input.onUsage);
+                  step = signedStep(input.onUsage, input.partialEveryMs, (content) => Queue.offerUnsafe(queue, { type: "partial", content }));
                 } else if (event.type === "raw") {
                   step?.push(frame(event.data));
                 } else if (event.type === "step-finish" && step) {
@@ -474,10 +491,10 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
               throw error() ?? cause;
             } finally {
               step?.stop();
-              await loop.dispose();
+              await ai.dispose();
             }
           })()),
-        catch: (e) => fatal ?? mapAnthropicError(e),
+        catch: (e) => fatal ?? mapProviderError(e),
       });
       yield* Queue.end(queue);
     }),
