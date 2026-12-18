@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
+    inputs:
+      live_chat:
+        description: "Send one paid test message after deployment. Check previous attempts first."
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -135,7 +140,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Verify authenticated live chat once
-        if: steps.integration.outputs.changed == 'true'
+        if: steps.integration.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.live_chat)
         env:
           PUTERMINATOR_SMOKE_SESSION: ${{ secrets.PUTERMINATOR_SMOKE_SESSION }}
         run: |
