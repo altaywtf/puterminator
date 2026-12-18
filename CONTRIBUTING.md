@@ -16,7 +16,8 @@ Continuing a thread sends earlier messages and tool results. Subtitle matching a
 
 Chat and translation credits use [peak token rates](https://ollama.com/pricing), including the cached input rate.
 Stopping a reply lets the current request finish for metering. If the final stream is lost,
-the reservation stays open. Ollama's [usage API](https://docs.ollama.com/api/cloud-usage) only reports aggregates.
+the account waits up to 30 minutes for recovery. The service absorbs usage it cannot verify.
+Ollama's [usage API](https://docs.ollama.com/api/cloud-usage) only reports aggregates.
 Keep the sign-in disclosure and [privacy policy](privacy.html) in sync with the deployed providers.
 
 ## Compare chat models locally

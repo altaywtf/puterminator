@@ -8,7 +8,8 @@ description: Model-check puterminator inference holds, duplicate settlement, evi
 Run `bash .agents/skills/verify-billing/check.sh` at the repository root after `pnpm install --frozen-lockfile`.
 It writes the trace, state counts and Vitest output in the printed `.verify/billing.*` directory.
 
-One accepted grant can dispatch once. Missing evidence must preserve the reservation.
+One accepted grant can dispatch once. Preserve missing evidence as a reservation until the 30-minute deadline.
+`Absorb` represents a final unsuccessful check at or after that deadline. A late receipt cannot charge an absorbed grant.
 Only a final receipt can increase usage, once. A broken fence can charge the same user twice.
 
 1. [Broken.cfg](model/Broken.cfg) removes the local settlement guard. Require everystate 0.4.13 exit 12 for `SettleOnce`: two recoveries read the pending grant, then both charge.

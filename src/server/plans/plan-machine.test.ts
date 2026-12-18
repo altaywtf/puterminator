@@ -25,6 +25,15 @@ const at = (value: (typeof STATUSES)[number], context: Partial<PlanSnapshot["con
     Match.orElse(() => resolved(value, context)),
   );
 
+it("bounds the receipt for a deep stale path across a thousand queued changes", () => {
+  const queued = run(Array.from({ length: 1000 }, () => "queued"));
+  const error = `the library changed since this plan (/${"folder/".repeat(180)}file.mkv moved or is gone); ask for a new one`;
+  const result = transition(planMachine, at("applying", { run: queued }), { type: "FINISH", error, rescanned: false })[0];
+  expect(result.context.run?.steps[0]?.error).toBe(error);
+  expect(result.context.run?.steps.every((s) => s.state === "failed")).toBe(true);
+  expect(JSON.stringify(result.context).length).toBeLessThan(300_000);
+});
+
 const events: ReadonlyArray<[string, PlanEvent]> = [
   ["APPLY", { type: "APPLY", run: run(["queued"]) }],
   ["DISCARD", { type: "DISCARD" }],

@@ -831,6 +831,15 @@ describe("plans", () => {
     ]);
   });
 
+  it("undo skips an unconfirmed rename when the original name is already present", async () => {
+    const { t, id } = await applied(proposal, { dropWrites: [2] });
+    expect(planOf(t).run?.steps[1]).toMatchObject({ state: "failed", maybeApplied: true });
+    const before = writes(t).length;
+    await t.receive({ type: "undo", plan: id });
+    expect(writes(t).slice(before).some(([path]) => path === "/v2/files/rename")).toBe(false);
+    expect(planOf(t).undo?.steps.every((s) => s.state === "done")).toBe(true);
+  });
+
   it("recognizes a landed rename on retry and keeps it in undo", async () => {
     const failWrites: Array<number> = [];
     const { t, id } = await applied(proposal, { loseWriteAnswers: [2], failWrites });

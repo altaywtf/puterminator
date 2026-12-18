@@ -6,7 +6,7 @@ const RELEASE_TAG =
 const SCENE_FLAG = /\b(PROPER|REPACK)\b/;
 
 const MEDIA_SERVER_ID_TAG = /\s*\[(imdb|tmdb|tvdb)id-[^\]]+\]|\s*\{(imdb|tmdb|tvdb)-[^}]+\}/gi;
-const MEDIA_SERVER_RESOLUTION_SUFFIX = /\s+-\s+(2160p|1080p|720p|480p)$/i;
+const MEDIA_SERVER_RESOLUTION_SUFFIX = /(?:\s+-|(?<=\s(?:19|20)\d{2}))\s+(2160p|1080p|720p|480p)$/i;
 const BRACKET_GROUP = /\[[^\]]{2,}\]/;
 
 const SPACELESS_BRACKET_TAG = /\[[^\]\s]{2,}\]/;

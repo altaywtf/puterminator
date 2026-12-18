@@ -38,7 +38,7 @@ Iterate on root Vitest suites with `pnpm test -- --since-last-run`, then finish 
 ## Hazards
 
 - The frozen Durable Object, alarm, and SQLite names tested in [`store.test.ts`](src/server/store.test.ts) and [`routes.test.ts`](src/server/http/routes.test.ts) hold live users' data and pending alarms; renaming them strands both.
-- Settle every Ollama request, stopped ones included, before the next one starts. Check the account’s monthly cap before each request.
+- Before another request, settle the previous grant or record a service-paid exception after the [receipt deadline](src/server/inference/router.ts). Check the account’s monthly cap before each request.
 - A plan snapshot never resumes a run: a run cut off by eviction settles as interrupted on the next activation, and plans saved before the machine load from `record.status`.
 - History is append-only; editing a stored message breaks thinking signatures and the prompt cache.
 - The model only proposes library changes: trash, rename, move, restore and subtitle uploads start from browser frames (`apply`, `retry`, `undo`) or from the alarm of a rule the person approved, once per due time, and are never retried automatically. The one write a tool makes is asking put.io for download links.

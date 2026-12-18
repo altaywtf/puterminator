@@ -58,6 +58,7 @@ export type FakePutioOptions = {
   failWrites?: ReadonlyArray<number>;
   failRenames?: ReadonlyArray<number>;
   loseWriteAnswers?: ReadonlyArray<number>;
+  dropWrites?: ReadonlyArray<number>;
   restoreLagListings?: number;
   holdFirstListing?: Promise<void>;
   subtitles?: Readonly<Record<number, ReadonlyArray<{ key: string; language_code: string; source: string; name: string; srt: string }>>>;
@@ -166,6 +167,8 @@ export const makeFakePutio = (opts: FakePutioOptions) => {
     if (url.pathname === "/v2/trash/restore" && !fails && opts.restoreLagListings) lagging.set(target, opts.restoreLagListings);
 
     if (["/v2/files/delete", "/v2/files/rename", "/v2/files/move", "/v2/trash/restore"].includes(url.pathname)) {
+      if (opts.dropWrites?.includes(target)) return json(502, { status: "ERROR" });
+
       if (fails || (url.pathname === "/v2/files/rename" && (opts.failRenames ?? []).includes(target)))
         return json(400, { status: "ERROR", error_type: "LOCKED", status_code: 400 });
 

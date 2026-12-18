@@ -1,5 +1,5 @@
 import { junkFinder, stemOf } from "./audit";
-import { indexSidecars, MAX_CHANGES, nameOf, sidecarsOf } from "../plans/changes";
+import { indexSidecars, MAX_CHANGES, nameOf, pathKey, resolveEntry, sidecarsOf } from "../plans/changes";
 import type { ProposeInput } from "../plans/changes";
 import type { WalkedFile } from "./tree";
 
@@ -56,7 +56,6 @@ export type LayoutResult = {
 const extOf = (name: string) => name.match(/\.([a-z0-9]{2,4})$/i)?.[1]?.toLowerCase() ?? "";
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const pad = (n: number) => String(n).padStart(2, "0");
-const pathKey = (path: string) => path.normalize("NFC").toLowerCase();
 const latestYearAt = (now: number) => new Date(now).getUTCFullYear() + 1;
 
 const showKey = (name: string) =>
@@ -245,9 +244,11 @@ export const resolveScope = (snapshot: ReadonlyArray<WalkedFile>, within: string
   const wanted = normalRoot(within);
 
   if (!wanted) return { scope: "" };
-  const folder = snapshot.find((f) => f.file_type === "FOLDER" && pathKey(f.path) === pathKey(wanted));
+  const resolved = resolveEntry(snapshot, wanted);
 
-  return folder ? { scope: folder.path } : { error: `${wanted} isn't a folder in the snapshot.` };
+  if ("error" in resolved) return resolved;
+
+  return resolved.entry?.file_type === "FOLDER" ? { scope: resolved.entry.path } : { error: `${wanted} isn't a folder in the snapshot.` };
 };
 
 const normalRoot = (path: string) => {
@@ -284,6 +285,7 @@ export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: st
   const years = new Map<string, Set<string>>();
   const shows = new Map<string, string>();
   const occupied = new Map(snapshot.map((f) => [pathKey(f.path), f.id]));
+  const stems = new Map(snapshot.flatMap((f) => f.file_type === "VIDEO" ? [[pathKey(stemOf(f.path)), f.id] as const] : []));
   const sidecars = indexSidecars(snapshot);
 
   const videos = snapshot.flatMap((f) => {
@@ -314,6 +316,12 @@ export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: st
     }
 
     if ((kind === "movies" && media.kind !== "movie") || (kind === "episodes" && media.kind !== "episode")) continue;
+
+    if (f.name.match(ID_TAG)) {
+      skip("the new name would lose a media ID");
+      continue;
+    }
+
     let stem: string;
 
     if (media.kind === "movie") {
@@ -345,11 +353,19 @@ export function planMediaRenames(snapshot: ReadonlyArray<WalkedFile>, within: st
     const group = [f, ...sidecars(f)];
     const names = group.map((g) => stem + g.name.slice(stemOf(f.name).length));
     const targets = names.map((name) => pathKey(`${parentOf(f.path)}/${name}`));
+    const slot = pathKey(`${parentOf(f.path)}/${stem}`);
+
+    if (stems.has(slot) && stems.get(slot) !== f.id) {
+      skip("another video would share the subtitle name");
+      continue;
+    }
 
     if (names.some((name) => encoder.encode(name).length > MAX_NAME_BYTES) || targets.some((target, i) => occupied.has(target) && occupied.get(target) !== group[i]?.id)) {
       skip("video or subtitle name too long or already taken");
       continue;
     }
+
+    targets.push(`stem:${slot}`);
 
     for (const target of targets) {
       if (claimed.has(target)) collisions.add(target);
@@ -380,7 +396,7 @@ export function planLayout(snapshot: ReadonlyArray<WalkedFile>, moviesRoot: stri
   const folderPaths = new Map(snapshot.flatMap((f) => (f.file_type === "FOLDER" ? [[pathKey(f.path), f.path]] : [])));
   const wantedMovies = normalRoot(moviesRoot);
   const wantedShows = normalRoot(showsRoot);
-  const scopeInput = normalRoot(within);
+  const selected = resolveScope(snapshot, within);
 
   const resolve = (path: string) =>
     path
@@ -396,10 +412,10 @@ export function planLayout(snapshot: ReadonlyArray<WalkedFile>, moviesRoot: stri
 
   if (pathKey(wantedMovies) === pathKey(wantedShows)) return { error: "Movies and shows need folders of their own." };
 
-  if (scopeInput && !folderPaths.has(pathKey(scopeInput))) return { error: `${scopeInput} isn't a folder in the snapshot.` };
+  if ("error" in selected) return selected;
   const movies = resolve(wantedMovies);
   const shows = resolve(wantedShows);
-  const scope = scopeInput ? resolve(scopeInput) : "";
+  const scope = selected.scope;
   const junk = junkFinder(snapshot);
   const same = (a: string, b: string) => pathKey(a) === pathKey(b);
   const isUnder = (path: string, root: string) => pathKey(path).startsWith(`${pathKey(root)}/`);
@@ -489,7 +505,7 @@ export function planLayout(snapshot: ReadonlyArray<WalkedFile>, moviesRoot: stri
     ...movieFolders.map((m): [string, string] => [m.title, m.name]),
   ]);
 
-  const videos = allVideos.flatMap((v) => (!scope || isUnder(v.f.path, scope) ? [v.f] : [])).toSorted((a, b) => b.size - a.size || a.path.localeCompare(b.path));
+  const videos = allVideos.flatMap((v) => (!scope || v.f.path.startsWith(`${scope}/`) ? [v.f] : [])).toSorted((a, b) => b.size - a.size || a.path.localeCompare(b.path));
   const plannedEpisodes = new Map<string, Array<{ first: number; last: number }>>();
   const plannedMovies = new Map<string, Array<{ part: number | null; edition: string | null; ext: string }>>();
   const createdMovies = new Map<string, string>();

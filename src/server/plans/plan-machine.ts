@@ -1,4 +1,4 @@
-import { Context, Effect, Match, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 import { createEffectLogic, createSnapshotCodec, setupEffect } from "@xstate/effect";
 import { isUnhandled, transition } from "xstate";
 import type { EventFromLogic, SnapshotFrom } from "xstate";
@@ -40,17 +40,19 @@ const StepEvent = Schema.Struct({
   maybeApplied: Schema.Boolean,
 });
 
-const failUnfinished = (run: Run, error: string): Run => ({
-  ...run,
-  steps: run.steps.map((s) =>
-    Match.value(s.state).pipe(
-      Match.withReturnType<Step>(),
-      Match.when("running", () => ({ ...s, state: "failed", error, maybeApplied: true })),
-      Match.when("queued", () => ({ ...s, state: "failed", error })),
-      Match.orElse(() => s),
-    ),
-  ),
-});
+const failUnfinished = (run: Run, error: string): Run => {
+  const first = run.steps.find((s) => s.state === "running" || s.state === "queued");
+
+  return {
+    ...run,
+    steps: run.steps.map((s): Step => {
+      if (s.state !== "running" && s.state !== "queued") return s;
+      const detail = s === first || error.length <= 80 ? error : "see the first failed step";
+
+      return { ...s, state: "failed", error: detail, ...(s.state === "running" && { maybeApplied: true }) };
+    }),
+  };
+};
 
 const canRetry = (run: Run | null, revision: number) =>
   run !== null && (run.revision ?? 0) === revision && run.steps.some((s) => s.state === "failed");

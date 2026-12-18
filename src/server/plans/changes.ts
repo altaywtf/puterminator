@@ -39,6 +39,16 @@ export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 export const joinPath = (folder: string, name: string) => `${folder.replace(/\/$/, "")}/${name}`;
 export const videoOf = (changeId: string) => changeId.replace(/s\d+$/, "");
+export const pathKey = (path: string) => path.normalize("NFC").toLowerCase();
+
+export const resolveEntry = (snapshot: ReadonlyArray<WalkedFile>, path: string): { error: string } | { entry: WalkedFile | undefined } => {
+  const exact = snapshot.filter((f) => f.path === path);
+  const key = pathKey(path);
+  const matches = exact.length ? exact : snapshot.filter((f) => pathKey(f.path) === key);
+
+  return matches.length > 1 ? { error: `${path} is ambiguous. Use the exact path from the snapshot.` } : { entry: matches[0] };
+};
+
 const badName = (name: string) => name.trim() === "" || name.includes("/") || name.length > 255 || name === "." || name === "..";
 
 /** Every change must name a file in the snapshot, once, and say something valid about it. Errors go back to the model. */
@@ -185,7 +195,7 @@ const subtitlesFor = (
     .flatMap((f, k) => {
       const name = newStem + f.name.slice(stem.length);
 
-      if (taken(joinPath(folder, name), f.id)) return [];
+      if ((c.op === "rename" && name === f.name) || taken(joinPath(folder, name), f.id)) return [];
       seen.add(f.id);
       const id = `${c.id}s${k + 1}`;
       ids[id] = f.id;
@@ -216,6 +226,7 @@ export const sidecarsOf = (snapshot: ReadonlyArray<WalkedFile>, video: WalkedFil
   if (caseRivals.includes(exact)) return [];
 
   return snapshot.filter((f) => {
+    if (f.file_type === "FOLDER" || f.file_type === "VIDEO") return false;
     const name = f.name.toLowerCase();
     const owned = caseRivals.length > 0 ? f.name.startsWith(exact) : name.startsWith(stem);
 
@@ -235,9 +246,11 @@ export const staleChanges = (
   ids: Readonly<Record<string, number>>,
   eitherEnd = false,
   context: ReadonlyArray<Change> = changes,
+  undoing = false,
 ) => {
   const byId = new Map(snapshot.map((f) => [f.id, f]));
   const byPath = new Map(snapshot.map((f) => [f.path.toLowerCase(), f]));
+  const subtitles = new Set<string>();
   const shifts = context.flatMap((m): Array<readonly [string, string]> => (m.op === "move" || m.op === "rename" ? [[m.path, finalPath(m)], [finalPath(m), m.path]] : []));
   const places = (path: string) => [path, ...shifts.flatMap(([from, to]) => reroot(path, from, to))];
 
@@ -248,6 +261,15 @@ export const staleChanges = (
     const inPlace = at(c.path) || (eitherEnd && c.op !== "trash" && at(finalPath(c)));
 
     if (c.op !== "restore" && !inPlace) return [`${c.path} moved or is gone`];
+
+    if (!undoing && videoOf(c.id) !== c.id && f?.file_type === "FOLDER") return [`${c.path} is a folder`];
+
+    if (c.op === "translate") {
+      const target = pathKey(finalPath(c));
+
+      if (subtitles.has(target)) return [`${finalPath(c)} has two sources`];
+      subtitles.add(target);
+    }
 
     if (c.op === "trash" || c.op === "restore") return [];
 
@@ -296,7 +318,7 @@ export const validateTranslation = (
   id: string,
 ): (StoredPlan & { skipped: number }) | { error: string } => {
   if (paths.length === 0) return { error: "Give at least one video or folder." };
-  const byPath = new Map(snapshot.map((f) => [f.path.toLowerCase(), f]));
+  const occupied = new Set(snapshot.map((f) => pathKey(f.path)));
   const changes: Array<Change> = [];
   const ids: Record<string, number> = {};
   const parents: Record<string, number> = {};
@@ -306,14 +328,15 @@ export const validateTranslation = (
   let skipped = 0;
 
   const targetOf = (video: WalkedFile) => subtitleTarget(video, language);
-  const taken = (to: string) => byPath.has(to.toLowerCase()) || targets.has(to.toLowerCase());
+  const taken = (to: string) => occupied.has(pathKey(to)) || targets.has(pathKey(to));
+  let ambiguous = 0;
 
   const add = (video: WalkedFile) => {
     const to = targetOf(video);
     const changeId = `c${changes.length + 1}`;
 
     seenVideos.add(video.id);
-    targets.add(to.toLowerCase());
+    targets.add(pathKey(to));
     ids[changeId] = video.id;
 
     if (video.parent_id != null) parents[changeId] = video.parent_id;
@@ -321,18 +344,33 @@ export const validateTranslation = (
   };
 
   for (const raw of paths.map(cleanPath)) {
-    const entry = byPath.get(raw.toLowerCase());
+    const resolved = resolveEntry(snapshot, raw);
+
+    if ("error" in resolved) return resolved;
+    const { entry } = resolved;
 
     if (entry?.file_type === "FOLDER" || raw === "/") {
-      const prefix = raw === "/" ? "/" : `${raw.toLowerCase()}/`;
-      const videos = snapshot.filter((f) => f.file_type === "VIDEO" && f.path.toLowerCase().startsWith(prefix) && !seenVideos.has(f.id)).toSorted((x, y) => x.path.localeCompare(y.path));
-      const fresh = videos.filter((v) => !taken(targetOf(v)));
+      const prefix = raw === "/" ? "/" : `${entry?.path}/`;
+      const videos = snapshot.filter((f) => f.file_type === "VIDEO" && f.path.startsWith(prefix) && !seenVideos.has(f.id)).toSorted((x, y) => x.path.localeCompare(y.path));
+      const counts = new Map<string, number>();
 
-      skipped += videos.length - fresh.length;
+      for (const video of videos) {
+        const key = pathKey(targetOf(video));
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
 
       if (videos.length === 0) problems.push(`${raw}: no videos in this folder`);
 
-      for (const video of fresh) add(video);
+      for (const video of videos) {
+        const to = targetOf(video);
+
+        if (taken(to)) skipped++;
+        else if (counts.get(pathKey(to)) !== 1) {
+          skipped++;
+          ambiguous++;
+        } else add(video);
+      }
+
       continue;
     }
 
@@ -352,6 +390,8 @@ export const validateTranslation = (
   }
 
   if (problems.length > 0) return { error: `Fix these and propose again: ${problems.slice(0, 10).join("; ")}` };
+
+  if (!changes.length && ambiguous) return { error: "Multiple videos would share one subtitle filename. Choose a specific video." };
 
   if (changes.length === 0) return { error: `Every video there already has a ${title.replace(/ subtitles$/, "")} subtitle.` };
 

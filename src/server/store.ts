@@ -125,6 +125,12 @@ export const makeStore = (sql: Sql) => {
     rejectInference: (reservation: string) => {
       sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ?", reservation);
     },
+    absorbInference: (reservation: string, key: string, at: number) => sql.transaction(() => {
+      if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
+      sql.exec("INSERT INTO secrets (key, value) VALUES (?, json_set(?, '$.absorbedAt', ?))", `inference_absorbed:${key}`, reservation, at);
+
+      return true;
+    }),
     settle: (reservation: string, m: string, tokens: number, key: string) => sql.transaction(() => {
       if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
 

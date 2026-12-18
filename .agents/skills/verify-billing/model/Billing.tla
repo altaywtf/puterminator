@@ -2,12 +2,12 @@
 EXTENDS Naturals
 CONSTANT Fence
 Workers == 1..2
-VARIABLES pending, sdk, calls, charged, evidence, phase, alarms
-vars == <<pending, sdk, calls, charged, evidence, phase, alarms>>
+VARIABLES pending, sdk, calls, charged, evidence, phase, alarms, absorbed
+vars == <<pending, sdk, calls, charged, evidence, phase, alarms, absorbed>>
 
 Init ==
   /\ pending = TRUE /\ sdk = "new" /\ calls = 0
-  /\ charged = 0 /\ evidence = FALSE
+  /\ charged = 0 /\ evidence = FALSE /\ absorbed = FALSE
   /\ phase = [i \in Workers |-> "idle"] /\ alarms = 0
 
 Claim ==
@@ -51,8 +51,14 @@ Evict ==
   /\ phase' = [i \in Workers |-> "idle"]
   /\ UNCHANGED <<pending, calls, charged, sdk, evidence, alarms>>
 
-Next == Claim \/ Dispatch \/ RecoverUnused \/ Identify \/ FinalReceipt \/ Alarm \/ Evict
-        \/ \E i \in Workers : Read(i) \/ Settle(i)
+Absorb ==
+  /\ pending /\ alarms = 3 /\ ~evidence /\ sdk # "unused"
+  /\ pending' = FALSE /\ absorbed' = TRUE
+  /\ UNCHANGED <<sdk, calls, charged, evidence, phase, alarms>>
+
+Next == Absorb \/ (UNCHANGED absorbed /\
+        (Claim \/ Dispatch \/ RecoverUnused \/ Identify \/ FinalReceipt \/ Alarm \/ Evict
+        \/ \E i \in Workers : Read(i) \/ Settle(i)))
 Spec == Init /\ [][Next]_vars
 TypeOK == /\ pending \in BOOLEAN /\ evidence \in BOOLEAN
           /\ calls \in 0..2 /\ alarms \in 0..3 /\ charged \in 0..2
@@ -60,6 +66,7 @@ TypeOK == /\ pending \in BOOLEAN /\ evidence \in BOOLEAN
           /\ sdk \in {"new", "claimed", "unused", "unknown", "identified"}
 NoReplay == calls <= 1
 NoEstimate == ~evidence => charged = 0
-KeepUnknown == (calls = 1 /\ ~evidence) => pending
-SettleOnce == charged = (IF evidence /\ ~pending THEN 1 ELSE 0)
+KeepUnknown == /\ (calls = 1 /\ ~evidence) => (pending \/ absorbed)
+               /\ absorbed => (alarms = 3 /\ ~pending /\ charged = 0)
+SettleOnce == charged = (IF evidence /\ ~pending /\ ~absorbed THEN 1 ELSE 0)
 ====

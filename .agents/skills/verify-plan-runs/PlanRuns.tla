@@ -70,8 +70,8 @@ Undo ==
 
 PrecheckPass ==
   /\ fiber = "precheck"
-  /\ skip' = {i \in Steps : eitherEnd /\ Cur[i] = "queued" /\ CurMaybe[i] /\ lib[i] = Target
-                            /\ (i \in Renames \/ (~Undoing /\ i \in Trash))}
+  /\ skip' = {i \in Steps : eitherEnd /\ Cur[i] = "queued" /\ lib[i] = Target
+                            /\ ((i \in Renames /\ (Undoing \/ CurMaybe[i])) \/ (~Undoing /\ CurMaybe[i] /\ i \in Trash))}
   /\ fiber' = "writing"
   /\ UNCHANGED <<status, step, maybe, ustep, umaybe, lib, inflight, eitherEnd, writes, grants, retries>>
 

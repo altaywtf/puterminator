@@ -19,7 +19,7 @@ import { modelLayer } from "./inference/runner";
 import { inferenceHost, sdkCall } from "./inference/sdk";
 import { SESSION_COOKIE, socketSessions, verifySession } from "./http/session";
 import type { Snapshot } from "./inference/sdk";
-import { fakeGateway, router } from "./inference/router";
+import { fakeGateway, RECEIPT_GRACE_MS, router } from "./inference/router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
 import { makeStore } from "./store";
 import type { Sql } from "./store";
@@ -102,7 +102,7 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       const scheduleRecovery: Effect.Effect<void> = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
 
-        for (const minutes of [1, 5, 30]) {
+        for (const minutes of [1, 5, RECEIPT_GRACE_MS / 60_000]) {
           yield* scheduled(recovery.schedule(String(minutes), { at: now + minutes * 60_000, payload: null }));
         }
       });

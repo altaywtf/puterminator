@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseMedia, planLayout, targetPath } from "./layout";
+import { parseMedia, planLayout, planMediaRenames, resolveScope, targetPath } from "./layout";
+import { isMessyName } from "./audit";
+import { sidecarsOf, validateTranslation } from "../plans/changes";
 import type { LayoutResult } from "./layout";
 import type { WalkedFile } from "./tree";
 
@@ -40,6 +42,39 @@ const library = (...paths: Array<string | [string, Partial<WalkedFile>]>) => {
 
   return all.map((f) => ({ ...f, parent_id: idOf.get(f.path.slice(0, f.path.lastIndexOf("/"))) ?? 0 }));
 };
+
+it("prefers exact folder spelling and refuses ambiguous folded scopes", () => {
+  const files = library("/Movies", "/movies");
+  expect(resolveScope(files, "/movies")).toEqual({ scope: "/movies" });
+  expect(resolveScope(files, "/MOVIES")).toHaveProperty("error");
+});
+
+it("never treats a subtitle-shaped folder as a companion file", () => {
+  const files = library("/Haze.mkv", ["/Haze.en.srt", { file_type: "FOLDER" }]);
+  const video = files.find((f) => f.file_type === "VIDEO");
+
+  if (!video) throw new Error("Missing video");
+  expect(sidecarsOf(files, video)).toEqual([]);
+});
+
+it("skips both cuts sharing a translation destination and respects exact folder scope", () => {
+  const files = library("/Films/Haze.mkv", "/Films/Haze.mp4", "/Films/Alvex.mkv", "/films/Other.mkv");
+  const result = validateTranslation(files, ["/Films"], "tur", "translate", "p");
+
+  if ("error" in result) throw new Error(result.error);
+  expect(result.plan.changes.map((c) => c.path)).toEqual(["/Films/Alvex.mkv"]);
+  expect(result.skipped).toBe(2);
+});
+
+it("protects media IDs and subtitle stems across container formats", () => {
+  const files = library("/Haze.1995.1080p.{tmdb-123}.mkv", "/SomeShow.S01E01.{tvdb-123}.mkv", "/Show.S01E01.720p.mkv", "/Show.S01E01.1080p.mp4", "/Another s01e01.mp4", "/Another.S01E01.720p.mkv");
+  expect(planMediaRenames(files, "", "both", NOW)).toMatchObject({ changes: [] });
+});
+
+it("recognizes the movie planner's clean resolution suffix", () => {
+  expect(isMessyName("Haze 1995 1080p.mkv")).toBe(false);
+  expect(isMessyName("Haze 1080p.mkv")).toBe(true);
+});
 
 const plan = (files: Array<WalkedFile>, movies = "/Movies", shows = "/TV Shows", within = ""): LayoutResult => {
   const out = planLayout(files, movies, shows, within, NOW);

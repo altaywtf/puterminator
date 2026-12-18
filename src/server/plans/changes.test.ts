@@ -23,6 +23,18 @@ describe("undoChanges", () => {
 describe("staleChanges", () => {
   const file = (id: number, path: string): WalkedFile => ({ id, parent_id: 0, name: path.slice(path.lastIndexOf("/") + 1), path, depth: 1, size: 1, file_type: "VIDEO", content_type: null, extension: "mkv", crc32: null, created_at: "", first_accessed_at: null });
 
+  it("stops saved plans with a folder companion or a duplicate subtitle destination before writing", () => {
+    const files = [file(1, "/Film.mkv"), file(2, "/Film.mp4"), { ...file(3, "/Film.en.srt"), file_type: "FOLDER" }];
+    const ids = { c1: 1, c2: 2, c1s1: 3 };
+    expect(staleChanges(files, [
+      { id: "c1s1", op: "rename", path: "/Film.en.srt", to: "Movie.en.srt", bytes: 0 },
+    ], ids)).toHaveLength(1);
+    expect(staleChanges(files, [
+      { id: "c1", op: "translate", path: "/Film.mkv", to: "/Film.tur.srt", bytes: 0 },
+      { id: "c2", op: "translate", path: "/Film.mp4", to: "/Film.tur.srt", bytes: 0 },
+    ], ids)).not.toHaveLength(0);
+  });
+
   it("flags a file that moved and a destination another file took", () => {
     const changes: Run["changes"] = [
       { id: "c1", op: "rename", path: "/a.mkv", to: "x.mkv", bytes: 0 },

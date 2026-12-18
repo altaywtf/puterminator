@@ -1,4 +1,4 @@
-import { Data, Effect, Option, Schedule, Schema, Semaphore } from "effect";
+import { Data, Effect, Option, Result, Schedule, Schema, Semaphore } from "effect";
 import { CREDIT_TOKENS } from "../../shared/contract";
 import { blockedBy } from "./credits";
 import { InferenceFailed, inferenceRun } from "./inference-machine";
@@ -8,6 +8,7 @@ import type { Store } from "../store";
 import type { Snapshot } from "./sdk";
 
 const pending = "inference_pending";
+export const RECEIPT_GRACE_MS = 30 * 60_000;
 const money = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const generation = Schema.String.check(Schema.isPattern(/^gen-[a-zA-Z0-9_-]+$/));
 
@@ -32,6 +33,7 @@ const reservation = Schema.decodeUnknownSync(
       generation: Schema.NullOr(generation),
       prepared: Schema.optionalKey(Schema.Boolean),
       sequence: Schema.optionalKey(Schema.Int),
+      deadline: Schema.optionalKey(Schema.Int),
     }),
   ),
 );
@@ -151,7 +153,11 @@ export const finalCost = (id: string, lookup: Options["lookup"], key?: string, o
   Effect.gen(function* () {
     if (id.startsWith("gen-ollama-")) {
       if (!key || id !== `gen-ollama-${key}` || !ollamaUsage) return yield* new InferenceFailed({ message: "Wrong Ollama grant" });
-      const units = yield* Effect.tryPromise(() => ollamaUsage(key));
+
+      const units = yield* Effect.tryPromise({
+        try: () => ollamaUsage(key),
+        catch: (cause) => new ReceiptPending({ message: "Ollama receipt unavailable", cause }),
+      });
 
       if (units === null) return yield* new ReceiptPending({ message: "Missing Ollama usage" });
 
@@ -196,6 +202,16 @@ export const router = (options: Options) => {
 
   const release = (saved: string) => store.rejectInference(saved);
 
+  const evidence = Effect.fnUntraced(function* (record: ReturnType<typeof reservation>) {
+    const id = record.generation ?? (yield* Effect.tryPromise(() => options.receipt(record.key, record.sequence)));
+
+    if (id === "unused") return null;
+
+    if (!Schema.is(generation)(id)) return yield* new InferenceFailed({ message: "Missing generation" });
+
+    return yield* finalCost(id, options.lookup, record.key, options.ollamaUsage);
+  });
+
   const reconcile = Effect.fnUntraced(function* (key?: string, stopped?: Effect.Effect<never, DOMException>) {
     const saved = store.secret(pending);
 
@@ -205,25 +221,30 @@ export const router = (options: Options) => {
     if (key && key !== record.key) return;
 
     if (record.prepared) return yield* Effect.sync(() => release(saved));
-    const id = record.generation ?? (yield* Effect.tryPromise(() => options.receipt(record.key, record.sequence)));
-
-    if (id === "unused") return yield* Effect.sync(() => release(saved));
-
-    if (!Schema.is(generation)(id)) {
-      yield* Effect.logWarning("inference generation missing");
-
-      return yield* new InferenceFailed({ message: "Missing generation" });
-    }
-
-    const cost = finalCost(id, options.lookup, record.key, options.ollamaUsage).pipe(
-      Effect.tapError((error) => Effect.logWarning(`inference receipt failed: ${error._tag}`)),
-    );
-
-    const tokens = yield* stopped ? Effect.raceFirst(cost, stopped) : cost;
+    const observed = Date.now();
+    const cost = evidence(record);
+    const result = yield* Effect.result(stopped ? Effect.raceFirst(cost, stopped) : cost);
 
     if (store.secret(pending) !== saved) return;
 
-    if (store.settle(saved, record.month, tokens, record.key) && options.settled) yield* Effect.tryPromise(options.settled);
+    if (Result.isFailure(result)) {
+      if (result.failure instanceof DOMException && result.failure.name === "AbortError") return yield* Effect.fail(result.failure);
+
+      if (record.deadline === undefined) {
+        if (options.scheduleRecovery) yield* Effect.tryPromise(options.scheduleRecovery);
+
+        if (store.secret(pending) === saved) store.setSecret(pending, JSON.stringify({ ...record, deadline: observed + RECEIPT_GRACE_MS }));
+      }
+
+      if (record.deadline === undefined || observed < record.deadline) return yield* Effect.fail(result.failure);
+
+      if (!store.absorbInference(saved, record.key, observed)) return;
+      yield* Effect.logWarning("inference usage absorbed after final receipt check");
+    } else if (result.success === null) {
+      release(saved);
+    } else if (!store.settle(saved, record.month, result.success, record.key)) return;
+
+    if (options.settled) yield* Effect.tryPromise(options.settled);
   });
 
   const transport: typeof fetch = async (input, init) => {
@@ -251,9 +272,11 @@ export const router = (options: Options) => {
     let saved = "";
     let sequence = 0;
     let m = "";
+    let deadline = 0;
 
     const reserve = async () => {
       signal.throwIfAborted();
+      deadline = Date.now() + RECEIPT_GRACE_MS;
       await options.scheduleRecovery?.();
       signal.throwIfAborted();
       m = month(Date.now());
@@ -281,7 +304,7 @@ export const router = (options: Options) => {
         signal.throwIfAborted();
       }
 
-      saved = JSON.stringify({ key, month: m, generation: null, sequence });
+      saved = JSON.stringify({ key, month: m, generation: null, sequence, deadline });
       store.setSecret(pending, saved);
       const response = await options.send(key, payload, snapshot, sequence);
 
@@ -300,7 +323,7 @@ export const router = (options: Options) => {
       }
 
       if (store.secret(pending) !== saved) throw new Error("Stale generation");
-      store.setSecret(pending, JSON.stringify({ key, month: m, generation: id, sequence }));
+      store.setSecret(pending, JSON.stringify({ key, month: m, generation: id, sequence, deadline }));
 
       if (!response.ok || !response.body) throw new Error("Inference failed");
       const reader = response.body.getReader();

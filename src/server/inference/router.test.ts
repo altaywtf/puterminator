@@ -119,6 +119,80 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
   return { store, calls, data, boot, start, cancelled };
 };
 
+it("starts a durable grace period on first observation and absorbs only the expired grant", async () => {
+  const { store, start, calls } = fixture();
+  const key = "grant-lost";
+  store.reserveInference(JSON.stringify({ key, month: m, generation: null, sequence: 1 }));
+  const read = vi.fn(async () => null);
+  const recover = () => Effect.runPromise(start(undefined, read).recoverIdle);
+  await expect(recover()).rejects.toThrow("Missing generation");
+  vi.setSystemTime(billingDate + 1_799_999);
+  await expect(recover()).rejects.toThrow("Missing generation");
+  expect(store.secret("inference_pending")).toContain(key);
+  vi.setSystemTime(billingDate + 1_800_000);
+  await recover();
+  await recover();
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(store.secret("inference_pending")).toBeNull();
+  expect(store.secret(`inference_absorbed:${key}`)).toContain(key);
+  expect(store.used(m)).toBe(0);
+  expect(calls).toEqual([]);
+  expect(await (await start().fetch(request())).text()).toBe("stream");
+  await vi.waitFor(() => expect(store.used(m)).toBe(1000));
+});
+
+it("gives legacy generations a full recovery window without requiring the retired provider", async () => {
+  const store = makeStore(memorySql());
+  const scheduleRecovery = vi.fn(async () => {});
+  const send = vi.fn(async () => new Response());
+
+  const boot = () => router({
+    store, cap: 1000, background: () => {}, send, scheduleRecovery, receipt: async () => null, cancel: async () => {},
+  });
+
+  store.reserveInference(JSON.stringify({ key: "legacy", month: m, generation: "gen-legacy" }));
+  await expect(Effect.runPromise(boot().recoverIdle)).rejects.toThrow("Legacy generation requires receipt review");
+  expect(scheduleRecovery).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(billingDate + 1_800_000);
+  await Effect.runPromise(boot().recoverIdle);
+  expect(store.secret("inference_pending")).toBeNull();
+  expect(store.secret("inference_absorbed:legacy")).toContain("gen-legacy");
+  expect(store.used(m)).toBe(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("absorbs an expired Ollama stream after the last check and ignores late evidence", async () => {
+  const { store, start, calls } = fixture();
+  const key = "grant-stream";
+  const saved = JSON.stringify({ key, month: m, generation: `gen-ollama-${key}`, deadline: billingDate });
+  store.reserveInference(saved);
+  const usage = vi.fn<() => Promise<number | null>>(async () => null);
+  const recovery = start(undefined, undefined, usage).recoverIdle;
+  await Effect.runPromise(Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(recovery);
+    yield* TestClock.adjust(10_250);
+    yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(TestClock.layer())));
+  expect(usage).toHaveBeenCalledTimes(6);
+  expect(store.secret("inference_pending")).toBeNull();
+  expect(store.secret(`inference_absorbed:${key}`)).toContain(key);
+  usage.mockResolvedValue(1500);
+  await Effect.runPromise(recovery);
+  expect(store.settle(saved, m, 1500, key)).toBe(false);
+  expect(store.used(m)).toBe(0);
+  expect(calls).toEqual([]);
+});
+
+it("settles final Ollama usage at the deadline before treating a grant as lost", async () => {
+  const { store, start } = fixture();
+  const key = "grant-last";
+  store.reserveInference(JSON.stringify({ key, month: m, generation: `gen-ollama-${key}`, deadline: billingDate }));
+  const usage = vi.fn(async () => 17);
+  await Effect.runPromise(start(undefined, undefined, usage).reconcile);
+  expect(store.used(m)).toBe(17);
+  expect(store.secret(`inference_absorbed:${key}`)).toBeNull();
+});
+
 it("recovers only the matching Ollama charge after eviction, without an OpenRouter lookup", async () => {
   const lookup = vi.fn(async () => Response.json({}));
   const { store, start } = fixture(undefined, lookup);
@@ -293,7 +367,7 @@ it("preserves an unknown dispatch through deletion and rollover without restorin
   }).recoverIdle;
 
   await expect(Effect.runPromise(reconcile)).rejects.toThrow("Missing generation");
-  expect(restored.secret("inference_pending")).toEqual(saved);
+  expect(restored.secret("inference_pending")).toEqual(JSON.stringify({ key: "lost", month: prior, generation: null, sequence: 1, deadline: billingDate + 1_800_000 }));
   generation = "gen-recovered";
   await Effect.runPromise(reconcile);
   await Effect.runPromise(reconcile);

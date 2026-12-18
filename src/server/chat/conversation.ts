@@ -225,7 +225,7 @@ const isReplayHistory = Schema.is(Schema.mutable(Schema.Array(Schema.Struct({
   content: Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]),
 }))));
 
-const USAGE_PENDING = "can't check credits right now. try again in a minute.";
+const USAGE_PENDING = "still checking usage for your last request. this can take up to 30 minutes.";
 const BROKE = "something broke on my side. try again in a moment.";
 const DECLINED = "the model won't answer that one. try asking another way.";
 const CAPPED = `hit my ${MAX_STEPS}-step limit. say keep going and i'll pick up from here.`;
@@ -664,7 +664,7 @@ export const makeAgent = (deps: AgentDeps) =>
           );
 
           const queuedIds = new Set(queued.flatMap((s) => (trashed.has(s.change) ? [] : [s.change])));
-          const stale = staleChanges(listed, run.changes.filter((c) => queuedIds.has(c.id)), first.ids, eitherEnd, run.changes);
+          const stale = staleChanges(listed, run.changes.filter((c) => queuedIds.has(c.id)), first.ids, eitherEnd, run.changes, undoing);
 
           if (stale.length > 0) return yield* finish(`the library changed since this plan (${stale[0]}); ${changed}`);
           const folders = folderIds(listed, folder.id, original);
@@ -721,7 +721,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (change.op === "translate") continue;
 
-            if (trashed.has(step.change) || (eitherEnd && step.maybeApplied && change.op === "rename" && present.get(fileId) === change.to)) {
+            if (trashed.has(step.change) || (eitherEnd && (undoing || step.maybeApplied) && change.op === "rename" && present.get(fileId) === change.to)) {
               yield* setStep(step.change, "done");
               continue;
             }

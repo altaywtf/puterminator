@@ -25,9 +25,8 @@ flowchart LR
 
 Each user gets `MONTHLY_CREDITS` a month ([`config.ts`](../src/server/config.ts)); 1 credit is 1 cent of model cost.
 
-- Before each request, [`router.ts`](../src/server/inference/router.ts) reserves a grant for that account. Missing final usage blocks further inference for that user.
-- Require [final stream usage](../src/server/inference/ollama.ts) matched to the grant. Aggregate quota changes cannot settle a request. Older provider generations require manual receipt review.
-- If [recovery](../src/server/agent.ts) leaves a hold unresolved, match the pending grant and sequence to the SDK dispatch record. Release only on proof the grant was unused or the provider definitively rejected it. Preserve the original billing month. If the generation ID is missing, request provider evidence. Keep the hold until verified. Never replay the request, charge the hold amount, or clear pending storage by hand.
+- [`router.ts`](../src/server/inference/router.ts) reserves one grant per account. Charge only [final usage](../src/server/inference/ollama.ts) matched to the grant, in its original month. Release unused or definitively rejected grants.
+- [Recovery](../src/server/agent.ts) blocks further inference until the grant settles or the service absorbs it. After 30 minutes, check once more. If evidence is still missing, atomically replace the hold with `inference_absorbed:<grant>` and charge nothing. Older grants start their grace period on first observation. Never replay, estimate usage, charge a late receipt for an absorbed grant or clear a hold by hand.
 - An operator-approved exception in `inference_review` retains the grant, sequence, month and generation across deletion. New turns use separate grants. A 499 or a missing receipt cannot establish the final charge.
 - Use `INFERENCE_PAUSED=true` to stop imports and requests during recovery. Redeploy a revision that registers `inference-recovery` and can erase SDK history. Earlier revisions can strand alarms or leave data behind.
 - [`credits.ts`](../src/server/inference/credits.ts) blocks an account at its cap until the next UTC month. Provider limits leave the account balance unchanged.
