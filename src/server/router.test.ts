@@ -93,7 +93,7 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
   const cancelled: Array<string> = [];
   const data = { is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: "stop" };
 
-  const boot = (budget = 1e9, receipt: (key: string) => Promise<string | null> = async () => null) =>
+  const start = (budget = 1e9, receipt: (key: string) => Promise<string | null> = async () => null) =>
     router({
       store: makeStore(sql),
       budget,
@@ -119,9 +119,11 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
       cancel: async (id) => {
         cancelled.push(id);
       },
-    }).fetch;
+    });
 
-  return { store, calls, checks, data, boot, cancelled };
+  const boot = (...args: Parameters<typeof start>) => start(...args).fetch;
+
+  return { store, calls, checks, data, boot, start, cancelled };
 };
 
 it.each([400, 401, 402, 403, 404, 429])("releases a rejected request (%i) without replay", async (status) => {
@@ -366,7 +368,7 @@ it("retains a deletion fence until the matching SDK erasure completes", () => {
 });
 
 it("keeps unresolved charges across cancellation, erasure and eviction, then pays once", async () => {
-  const { store, calls, data, boot, cancelled } = fixture();
+  const { store, calls, data, boot, start, cancelled } = fixture();
   data.finish_reason = "";
   const abort = new AbortController();
   const response = await boot()(request(abort.signal));
@@ -375,16 +377,16 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
   expect(cancelled).toEqual(calls);
   store.deleteUserData(m);
   store.setToken("return");
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: billingDate });
 
-  try {
-    const pending = expect(boot()(request())).rejects.toThrow("Unresolved usage");
-    await vi.advanceTimersByTimeAsync(18_000);
-    await pending;
-  } finally {
-    vi.useRealTimers();
-    vi.setSystemTime(billingDate);
-  }
+  const unresolved = Effect.gen(function* () {
+    const pending = yield* Effect.forkChild(Effect.flip(start().reconcile));
+    yield* TestClock.adjust(10_250);
+
+    return yield* Fiber.join(pending);
+  }).pipe(Effect.provide(TestClock.layer()));
+
+  expect((await Effect.runPromise(unresolved)).message).toBe("Unresolved usage");
+  expect(store.secret("inference_pending")).not.toBeNull();
 
   data.cancelled = true;
   data.is_byok = false;
