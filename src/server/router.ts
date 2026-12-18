@@ -1,8 +1,8 @@
-import { Effect, Option, Predicate, Redacted, Schema, Semaphore } from "effect";
+import { Data, Effect, Option, Predicate, Redacted, Schedule, Schema, Semaphore } from "effect";
 import type { AppConfig } from "./config";
 import { CREDIT_TOKENS } from "../shared/contract";
 import { blockedBy } from "./credits";
-import { inferenceRun } from "./inference-machine";
+import { InferenceFailed, inferenceRun } from "./inference-machine";
 import { month } from "./store";
 import type { PoolHold, Store } from "./store";
 import type { Snapshot } from "./sdk";
@@ -149,6 +149,41 @@ type Options = {
   readonly cancel: (key: string) => Promise<void>;
 };
 
+class ReceiptPending extends Data.TaggedError("ReceiptPending")<{ message: string; cause?: unknown }> {}
+
+const failed = (cause: unknown) => new InferenceFailed({ message: cause instanceof Error ? cause.message : "Inference failed", cause });
+
+const delays = [150, 600, 1500, 3000, 5000];
+
+const retryReceipt = Schedule.recurs(delays.length).pipe(
+  Schedule.addDelay(({ attempt }) => Effect.succeed(delays[attempt - 1] ?? 0)),
+);
+
+export const finalCost = (id: string, lookup: Options["lookup"]) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: (signal) => lookup(id, signal),
+      catch: (cause) => new ReceiptPending({ message: "Unresolved usage", cause }),
+    });
+
+    if ([404, 429, 502, 503, 504].includes(response.status)) return yield* new ReceiptPending({ message: "Unresolved usage" });
+
+    if (!response.ok) return yield* new InferenceFailed({ message: "Generation unavailable" });
+    const { data } = yield* Effect.tryPromise(async () => receipt(await response.json()));
+
+    if (data.id !== id) return yield* new InferenceFailed({ message: "Wrong generation" });
+
+    if ((!data.cancelled && !data.finish_reason) || data.upstream_inference_cost === null) return yield* new ReceiptPending({ message: "Unresolved usage" });
+    const tokens = Math.ceil((data.total_cost + data.upstream_inference_cost) * 100 * CREDIT_TOKENS);
+
+    if (!Number.isSafeInteger(tokens)) return yield* new InferenceFailed({ message: "Invalid cost" });
+
+    return tokens;
+  }).pipe(
+    Effect.retry({ schedule: retryReceipt, while: (error) => error instanceof ReceiptPending }),
+    Effect.timeout(18_000),
+  );
+
 export const router = (options: Options) => {
   const { store } = options;
   const lock = Semaphore.makeUnsafe(1);
@@ -163,57 +198,28 @@ export const router = (options: Options) => {
     store.rejectInference(unused);
   };
 
-  const finalCost = async (id: string, signal: AbortSignal) => {
-    for (const delay of [0, 150, 600, 1500, 3000, 5000]) {
-      signal.throwIfAborted();
-
-      if (delay) await Effect.runPromise(Effect.sleep(delay), { signal });
-
-      const response = await options.lookup(id, signal).catch((cause: unknown) => {
-        if (signal.aborted || delay === 5000) throw cause;
-
-        return null;
-      });
-
-      if (!response || [404, 429, 502, 503, 504].includes(response.status)) continue;
-
-      if (!response.ok) throw new Error("Generation unavailable");
-      const { data } = receipt(await response.json());
-
-      if (data.id !== id) throw new Error("Wrong generation");
-
-      if ((!data.cancelled && !data.finish_reason) || data.upstream_inference_cost === null) continue;
-      const tokens = Math.ceil((data.total_cost + data.upstream_inference_cost) * 100 * CREDIT_TOKENS);
-
-      if (!Number.isSafeInteger(tokens)) throw new Error("Invalid cost");
-
-      return tokens;
-    }
-
-    throw new Error("Unresolved usage");
-  };
-
-  const reconcile = async (key?: string, signal = AbortSignal.timeout(18_000)) => {
+  const reconcile = Effect.fnUntraced(function* (key?: string, stopped?: Effect.Effect<never, DOMException>) {
     const saved = store.secret(pending);
 
     if (saved === null) return;
-    const record = reservation(saved);
+    const record = yield* Effect.try(() => reservation(saved));
 
     if (key && key !== record.key) return;
 
-    if (record.prepared) return release(saved);
-    const id = record.generation ?? (await options.receipt(record.key, record.sequence));
+    if (record.prepared) return yield* Effect.tryPromise(() => release(saved));
+    const id = record.generation ?? (yield* Effect.tryPromise(() => options.receipt(record.key, record.sequence)));
 
-    if (id === "unused") return release(saved);
+    if (id === "unused") return yield* Effect.tryPromise(() => release(saved));
 
-    if (!Schema.is(generation)(id)) throw new Error("Missing generation");
-    const tokens = await finalCost(id, signal);
+    if (!Schema.is(generation)(id)) return yield* new InferenceFailed({ message: "Missing generation" });
+    const cost = finalCost(id, options.lookup);
+    const tokens = yield* stopped ? Effect.raceFirst(cost, stopped) : cost;
 
     if (store.secret(pending) !== saved) return;
-    await options.pool(record.month, store.used(record.month) + tokens, { key: record.key, amount: 0 });
+    yield* Effect.tryPromise(() => options.pool(record.month, store.used(record.month) + tokens, { key: record.key, amount: 0 }));
 
-    if (store.settle(saved, record.month, tokens)) await options.settled?.();
-  };
+    if (store.settle(saved, record.month, tokens) && options.settled) yield* Effect.tryPromise(options.settled);
+  });
 
   const transport: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -280,17 +286,24 @@ export const router = (options: Options) => {
 
       if (await rejected(response)) {
         await release(saved);
-        throw new Error("Inference rejected");
+        reply.resolve(response);
+
+        return;
       }
 
       const id = await generationID(response);
 
+      if (signal.aborted) {
+        void response.body?.cancel().catch(() => undefined);
+        signal.throwIfAborted();
+      }
+
       if (store.secret(pending) !== saved) throw new Error("Stale generation");
       store.setSecret(pending, JSON.stringify({ key, month: m, generation: id, sequence }));
-      signal.throwIfAborted();
 
       if (!response.ok || !response.body) throw new Error("Inference failed");
       const reader = response.body.getReader();
+      signal.addEventListener("abort", () => void reader.cancel().catch(() => undefined), { once: true });
 
       reply.resolve(
         new Response(
@@ -324,19 +337,28 @@ export const router = (options: Options) => {
       await end.promise;
     };
 
-    const run = inferenceRun(() => reconcile(undefined, signal), {
+    const stopped = Effect.callback<never, DOMException>((resume) => {
+      const abort = () => resume(Effect.fail(new DOMException("Inference stopped", "AbortError")));
+
+      if (signal.aborted) return abort();
+      signal.addEventListener("abort", abort, { once: true });
+
+      return Effect.sync(() => signal.removeEventListener("abort", abort));
+    });
+
+    const run = inferenceRun(reconcile(undefined, stopped), {
       signal,
-      reserve,
-      dispatch,
-      cancel: async () => {
+      reserve: Effect.tryPromise({ try: reserve, catch: failed }),
+      dispatch: Effect.tryPromise({ try: dispatch, catch: failed }),
+      cancel: Effect.tryPromise(async () => {
         const error = new DOMException("Inference stopped", "AbortError");
         reply.reject(error);
         stream?.error(error);
         stream = undefined;
         end.resolve();
         await options.cancel(key);
-      },
-      settle: () => reconcile(key),
+      }),
+      settle: reconcile(key),
     });
 
     options.background(
@@ -349,5 +371,5 @@ export const router = (options: Options) => {
     return reply.promise;
   };
 
-  return { fetch: transport, reconcile: () => Effect.runPromise(lock.withPermits(1)(inferenceRun(reconcile))) };
+  return { fetch: transport, reconcile: lock.withPermits(1)(inferenceRun(reconcile())) };
 };

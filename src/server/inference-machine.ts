@@ -1,9 +1,9 @@
 import { createEffectActor, createEffectLogic, setupEffect, waitFor } from "@xstate/effect";
 import { Data, Effect, Schema } from "effect";
 
-class InferenceFailed extends Data.TaggedError("InferenceFailed")<{ message: string; cause: unknown }> {}
+export class InferenceFailed extends Data.TaggedError("InferenceFailed")<{ message: string; cause?: unknown }> {}
 
-type Step = () => Promise<void>;
+type Step = Effect.Effect<void, Error>;
 
 export const inferenceRun = (recover: Step, request?: {
   readonly signal: AbortSignal;
@@ -15,14 +15,13 @@ export const inferenceRun = (recover: Step, request?: {
   let failure: InferenceFailed | undefined;
 
   const actor = (step?: Step) => createEffectLogic({
-    effect: () => Effect.tryPromise({
-      try: async () => { await step?.(); },
-      catch: (cause) => {
+    effect: () => (step ?? Effect.void).pipe(
+      Effect.mapError((cause) => {
         failure ??= new InferenceFailed({ message: cause instanceof Error ? cause.message : "Inference failed", cause });
 
         return failure;
-      },
-    }),
+      }),
+    ),
   });
 
   const machine = setupEffect({

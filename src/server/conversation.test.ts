@@ -8,6 +8,7 @@ import type { AgentDeps } from "./conversation";
 import { makeOpenSubtitles } from "./opensubtitles";
 import { makeTmdb } from "./tmdb";
 import { modelLayer } from "./runner";
+import { router } from "./router";
 import { makeStore, month } from "./store";
 import type { StoredRecord } from "./store";
 import { makeFakeAnthropic, refusalTurn, textTurn, toolUseTurn } from "./testing/fake-anthropic";
@@ -37,6 +38,7 @@ const frame = (event: ClientEvent) => JSON.stringify(event);
 const send = (text: string) => frame({ type: "send", text, folder: { id: 0, name: "Your Files" } });
 
 type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
+  routed?: boolean;
   cap?: number;
   budget?: number;
   pool?: AgentDeps["pool"];
@@ -50,7 +52,7 @@ type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
 };
 
 const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
-  const { cap, budget, pool, unlimited, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
+  const { routed, cap, budget, pool, unlimited, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
   const sql = memorySql();
   const store = makeStore(sql);
   const poolStore = makeStore(memorySql());
@@ -67,6 +69,18 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
   const wakes = new Map<string, number>();
   let disconnects = 0;
 
+  const transport = routed && router({
+    store,
+    budget: (budget ?? 1_000_000) * CREDIT_TOKENS,
+    cap: () => cap ?? 1_000_000,
+    pool: async (m, tokens, hold) => poolStore.poolReport(m, "putio-1", tokens, hold),
+    send: async (_key, body) => anthropic.fetch("https://fixture.invalid", { body }),
+    receipt: async () => null,
+    lookup: async (id) => Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: false, finish_reason: "stop" } }),
+    cancel: async () => {},
+    background: (job) => turns.push(Effect.runPromiseExit(Effect.promise(() => job))),
+  });
+
   const deps: AgentDeps = {
       store,
       model: "claude-sonnet-5-5",
@@ -74,7 +88,8 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       poolBudgetCredits: budget ?? 1_000_000,
       pool: pool ?? ((m, tokens) => Effect.sync(() => poolStore.poolReport(m, "putio-1", tokens))),
       unlimitedUsers: unlimited ?? [],
-      modelClient: modelLayer(anthropic.fetch),
+      modelClient: modelLayer(transport ? transport.fetch : anthropic.fetch),
+      ...(transport && { inference: { reconcile: transport.reconcile, erase: () => Effect.void } }),
       putioFetch: putio.fetch,
       openSubtitles: online ? makeOpenSubtitles({ apiKey: Redacted.make("os-key"), username: "altay", password: Redacted.make("pw") }, opensubtitles.fetch) : null,
       tmdb: tmdb ? makeTmdb(Redacted.make("tmdb-token"), movieDb.fetch) : null,
@@ -126,7 +141,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
     return result?.type === "tool_result" ? String(result.content) : "";
   };
 
-  return { sql, store, agent, anthropic, putio, opensubtitles, movieDb, events, settle, receive, restart: boot, toolOutput, jobs, wakes, disconnects: () => disconnects };
+  return { sql, store, poolStore, agent, anthropic, putio, opensubtitles, movieDb, events, settle, receive, restart: boot, toolOutput, jobs, wakes, disconnects: () => disconnects };
 };
 
 const tool = (id: string, name: string, input = "{}", usage = { input: 10, output: 5 }): Reply => ({ kind: "sse", events: toolUseTurn({ id, name, inputJsonChunks: [input] }, usage) });
@@ -379,10 +394,29 @@ describe("a turn", () => {
     expect(JSON.stringify(t.store.history().at(-1)?.content)).toMatch(/out of credits until [a-z]{3} 1\./);
   });
 
-  it("says the user is out of credits when Anthropic refuses for the workspace spend limit", async () => {
-    const t = await setup([{ kind: "error", status: 400, message: "You have reached your specified workspace API usage limits. You will regain access on 2026-12-01 at 00:00 UTC." }]);
+  it("settles a prior hold before it can block the next turn on the same activation", async () => {
+    const t = await setup([{ kind: "error", status: 429, message: "slow down" }], { budget: 100, routed: true });
+    const m = month(Date.now());
+    t.store.reserveInference(JSON.stringify({ month: m, key: "prior", generation: "gen-prior" }));
+    t.poolStore.poolReport(m, "putio-1", 0, { key: "prior", amount: 100 * CREDIT_TOKENS });
     await t.receive(send("hi"));
-    expect(t.events.filter((e) => e.type === "error").map((e) => e.message)).toEqual([expect.stringMatching(/^out of credits until [a-z]{3} 1\.$/)]);
+    expect(t.store.used(m)).toBe(1000);
+    expect(t.anthropic.requests).toHaveLength(1);
+    expect(t.poolStore.poolReport(m, "other", 0)).toBe(1000);
+  });
+
+  it.each([
+    [400, "You have reached your specified workspace API usage limits.", /^out of credits until [a-z]{3} 1\.$/],
+    [402, "Insufficient credits", /^out of credits until [a-z]{3} 1\.$/],
+    [429, "slow down", /^the model is busy\. try again in a minute\.$/],
+  ] as const)("explains routed provider rejection %i and releases its hold", async (status, message, expected) => {
+    const t = await setup([{ kind: "error", status, message }], { routed: true });
+    await t.receive(send("hi"));
+    expect(t.events.filter((e) => e.type === "error").map((e) => e.message)).toEqual([expect.stringMatching(expected)]);
+    expect(t.anthropic.requests).toHaveLength(1);
+    expect(t.store.secret("inference_pending")).toBeNull();
+    expect(t.store.used(month(Date.now()))).toBe(0);
+    expect(t.poolStore.poolReport(month(Date.now()), "other", 0)).toBe(0);
   });
 
   it("charges a stopped turn for the text it streamed, before the stop returns", async () => {

@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 
 export const getJson = (path: string) =>
-  Effect.tryPromise(async () => {
-    const response = await fetch(path, { headers: { accept: "application/json" } });
+  Effect.tryPromise(async (signal) => {
+    const response = await fetch(path, { signal, headers: { accept: "application/json" } });
 
     if (!response.ok) throw new Error(`${path} returned ${response.status}`);
 

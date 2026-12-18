@@ -100,7 +100,7 @@ export const makeStore = (sql: Sql) => {
     deleteUserData: (keepMonth: string, eraseGeneration?: number) =>
       sql.transaction(() => {
         for (const table of ["messages", "archived_messages", "files", "file_mime", "plans", "rules", "cf_agents_state", "feedback_sent"]) sql.exec(`DELETE FROM ${table}`);
-        sql.exec("DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending')");
+        sql.exec("DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending', 'inference_sequence')");
 
         if (eraseGeneration !== undefined) {
           sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('inference_erase', ?), ('session_gen', ?)", String(eraseGeneration), String(eraseGeneration));

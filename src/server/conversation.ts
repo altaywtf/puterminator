@@ -236,7 +236,10 @@ export interface AgentDeps {
   readonly pool: (month: string, tokens: number) => Effect.Effect<number, PoolUnavailable>;
   readonly unlimitedUsers?: ReadonlyArray<string>;
   readonly modelClient: Layer.Layer<ModelClient>;
-  readonly inference?: { readonly erase: (generation: number) => Effect.Effect<void> };
+  readonly inference?: {
+    readonly erase: (generation: number) => Effect.Effect<void>;
+    readonly reconcile: Effect.Effect<void, Error>;
+  };
   /** Sends to every open socket. */
   readonly broadcast: (event: ServerEvent) => void;
   /** Closes every open socket. */
@@ -348,6 +351,20 @@ export const makeAgent = (deps: AgentDeps) =>
       );
 
       poolTotal = Option.getOrNull(total);
+    });
+
+    const checkCredits = Effect.gen(function* () {
+      if (deps.inference && store.secret("inference_pending")) {
+        const recovered = yield* Effect.result(deps.inference.reconcile);
+
+        if (Result.isFailure(recovered)) {
+          poolTotal = null;
+
+          return;
+        }
+      }
+
+      yield* syncPool;
     });
 
     const pushPool: Effect.Effect<void> = Effect.gen(function* () {
@@ -705,7 +722,7 @@ export const makeAgent = (deps: AgentDeps) =>
               yield* setStep(step.change, "done");
             });
 
-          if (queued.some((step) => changeOf.get(step.change)?.op === "translate")) yield* syncPool;
+          if (queued.some((step) => changeOf.get(step.change)?.op === "translate")) yield* checkCredits;
           yield* Effect.forEach(queued, translate, { concurrency: PARALLEL_TRANSLATIONS, discard: true });
 
           const failedVideos = new Set<string>();
@@ -1373,7 +1390,7 @@ export const makeAgent = (deps: AgentDeps) =>
             const out = validateTranslation(all.success, paths, language, `${LANGUAGES[language].toLowerCase()} subtitles`, newId());
 
             if ("error" in out) return JSON.stringify(out);
-            yield* syncPool;
+            yield* checkCredits;
             const spend = spendFor(month(yield* Clock.currentTimeMillis));
 
             const checks = yield* Effect.forEach(
@@ -1527,7 +1544,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const converse = (text: string, messages: Array<MessageParam>) =>
       Effect.gen(function* () {
-        yield* syncPool;
+        yield* checkCredits;
         const credits = yield* refreshCredits;
         const lastAudit = state.lastAudit;
         const now = yield* Clock.currentTimeMillis;
@@ -1672,7 +1689,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     return {
       state: () => state,
-      refreshCredits: refreshCredits.pipe(Effect.asVoid),
+      refreshCredits: syncPool.pipe(Effect.andThen(refreshCredits), Effect.asVoid),
       connected: () => deps.background("refresh", refreshStaleSnapshot),
       greeting: (): Array<ServerEvent> => {
         const lib = library();

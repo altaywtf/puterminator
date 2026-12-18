@@ -1,9 +1,64 @@
-import { expect, it, vi } from "vitest";
-import { router } from "./router";
+import { assert, it } from "@effect/vitest";
+import { Clock, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { expect, vi } from "vitest";
+import { finalCost, router } from "./router";
 import { makeStore, month } from "./store";
 import { memorySql } from "./testing/sqlite";
 
 const m = month(Date.now());
+
+it.effect("retries only receipt reads at bounded intervals until the BYOK cost is final", () =>
+  Effect.gen(function* () {
+    const times: Array<number> = [];
+    const now = yield* Clock.Clock;
+
+    const cost = finalCost("gen-test", async (id) => {
+      times.push(now.currentTimeMillisUnsafe());
+
+      if (times.length === 1) return new Response(null, { status: 404 });
+
+      return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: times.length < 6 ? null : 0.002, cancelled: null, finish_reason: "stop" } });
+    });
+
+    const fiber = yield* Effect.forkChild(cost);
+    yield* TestClock.adjust(10_250);
+    assert.strictEqual(yield* Fiber.join(fiber), 1000);
+    assert.deepStrictEqual(times, [0, 150, 750, 2250, 5250, 10_250]);
+  }),
+);
+
+it.effect("aborts a stalled receipt lookup at the deadline", () =>
+  Effect.gen(function* () {
+    let aborted = 0;
+
+    const fiber = yield* Effect.forkChild(finalCost("gen-stalled", (_id, signal) =>
+      new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted++;
+          reject(new Error("stopped"));
+        });
+      }),
+    ).pipe(Effect.flip));
+
+    yield* TestClock.adjust(17_999);
+    assert.strictEqual(aborted, 0);
+    yield* TestClock.adjust(1);
+    assert.strictEqual((yield* Fiber.join(fiber)).name, "TimeoutError");
+    assert.strictEqual(aborted, 1);
+  }),
+);
+
+it.effect("rejects a mismatched generation immediately", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(finalCost("gen-test", async () =>
+      Response.json({ data: { id: "gen-other", is_byok: true, total_cost: 0, upstream_inference_cost: 0, cancelled: false, finish_reason: "stop" } }),
+    ));
+
+    assert.strictEqual(error.message, "Wrong generation");
+    assert.strictEqual(yield* Clock.currentTimeMillis, 0);
+  }),
+);
 
 const request = (signal?: AbortSignal) =>
   new Request("https://openrouter.ai/api/v1/messages", {
@@ -55,9 +110,9 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
 
 it.each([400, 401, 402, 403, 404, 429])("releases a rejected request (%i) without replay", async (status) => {
   const { store, calls, boot } = fixture(() => new Response(null, { status }));
-  await expect(boot()(request())).rejects.toThrow("Inference rejected");
+  expect((await boot()(request())).status).toBe(status);
   expect(store.secret("inference_pending")).toBeNull();
-  await expect(boot()(request())).rejects.toThrow("Inference rejected");
+  expect((await boot()(request())).status).toBe(status);
   expect(calls).toHaveLength(2);
   expect(store.used(m)).toBe(0);
 });
@@ -144,6 +199,39 @@ it("settles a cancellation before headers from durable dispatch evidence", async
   expect(calls).toHaveLength(1);
 });
 
+it("settles once when stopped headers arrive during receipt lookup", async () => {
+  const started = Promise.withResolvers<void>();
+  const headers = Promise.withResolvers<Response>();
+  const looking = Promise.withResolvers<void>();
+  const cost = Promise.withResolvers<Response>();
+
+  const { boot, store, calls, data } = fixture(() => {
+    started.resolve();
+
+    return headers.promise;
+  }, () => {
+    looking.resolve();
+
+    return cost.promise;
+  });
+
+  const abort = new AbortController();
+  const run = boot(1000, async () => "gen-stopped");
+  const stopped = expect(run(request(abort.signal))).rejects.toThrow("Inference stopped");
+  await started.promise;
+  abort.abort();
+  await stopped;
+  await looking.promise;
+  headers.resolve(new Response("late", { headers: { "x-generation-id": "gen-stopped" } }));
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  cost.resolve(Response.json({ data: { ...data, id: "gen-stopped", cancelled: true } }));
+  await vi.waitFor(() => expect(store.used(m)).toBe(1000));
+  expect(store.secret("inference_pending")).toBeNull();
+  expect(calls).toHaveLength(1);
+});
+
 it("keeps uncertain gateway errors reserved", async () => {
   const { calls, boot } = fixture(() => new Response(null, { status: 502 }));
   await expect(boot()(request())).rejects.toThrow("Missing generation");
@@ -153,7 +241,7 @@ it("keeps uncertain gateway errors reserved", async () => {
 
 it("releases only a confirmed routing failure on 503", async () => {
   const offline = fixture(() => Response.json({ error: { code: 503, message: "No providers available for this model" } }, { status: 503 }));
-  await expect(offline.boot()(request())).rejects.toThrow("Inference rejected");
+  expect((await offline.boot()(request())).status).toBe(503);
   expect(offline.store.secret("inference_pending")).toBeNull();
   const uncertain = fixture(() => Response.json({ error: { code: 503, message: "Service unavailable" } }, { status: 503 }));
   await expect(uncertain.boot()(request())).rejects.toThrow("Missing generation");
@@ -183,6 +271,15 @@ it("keeps a headerless SSE stream intact and fails closed when the generation is
   expect(lost.calls).toHaveLength(1);
   await expect(lost.boot(1000, async (key) => (key === lost.calls[0] ? "gen-recovered" : null))(request())).rejects.toThrow("Model unavailable");
   expect(lost.store.used(m)).toBe(1000);
+});
+
+it("keeps dispatch numbers ahead of an unresolved grant recovered after erasure", () => {
+  const store = makeStore(memorySql());
+  const previous = store.reserveInference("before");
+  store.deleteUserData(m, 2);
+  store.finishErasure(2);
+  store.rejectInference("before");
+  expect(store.reserveInference("after")).toBeGreaterThan(previous);
 });
 
 it("retains a deletion fence until the matching SDK erasure completes", () => {

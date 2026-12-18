@@ -1,17 +1,26 @@
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
 import { Plugin } from "@opencode/plugin";
 import { DurableObject } from "cloudflare:workers";
-import { inferenceHost } from "../../src/server/sdk.ts";
+import { Effect } from "effect";
+import { inferenceHost, sdkCall } from "../../src/server/sdk.ts";
 import { gateway } from "../../src/server/router.ts";
 
 export class Runtime extends DurableObject {
   sdk = inferenceHost(this.ctx, gateway({ routerKey: null, devUpstream: "https://fixture.invalid" }).messages);
+
+  async expired() {
+    const result = await Effect.runPromise(Effect.flip(sdkCall("migrate", () => this.sdk.migrate({ first: 1, generation: 0, rows: [] }))));
+
+    return { tag: result._tag, operation: result.operation, expired: result.cause instanceof Error && result.cause.message === "Expired history" };
+  }
 
   async fetch(request) {
     const [, , user, action] = new URL(request.url).pathname.split("/");
     const snapshot = { first: 1, generation: 0, rows: [JSON.stringify({ role: "user", content: user }), JSON.stringify({ role: "assistant", content: "done" })] };
 
     if (action === "send") return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), snapshot, 1);
+
+    if (action === "again") return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), { ...snapshot, generation: 1 }, 2);
 
     if (action === "recover") return new Response(await this.sdk.receipt("never-arrived", 1));
 
@@ -21,7 +30,13 @@ export class Runtime extends DurableObject {
       return new Response(await this.sdk.receipt(key, 1));
     }
 
-    if (action === "erase") await this.sdk.erase(1);
+    if (action === "erase") await this.sdk.erase(1, true);
+
+    if (action === "settled") {
+      await this.sdk.erase(2, false);
+
+      return Response.json((await this.ctx.storage.get("receipt")) ?? null);
+    }
 
     if (action === "forget") await this.ctx.storage.delete("thread");
 
@@ -34,10 +49,16 @@ export class Runtime extends DurableObject {
 }
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const [, user] = new URL(request.url).pathname.split("/");
 
-    if (user === "runtime") return env.RUNTIME.getByName(new URL(request.url).pathname.split("/")[2]).fetch(request);
+    if (user === "runtime") {
+      const runtime = env.RUNTIME.getByName(new URL(request.url).pathname.split("/")[2]);
+
+      if (new URL(request.url).pathname.endsWith("/expired")) return Response.json(await runtime.expired());
+
+      return runtime.fetch(request);
+    }
 
     if (user === "control") return fetch("https://blocked.invalid/");
 

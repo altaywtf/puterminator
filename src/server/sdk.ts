@@ -1,7 +1,7 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import { Plugin } from "@opencode/plugin";
 import { OpenCodeWorkerd } from "@opencode/sdk/workerd";
-import { Predicate, Schema } from "effect";
+import { Data, Effect, Predicate, Schema } from "effect";
 import { MessageParam } from "../shared/contract";
 import { generationID, rejected } from "./router";
 
@@ -17,6 +17,11 @@ export type Snapshot = {
   readonly first: number;
   readonly rows: ReadonlyArray<string>;
 };
+
+class SdkFailure extends Data.TaggedError("SdkFailure")<{ operation: string; cause: unknown }> {}
+
+export const sdkCall = <A>(operation: keyof ReturnType<typeof inferenceHost>, run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new SdkFailure({ operation, cause }) });
 
 export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], dispatch: (body: string, signal: AbortSignal) => Promise<Response>) => {
   const storage = state.storage;
@@ -87,14 +92,14 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
       fetch: async () => new Response(null, { status: 403 }),
     }));
 
-  const migrate = (snapshot: Snapshot, grant?: { key: string; sequence: number }) =>
-    state.blockConcurrencyWhile(async () => {
+  const migrate = async (snapshot: Snapshot, grant?: { key: string; sequence: number }) => {
+    const result = await state.blockConcurrencyWhile(async () => {
       const floor = (await storage.get<number>("generation")) ?? 0;
 
-      if (snapshot.generation < floor) throw new Error("Expired history");
+      if (snapshot.generation < floor) return new Error("Expired history");
 
       if (grant) {
-        if (grant.sequence <= ((await storage.get<number>("sequence")) ?? 0)) throw new Error("Duplicate dispatch");
+        if (grant.sequence <= ((await storage.get<number>("sequence")) ?? 0)) return new Error("Duplicate dispatch");
         await storage.put({ sequence: grant.sequence, receipt: { key: grant.key, generation: "unused" } });
       }
 
@@ -143,6 +148,11 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
       return id;
     });
 
+    if (result instanceof Error) throw result;
+
+    return result;
+  };
+
   const send = async (key: string, body: string, snapshot: Snapshot, sequence: number) => {
     const abort = new AbortController();
 
@@ -172,7 +182,7 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     });
   };
 
-  const erase = (generation: number) =>
+  const erase = (generation: number, keepReceipt: boolean) =>
     state.blockConcurrencyWhile(async () => {
       if (((await storage.get<number>("generation")) ?? 0) >= generation) return;
 
@@ -181,7 +191,7 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
 
       if (host) await (await host).close();
       host = undefined;
-      const last = await storage.get("receipt");
+      const last = keepReceipt ? await storage.get("receipt") : null;
       await Promise.all([storage.deleteAll(), storage.put({ generation, receipt: last ?? null })]);
     });
 

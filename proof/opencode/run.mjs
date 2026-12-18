@@ -96,6 +96,7 @@ try {
   await assert.rejects(runtime("a/send"), /Duplicate dispatch/);
   assert.equal(await runtime("a/erase"), "[]");
   assert.equal(await runtime("a/receipt"), "gen-workerd");
+  assert.deepEqual(JSON.parse(await runtime("a/expired")), { tag: "SdkFailure", operation: "migrate", expired: true });
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(await runtime("b/import"), expected);
   assert.match(await runtime("b/send"), /message_stop/);
@@ -139,6 +140,9 @@ try {
   await assert.rejects(runtime("b/send"), /Duplicate dispatch/);
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(dispatched, 2);
+  assert.match(await runtime("b/again"), /message_stop/);
+  assert.equal(await runtime("b/settled"), "null");
+  assert.equal(dispatched, 3);
   const replay = await run("e/inspect");
   assert.notEqual(replay.boot, crash.boot);
   assert.equal(replay.sessionID, crash.sessionID);

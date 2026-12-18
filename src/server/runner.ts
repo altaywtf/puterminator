@@ -56,7 +56,10 @@ const provider = (transport: typeof fetch, signal: AbortSignal, payload: ModelRe
           signal,
         });
 
-        if (!response.ok) throw new ProviderError(response.status, response.headers, await response.text());
+        if (!response.ok) {
+          const limited = response.status === 402 || SPEND_LIMIT.test(await response.text());
+          throw new ProviderError(response.status, response.headers, limited ? "Spend limit" : "Inference rejected");
+        }
 
         return response;
       } catch (cause) {
@@ -345,7 +348,7 @@ export const structured = async (
 ) => {
   const { model, system, content, schema, think } = request;
 
-  const { ai, error } = provider(client, signal, {
+  const session = provider(client, signal, {
     model,
     system,
     messages: [{ role: "user", content }],
@@ -354,6 +357,7 @@ export const structured = async (
     output_config: { effort: "low", format: { type: "json_schema", schema } },
   });
 
+  await using ai = session.ai;
   const step = signedStep(pay);
 
   try {
@@ -364,9 +368,7 @@ export const structured = async (
     return step.finish();
   } catch (cause) {
     step.stop();
-    throw error() ?? cause;
-  } finally {
-    await ai.dispose();
+    throw session.error() ?? cause;
   }
 };
 
@@ -417,7 +419,7 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
 
             const messages = [...input.messages];
 
-            const { ai, error } = provider(client, abort.signal, {
+            const session = provider(client, abort.signal, {
               model: input.model,
               max_tokens: 16_000,
               system: input.system,
@@ -433,6 +435,7 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
               cache_control: { type: "ephemeral" },
             });
 
+            await using ai = session.ai;
             const last = messages.at(-1)?.content;
 
             const events = ai.loop(
@@ -488,10 +491,9 @@ export const runTurn = <R>(input: TurnInput<R>): Stream.Stream<TurnEvent, TurnEr
 
               if (fatal) throw fatal;
             } catch (cause) {
-              throw error() ?? cause;
+              throw session.error() ?? cause;
             } finally {
               step?.stop();
-              await ai.dispose();
             }
           })()),
         catch: (e) => fatal ?? mapProviderError(e),
