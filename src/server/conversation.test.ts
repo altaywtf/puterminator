@@ -148,6 +148,12 @@ const tool = (id: string, name: string, input = "{}", usage = { input: 10, outpu
 const say = (text: string, usage = { input: 10, output: 5 }): Reply => ({ kind: "sse", events: textTurn(text, usage) });
 
 describe("a turn", () => {
+  it("accepts a keepalive before the first model frame", async () => {
+    const t = await setup([{ kind: "sse", events: [{ type: "ping" }, ...textTurn("ok", { input: 10, output: 5 })] }]);
+    await t.receive(send("hello"));
+    expect(t.store.history().at(-1)).toMatchObject({ role: "assistant", content: [{ text: "ok" }] });
+  });
+
   it("leaves invalid history untouched and recovers through new thread", async () => {
     const history: Array<MessageParam> = [{
       role: "assistant",

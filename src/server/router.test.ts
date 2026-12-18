@@ -2,11 +2,18 @@ import { assert, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
-import { finalCost, router } from "./router";
+import { finalCost, generationID, router } from "./router";
 import { makeStore, month } from "./store";
 import { memorySql } from "./testing/sqlite";
 
 const m = month(Date.now());
+
+it("finds the generation after a keepalive when there is no ID header", async () => {
+  const body = 'event: ping\ndata: {"type":"ping"}\n\nevent: message_start\ndata: {"type":"message_start","message":{"id":"gen-ok"}}\n\n';
+  const response = new Response(body);
+  expect(await generationID(response)).toBe("gen-ok");
+  expect(await response.text()).toBe(body);
+});
 
 it.effect("retries only receipt reads at bounded intervals until the BYOK cost is final", () =>
   Effect.gen(function* () {
@@ -230,6 +237,26 @@ it("settles once when stopped headers arrive during receipt lookup", async () =>
   await vi.waitFor(() => expect(store.used(m)).toBe(1000));
   expect(store.secret("inference_pending")).toBeNull();
   expect(calls).toHaveLength(1);
+});
+
+it("isolates only the reviewed generation and retains its reservation across a new turn and deletion", async () => {
+  const store = makeStore(memorySql());
+  const ledger = makeStore(memorySql());
+  const saved = JSON.stringify({ key: "old", generation: "gen-reviewed", month: m, sequence: 1 });
+  store.reserveInference(saved);
+  ledger.poolReport(m, "owner", 0, { key: "old", amount: 300 });
+  expect(store.isolateInference("stale", saved)).toBe(false);
+  expect(store.secret("inference_pending")).toBe(saved);
+  expect(store.isolateInference(saved, saved)).toBe(true);
+  const next = JSON.stringify({ key: "new", generation: "gen-other", month: m, sequence: 2 });
+  expect(store.reserveInference(next)).toBe(2);
+  expect(store.isolateInference(saved, saved)).toBe(false);
+  expect(store.isolateInference(next, next)).toBe(false);
+  expect(store.settle(next, m, 100, "new")).toBe(true);
+  expect(ledger.poolReport(m, "owner", store.used(m), { key: "new", amount: 0 })).toBe(400);
+  store.deleteUserData(m, 1);
+  expect(store.secret("inference_review")).toBe(saved);
+  expect(store.used(m)).toBe(100);
 });
 
 it("preserves an unknown dispatch through deletion and rollover without restoring old usage", async () => {

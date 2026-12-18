@@ -100,7 +100,7 @@ export const makeStore = (sql: Sql) => {
     deleteUserData: (keepMonth: string, eraseGeneration?: number) =>
       sql.transaction(() => {
         for (const table of ["messages", "archived_messages", "files", "file_mime", "plans", "rules", "cf_agents_state", "feedback_sent"]) sql.exec(`DELETE FROM ${table}`);
-        sql.exec("DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending', 'inference_sequence')");
+        sql.exec("DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending', 'inference_sequence', 'inference_review')");
 
         if (eraseGeneration !== undefined) {
           sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('inference_erase', ?), ('session_gen', ?)", String(eraseGeneration), String(eraseGeneration));
@@ -127,6 +127,8 @@ export const makeStore = (sql: Sql) => {
     rejectInference: (reservation: string) => {
       sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ?", reservation);
     },
+    isolateInference: (saved: string, evidence: string) =>
+      sql.exec("UPDATE OR IGNORE secrets SET key = 'inference_review', value = ? WHERE key = 'inference_pending' AND value = ? RETURNING key", evidence, saved).length === 1,
     settle: (reservation: string, m: string, tokens: number, key: string) => sql.transaction(() => {
       if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
 

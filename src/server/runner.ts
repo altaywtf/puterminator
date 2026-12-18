@@ -309,6 +309,8 @@ const signedStep = (pay?: (tokens: number) => void, partialEveryMs = Infinity, e
     push: (event: ReturnType<typeof frame>) => {
       const { index, delta } = event;
 
+      if (event.type === "ping") return;
+
       if (event.type === "message_start") message = event.message;
 
       if (!message) throw new Error("Missing message start");
