@@ -49,16 +49,28 @@ try {
 
   const page = await context.newPage();
   const { events, sent, state, history, until, greeting } = observe(page);
-  report.stage = "authenticated greeting";
-  await page.goto(url);
+  report.stage = "open document";
 
-  if (!live) await page.getByRole("link", { name: "continue with put.io" }).click();
+  if (live) {
+    report.stage = "account response";
+    const [response] = await Promise.all([page.waitForResponse((r) => r.url() === `${url}api/me`), page.goto(url)]);
+    check(response.ok(), "account status");
+    check((await response.json()).signedIn === true, "dedicated session accepted");
+  } else {
+    await page.goto(url);
+    await page.getByRole("link", { name: "continue with put.io" }).click();
+  }
+
+  report.stage = "composer visible";
   const composer = page.getByRole("textbox", { name: "message puterminator" });
   await composer.waitFor();
+  report.stage = "authenticated greeting";
   await greeting();
+  report.stage = "library tree";
   await page.locator("[role=tree]").first().waitFor({ state: "attached" });
   const before = state();
   const { used, cap, blocked } = before.credits;
+  report.monthlyCredits = cap / CREDIT_TOKENS;
   check(!blocked, "available account");
   check(!live || (used < 50 * CREDIT_TOKENS && cap === DEFAULT_MONTHLY_CREDITS * CREDIT_TOKENS && cap > used), "monthly smoke allowance");
 
