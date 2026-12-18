@@ -19,6 +19,7 @@ import { Agent } from "./agent/agent";
 import type { AgentUpdate } from "./agent/agent";
 import { getJson } from "./http";
 import { emptyClock, onMessage, onPartial, ThinkingClock } from "./domain/thinking";
+import { exclusionKey, savedExclusions, saveExclusions, selectMedia } from "./domain/media-selection";
 
 const MAX_PROMPT = 4000;
 export const COMPOSER_ID = "composer";
@@ -120,7 +121,8 @@ export const Message = UiSchema.TaggedEnum({
   Ticked: { at: Schema.Finite },
   ReceivedError: { message: Schema.String },
   ReceivedLibrary: { library: Library },
-  ReceivedPlan: { record: PlanRecord },
+  ReceivedPlan: { record: PlanRecord, excluded: Schema.Array(Schema.String) },
+  SelectedMedia: { plan: Schema.String, ids: Schema.Array(Schema.String), selected: Schema.Boolean },
   ReceivedRule: { rule: RuleRecord },
   ReceivedRules: { rules: Schema.Array(RuleRecord) },
   ReceivedRuleDeleted: { id: Schema.String },
@@ -187,7 +189,10 @@ const toMessage = (update: AgentUpdate): Message =>
             partial: ({ content }) => Message.ReceivedPartial({ content, at }),
             error: ({ message }) => Message.ReceivedError({ message }),
             library: ({ library }) => Message.ReceivedLibrary({ library }),
-            plan: ({ record }) => Message.ReceivedPlan({ record }),
+            plan: ({ record }) => Message.ReceivedPlan({
+              record,
+              excluded: record.plan.media && record.status === "proposed" ? savedExclusions(record.plan) : [],
+            }),
             rule: ({ rule }) => Message.ReceivedRule({ rule }),
             rules: ({ rules }) => Message.ReceivedRules({ rules }),
             ruleDeleted: ({ id }) => Message.ReceivedRuleDeleted({ id }),
@@ -411,13 +416,25 @@ const ScrollTreeNode = Command.make("ScrollTreeNode", { args: { id: Schema.Finit
   ),
 );
 
-const ScrollMediaGroup = Command.make("ScrollMediaGroup", { args: { key: Schema.String } }, ({ key }) =>
+const SaveSelection = Command.make("SaveSelection", { args: { plan: Schema.String, ids: Schema.Array(Schema.String) } }, ({ plan, ids }) =>
+  Effect.try(() => saveExclusions(plan, ids)).pipe(
+    Effect.match({
+      onFailure: () => Message.ReceivedError({ message: "couldn’t save your selection in this tab. reloading may reset it." }),
+      onSuccess: () => Component.noop,
+    }),
+  ),
+);
+
+const ScrollMediaGroup = Command.make("ScrollMediaGroup", { args: { key: Schema.String, opening: Schema.Boolean } }, ({ key, opening }) =>
   afterRender.pipe(
     Effect.andThen(Effect.sync(() => {
       const group = document.getElementById(key);
       const list = group?.parentElement;
 
-      if (group && list) list.scrollTop += group.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
+      if (!group || !list) return;
+      const offset = group.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
+
+      if (opening || offset < 0) list.scrollTop += offset;
     })),
     Effect.as(Component.noop),
   ),
@@ -522,10 +539,32 @@ export const update = AppDef.update({
     const opening = !$.model.expanded.includes(key);
     const next = $.evolve({ expanded: (ks) => opening ? [...ks, key] : ks.filter((k) => k !== key) });
 
-    return opening && key.startsWith("media.") ? next.run(ScrollMediaGroup.make({ key })) : next;
+    return key.startsWith("media.") ? next.run(ScrollMediaGroup.make({ key, opening })) : next;
   },
   ReceivedLibrary: ($, { library }) => $.evolve({ library }),
-  ReceivedPlan: ($, { record }) => $.evolve({ plans: (ps) => ({ ...ps, [record.plan.id]: record }) }),
+  ReceivedPlan: ($, { record, excluded }) => {
+    const plan = record.plan.id;
+    const previous = $.model.plans[plan];
+    const restore = !previous && excluded.length > 0;
+    const clear = record.plan.media && record.status !== "proposed" && (!previous || previous.status === "proposed");
+
+    const next = $.evolve({
+      plans: (ps) => ({ ...ps, [plan]: record }),
+      expanded: (keys) => restore ? selectMedia(keys, { plan, ids: excluded, selected: false }) : clear ? keys.filter((key) => !key.startsWith(`plan.${plan}.`) && !key.startsWith(`media.${plan}.`)) : keys,
+    });
+
+    return clear ? next.run(SaveSelection.make({ plan, ids: [] })) : next;
+  },
+  SelectedMedia: ($, change) => {
+    const record = $.model.plans[change.plan];
+
+    if (!record?.plan.media || record.status !== "proposed") return $.model;
+    const expanded = selectMedia($.model.expanded, change);
+    const keys = new Set(expanded);
+    const ids = record.plan.changes.flatMap(({ id }) => keys.has(exclusionKey(change.plan, id)) ? [id] : []);
+
+    return $.evolve({ expanded }).run(SaveSelection.make({ plan: change.plan, ids }));
+  },
   ReceivedRule: ($, { rule }) => $.evolve({ rules: (rs) => ({ ...rs, [rule.id]: rule }) }),
   ReceivedRuleDeleted: ($, { id }) => $.evolve({ rules: (rs) => Object.fromEntries(Object.entries(rs).filter(([key]) => key !== id)) }),
   ReceivedRules: ($, { rules }) => $.evolve({ rules: Object.fromEntries(rules.map((r) => [r.id, r])) }),

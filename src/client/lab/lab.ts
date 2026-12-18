@@ -6,6 +6,7 @@ import { Library } from "../../shared/contract";
 import { planCard, questionCard, runCard } from "../components/actions";
 import { toolCard } from "../components/cards";
 import { Message } from "../main";
+import { selectMedia } from "../domain/media-selection";
 import { ruleCard } from "../components/rules";
 import { audits, downloadLinks, feedbackDrafts, folders, library, plans, questions, rulePlans, rules, runs, searches, undos } from "./fixtures";
 
@@ -57,6 +58,8 @@ const Lab = Html.component({ name: "Lab", model: Model, message: Message }).make
   update: ($, message) =>
     Match.value(message).pipe(
       Match.tag("ToggledStep", ({ key }) => $.evolve({ expanded: (ks) => (ks.includes(key) ? ks.filter((k) => k !== key) : [...ks, key]) })),
+      Match.tag("SelectedMedia", (change) => $.evolve({ expanded: (ks) => selectMedia(ks, change) })),
+      Match.tag("RestoredGroup", ({ keys }) => $.evolve({ expanded: (ks) => ks.filter((k) => !keys.includes(k)) })),
       Match.orElse(() => $.model),
     ),
   view,

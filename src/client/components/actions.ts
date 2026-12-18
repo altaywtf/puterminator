@@ -2,6 +2,8 @@ import { Match } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Change, Plan, Question, Run } from "../../shared/actions";
+import { showKey } from "../../shared/show";
+import { exclusionKey } from "../domain/media-selection";
 import { cardHead, panel, shareBar, term } from "./cards";
 import { COMPOSER_ID, Message } from "../main";
 import { fmt, size } from "../domain/steps";
@@ -63,7 +65,7 @@ export const questionCard = (h: H, ctx: Ctx, q: Question, live = false, settled 
         : []), h.label.attr("for", COMPOSER_ID).class("hit cursor-text transition-colors duration-160 hover:text-fg").children("or type something else")));
 };
 
-const offKey = (plan: Plan, id: string) => `plan.${plan.id}.off.${id}`;
+const offKey = (plan: Plan, id: string) => exclusionKey(plan.id, id);
 
 const videoOf = (c: Change) => c.id.replace(/s\d+$/, "");
 
@@ -76,7 +78,7 @@ const hunks = (plan: Plan): Array<Hunk> => {
   for (const c of plan.changes) {
     const show = plan.media?.shows[videoOf(c)];
     const title = plan.media ? show ?? "movies" : folders.has(c.path) ? c.path : parentOf(c.path);
-    const key = plan.media ? (show ? `show:${show}` : "movies") : title;
+    const key = plan.media ? (show ? `show:${showKey(show) || show}` : "movies") : title;
     const group = groups.get(key);
 
     if (group) group.changes.push(c);
@@ -85,7 +87,20 @@ const hunks = (plan: Plan): Array<Hunk> => {
 
   const rows = [...groups.values()];
 
-  if (plan.media) rows.sort((a, b) => Number(b.key === "movies") - Number(a.key === "movies") || a.title.localeCompare(b.title, "en", { numeric: true, sensitivity: "base" }));
+  if (plan.media) {
+    const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+    const videos = new Map(plan.changes.map((c) => [c.id, c]));
+    rows.sort((a, b) => Number(b.key === "movies") - Number(a.key === "movies") || order.compare(a.title, b.title));
+
+    for (const row of rows) {
+      row.changes.sort((a, b) => {
+        const left = videos.get(videoOf(a)) ?? a;
+        const right = videos.get(videoOf(b)) ?? b;
+
+        return order.compare(parentOf(left.path), parentOf(right.path)) || order.compare(left.to ?? left.path, right.to ?? right.path) || order.compare(left.id, right.id);
+      });
+    }
+  }
 
   return rows;
 };
@@ -138,7 +153,9 @@ const diffChange = (h: H, ctx: Ctx, plan: Plan, hunk: Hunk, c: Change) => {
 
   const layout = plan.media ? "items-start ps-4 [&>span:first-child]:mt-[5px]" : "items-center gap-3 ps-3";
 
-  return h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (active ? "true" : "false")).disabled(locked).attr("aria-label", `${c.op} ${slash(c, c.path)}${c.to ? ` to ${slash(c, c.to)}` : ""}`).attr("title", locked ? "follows what it belongs to" : active ? "click to leave this out" : "click to put it back").class(`grid min-h-6 w-full grid-cols-[auto_minmax(0,1fr)] ${layout} text-start transition-colors duration-160 enabled:hover:bg-hover max-[480px]:min-h-11`).on("click", toggle(offKey(plan, c.id))).children(mark(h, active), h.span.class("grid min-w-0 self-stretch").children(lines));
+  const click = plan.media ? Message.SelectedMedia({ plan: plan.id, ids: [c.id], selected: !active }) : toggle(offKey(plan, c.id));
+
+  return h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", (active ? "true" : "false")).disabled(locked).attr("aria-label", `${c.op} ${slash(c, c.path)}${c.to ? ` to ${slash(c, c.to)}` : ""}`).attr("title", locked ? "follows what it belongs to" : active ? "click to leave this out" : "click to put it back").class(`grid min-h-6 w-full grid-cols-[auto_minmax(0,1fr)] ${layout} text-start transition-colors duration-160 enabled:hover:bg-hover max-[480px]:min-h-11`).on("click", click).children(mark(h, active), h.span.class("grid min-w-0 self-stretch").children(lines));
 };
 
 export const reviewPlan = (ctx: Ctx, plan: Plan) => {
@@ -224,10 +241,14 @@ export const planCard = (h: H, ctx: Ctx, plan: Plan, live = false): El => {
         const partial = selected > 0 && selected < hk.changes.length;
         const checked = selected > 0 ? "true" : "false";
 
+        const click = plan.media
+          ? Message.SelectedMedia({ plan: plan.id, ids: hk.changes.flatMap((c) => partial || !selected || videoOf(c) === c.id ? [c.id] : []), selected: partial || !selected })
+          : !off && !selected ? Message.RestoredGroup({ keys: hk.changes.map((c) => offKey(plan, c.id)) }) : toggle(hunkOffKey(plan, hk));
+
         const header = h.button.attr("type", "button").attr("role", "checkbox").attr("aria-checked", partial ? "mixed" : checked)
           .attr("aria-label", plan.media ? `include ${hk.title}` : undefined)
           .class(plan.media ? `grid min-h-11 w-[46px] shrink-0 justify-items-center hover:bg-hover ${on(ctx, mediaKey(plan, hk)) ? "items-center" : "items-start pt-[11px]"}` : `grid min-h-8 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-1.5 text-start transition-colors duration-160 hover:bg-hover max-[480px]:min-h-11 ${off ? "text-fg-4 line-through" : "text-accent/80"}`)
-          .on("click", !off && !selected ? Message.RestoredGroup({ keys: hk.changes.map((c) => offKey(plan, c.id)) }) : toggle(hunkOffKey(plan, hk)))
+          .on("click", click)
           .children(mark(h, selected > 0, partial), ...(plan.media ? [] : [folderLabel(h, hk.title)]));
 
         if (plan.media) return mediaGroup(h, ctx, plan, hk, header, selected);

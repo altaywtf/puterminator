@@ -1,4 +1,5 @@
 import { junkFinder, stemOf } from "./audit";
+import { showKey, TAGS } from "../../shared/show";
 import { indexSidecars, MAX_CHANGES, nameOf, pathKey, resolveEntry, sidecarsOf } from "../plans/changes";
 import type { ProposeInput } from "../plans/changes";
 import type { WalkedFile } from "./tree";
@@ -6,11 +7,9 @@ import type { WalkedFile } from "./tree";
 const MAX_NAME_BYTES = 255;
 const YEAR_CANDIDATE = /([([])?((?:19|20)\d{2})([)\]])?/g;
 const BARE_YEAR = /(?<![0-9])(?:19|20)\d{2}(?![0-9])/g;
-const PAREN_YEAR = /\(((?:19|20)\d{2})\)/g;
 const BRACKETS = /[[\]{}()【】「」『』〔〕（）［］]/;
 const DOMAIN = /\b[a-z0-9-]{2,}\.(?:com|org|net|info|xyz|lol|ru)\b/i;
 const COLLECTION = /\b(?:complete|collection|box[\s._-]?set|trilogy|anthology|quadrilogy)\b/i;
-const TAGS = /\s*(?:\[[^\]]*\]|\{[^}]*\})/g;
 const RELEASE = /\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|x26[45]|h\.?26[45]|hevc|avc|xvid|divx|web-?dl|webrip|web|bluray|blu-ray|brrip|bdrip|hdtv|dvdrip|hdrip|remux|proper|repack|multi|dual|limited|internal)\b/i;
 const TRACKER_PREFIX = /^www\.(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+(?:com|org|net|to|me|info|io|cc|tv|ws|xyz|lol|ru|co|uk|nl|se|in)\s*-\s*/i;
 const EPISODE_NAME = /^(.*?)(?:^|[\s._\-–—]+)s(\d{1,2})[\s._-]?e(\d{1,3})(?:(-e?|e)(\d{1,3}))?(?=$|[\s._\-–—])(.*)$/i;
@@ -57,17 +56,6 @@ const extOf = (name: string) => name.match(/\.([a-z0-9]{2,4})$/i)?.[1]?.toLowerC
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const pad = (n: number) => String(n).padStart(2, "0");
 const latestYearAt = (now: number) => new Date(now).getUTCFullYear() + 1;
-
-const showKey = (name: string) =>
-  name
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .replaceAll(TAGS, " ")
-    .replaceAll(PAREN_YEAR, " ")
-    .toLowerCase()
-    .replaceAll(/['’]/g, "")
-    .replaceAll(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 const cleanName = (s: string) =>
   s
