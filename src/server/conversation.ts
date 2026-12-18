@@ -248,7 +248,6 @@ export interface AgentDeps {
   readonly poolBudgetCredits: number;
   /** Records this Durable Object's month total in the shared pool and returns everyone's total; totals only grow, so a retry is harmless. */
   readonly pool: (month: string, tokens: number) => Effect.Effect<number, PoolUnavailable>;
-  readonly unlimitedUsers?: ReadonlyArray<string>;
   readonly modelClient: Layer.Layer<ModelClient>;
   readonly inference?: {
     readonly erase: (generation: number) => Effect.Effect<void>;
@@ -305,7 +304,7 @@ export const makeAgent = (deps: AgentDeps) =>
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     let state: AgentState = store.loadState(yield* Clock.currentTimeMillis);
     const sources = { online: deps.openSubtitles ?? null, tmdb: deps.tmdb ?? null };
-    const capFor = () => (state.username !== null && (deps.unlimitedUsers ?? []).includes(state.username) ? Number.MAX_SAFE_INTEGER : deps.monthlyCredits * CREDIT_TOKENS);
+    const cap = deps.monthlyCredits * CREDIT_TOKENS;
     const budget = deps.poolBudgetCredits * CREDIT_TOKENS;
     let poolTotal: number | null = null;
     let syncing = false;
@@ -343,12 +342,12 @@ export const makeAgent = (deps: AgentDeps) =>
       broadcast({ type: "state", state: next });
     };
 
-    const blockedAt = (now: number): Blocked | null => blockedBy({ now, used: store.used(month(now)), cap: capFor(), pool: poolTotal ?? budget, budget });
+    const blockedAt = (now: number): Blocked | null => blockedBy({ now, used: store.used(month(now)), cap, pool: poolTotal ?? budget, budget });
 
     const refreshCredits = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const m = month(now);
-      const credits: Credits = { month: m, used: store.used(m), cap: capFor(), blocked: poolTotal === null ? null : blockedAt(now) };
+      const credits: Credits = { month: m, used: store.used(m), cap, blocked: poolTotal === null ? null : blockedAt(now) };
       const c = state.credits;
 
       if (c.month !== m || c.used !== credits.used || c.cap !== credits.cap || c.blocked?.reason !== credits.blocked?.reason || c.blocked?.until !== credits.blocked?.until) setState({ ...state, credits });

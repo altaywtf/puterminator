@@ -97,7 +97,7 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
     router({
       store: makeStore(sql),
       budget,
-      cap: () => 1e8,
+      cap: 1e8,
       background: (task) => {
         void task;
       },
@@ -299,7 +299,7 @@ it("preserves an unknown dispatch through deletion and rollover without restorin
   const sends = vi.fn(async () => new Response());
 
   const reconcile = router({
-    store: restored, cap: () => 1e9, budget: 1e9,
+    store: restored, cap: 1e9, budget: 1e9,
     background: () => {},
     send: sends,
     pool: async (period, paid, hold) => ledger.poolReport(period, "owner", paid, hold),

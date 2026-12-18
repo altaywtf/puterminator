@@ -2,6 +2,7 @@ import type { Redacted } from "effect";
 import { Effect, Option, Predicate, References, Schema } from "effect";
 import type { ServerEvent } from "../../shared/contract";
 import { CREDIT_TOKENS } from "../../shared/contract";
+import { DEFAULT_MONTHLY_CREDITS } from "../../shared/credits";
 import { cleanPath, ProposeInput } from "../changes";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- local trial composition root
 import { makeAgent } from "../conversation";
@@ -148,7 +149,7 @@ export const trial = async (task: Scenario, model: string, key: Redacted.Redacte
 
   const agent = await run(makeAgent({
     store, model, putioFetch: putio.fetch, modelClient: modelLayer(client),
-    monthlyCredits: 300, poolBudgetCredits: 19_000, pool: () => Effect.succeed(0),
+    monthlyCredits: DEFAULT_MONTHLY_CREDITS, poolBudgetCredits: 19_000, pool: () => Effect.succeed(0),
     broadcast: (e) => { if (e.type !== "partial") turns.at(-1)?.push(e); },
     disconnect: () => {},
     background: (_, job) => jobs.push(run(job)),

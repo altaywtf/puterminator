@@ -1,4 +1,5 @@
 import { Config, Effect, Option, Record, Redacted, Schema } from "effect";
+import { DEFAULT_MONTHLY_CREDITS } from "../shared/credits";
 import { DevUpstream } from "./dev";
 import { OLLAMA_MODEL } from "./ollama";
 import type { OpenSubtitlesCredentials } from "./opensubtitles";
@@ -35,8 +36,6 @@ export type AppConfig = {
   readonly poolBudgetCredits: number;
   /** `YYYY-MM:credits` from OpenRouter plus direct spend during cutover. */
   readonly consoleSpend: string;
-  /** put.io usernames whose credits never run out. */
-  readonly unlimitedUsers: ReadonlyArray<string>;
   /** null when any of the three OpenSubtitles keys is unset: translations then use put.io's subtitles only. */
   readonly openSubtitles: OpenSubtitlesCredentials | null;
   /** TMDB read access token; null translates without film and show facts. */
@@ -94,10 +93,9 @@ export const readConfig = Effect.gen(function* () {
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
   const { routerKey, devUpstream, model } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
-  const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(300));
+  const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(DEFAULT_MONTHLY_CREDITS));
   const poolBudgetCredits = yield* Config.Int("POOL_BUDGET_CREDITS").pipe(Config.withDefault(19_000));
   const consoleSpend = yield* Config.String("CONSOLE_SPEND").pipe(Config.withDefault(""));
-  const unlimitedUsers = (yield* Config.String("UNLIMITED_USERS").pipe(Config.withDefault(""))).split(",").map((u) => u.trim()).filter((u) => u.length > 0);
   const openSubtitlesKey = yield* Config.option(Config.Redacted("OPENSUBTITLES_API_KEY"));
   const openSubtitlesUser = yield* Config.option(Config.String("OPENSUBTITLES_USERNAME"));
   const openSubtitlesPassword = yield* Config.option(Config.Redacted("OPENSUBTITLES_PASSWORD"));
@@ -114,7 +112,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, routerKey, paused, model, monthlyCredits, poolBudgetCredits, consoleSpend, unlimitedUsers, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, routerKey, paused, model, monthlyCredits, poolBudgetCredits, consoleSpend, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

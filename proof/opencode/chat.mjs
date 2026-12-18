@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { CREDIT_TOKENS } from "../../src/shared/credits.ts";
+import { CREDIT_TOKENS, DEFAULT_MONTHLY_CREDITS } from "../../src/shared/credits.ts";
 import { observe } from "./frames.mjs";
 
 const mode = process.argv[2];
@@ -60,7 +60,7 @@ try {
   const before = state();
   const { used, cap, blocked } = before.credits;
   check(!blocked, "available account");
-  check(!live || (used < 50 * CREDIT_TOKENS && cap <= 300 * CREDIT_TOKENS && cap > used), "monthly smoke allowance");
+  check(!live || (used < 50 * CREDIT_TOKENS && cap === DEFAULT_MONTHLY_CREDITS * CREDIT_TOKENS && cap > used), "monthly smoke allowance");
 
   if (history().length) {
     const previous = history()[0].content[0]?.text?.match(/^Read-only check: (pt-check-[a-f0-9-]{36}\.txt) /)?.[1];

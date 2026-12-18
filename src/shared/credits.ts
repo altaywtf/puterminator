@@ -1,1 +1,2 @@
 export const CREDIT_TOKENS = 5000;
+export const DEFAULT_MONTHLY_CREDITS = 600;

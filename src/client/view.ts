@@ -2,7 +2,7 @@ import { Match, Predicate } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { AlertDialog, Dialog } from "effect/ui/kit";
-import { blockedText, creditsLeft, creditsTotal, feedbackText, shortDate, unlimitedCredits } from "../shared/contract";
+import { blockedText, creditsLeft, creditsTotal, feedbackText, shortDate } from "../shared/contract";
 import type { Credits } from "../shared/contract";
 import { toTurns } from "../shared/thread";
 import type { Item, Turn } from "../shared/thread";
@@ -108,8 +108,6 @@ const nextMonthDay = (month: string) => {
 
 const creditsMeter = (h: H, credits: Credits) => {
   const note = h.p.class(`m-0 text-meta ${credits.blocked ? "text-fg-2" : "text-fg-4"}`).children(credits.blocked ? blockedText(credits.blocked) : `refills ${shortDate(nextMonthDay(credits.month))}`);
-
-  if (unlimitedCredits(credits)) return [h.div.class("grid gap-1.5 px-2.5 py-1.5").children(h.p.class("m-0 text-[13px] text-fg-2").children("unlimited credits"), (credits.blocked ? [note] : []))];
 
   const total = creditsTotal(credits);
   const left = creditsLeft(credits);

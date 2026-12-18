@@ -37,8 +37,6 @@ export const creditsLeft = (c: Credits) => Math.max(0, Math.floor((c.cap - c.use
 
 export const creditsTotal = (c: Credits) => Math.floor(c.cap / CREDIT_TOKENS);
 
-export const unlimitedCredits = (c: Credits) => c.cap >= Number.MAX_SAFE_INTEGER;
-
 const LastAudit = Schema.Struct({
   at: Schema.String,
   rootName: Schema.String,

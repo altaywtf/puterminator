@@ -145,7 +145,7 @@ type Options = {
   readonly scheduleRecovery?: () => Promise<void>;
   readonly store: Store;
   readonly budget: number;
-  readonly cap: () => number;
+  readonly cap: number;
   readonly pool: (m: string, tokens: number, hold: PoolHold) => Promise<number>;
   readonly background: (task: Promise<void>) => void;
   readonly settled?: () => Promise<void>;
@@ -302,7 +302,7 @@ export const router = (options: Options) => {
         store.secret(pending) !== saved ||
         !store.token() ||
         snapshot.generation !== Number(store.secret("session_gen") ?? 0) ||
-        blockedBy({ now, used, cap: options.cap(), pool, budget: options.budget })
+        blockedBy({ now, used, cap: options.cap, pool, budget: options.budget })
       ) {
         await release(saved);
         throw new Error("Model unavailable");

@@ -103,7 +103,6 @@ jobs:
           OPENSUBTITLES_USERNAME: ${{ secrets.OPENSUBTITLES_USERNAME }}
           OPENSUBTITLES_PASSWORD: ${{ secrets.OPENSUBTITLES_PASSWORD }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
-          UNLIMITED_USERS: ${{ vars.UNLIMITED_USERS }}
         run: |
           test "$OPENROUTER_BYOK_ONLY" = true
           test -n "$OLLAMA_API_KEY"

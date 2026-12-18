@@ -42,7 +42,6 @@ type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
   cap?: number;
   budget?: number;
   pool?: AgentDeps["pool"];
-  unlimited?: ReadonlyArray<string>;
   history?: Array<MessageParam>;
   seed?: (store: ReturnType<typeof makeStore>) => void;
   online?: FakeOpenSubtitlesOptions;
@@ -52,7 +51,7 @@ type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
 };
 
 const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
-  const { routed, cap, budget, pool, unlimited, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
+  const { routed, cap, budget, pool, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
   const sql = memorySql();
   const store = makeStore(sql);
   const poolStore = makeStore(memorySql());
@@ -72,7 +71,7 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
   const transport = routed && router({
     store,
     budget: (budget ?? 1_000_000) * CREDIT_TOKENS,
-    cap: () => cap ?? 1_000_000,
+    cap: cap ?? 1_000_000,
     pool: async (m, tokens, hold) => poolStore.poolReport(m, "putio-1", tokens, hold),
     send: async (_key, body) => anthropic.fetch("https://fixture.invalid", { body }),
     receipt: async () => null,
@@ -87,7 +86,6 @@ const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
       monthlyCredits: (cap ?? 1_000_000) / CREDIT_TOKENS,
       poolBudgetCredits: budget ?? 1_000_000,
       pool: pool ?? ((m, tokens) => Effect.sync(() => poolStore.poolReport(m, "putio-1", tokens))),
-      unlimitedUsers: unlimited ?? [],
       modelClient: modelLayer(transport ? transport.fetch : anthropic.fetch),
       ...(transport && { inference: { reconcile: transport.reconcile, erase: () => Effect.void, scheduleRecovery: Effect.void } }),
       putioFetch: putio.fetch,
@@ -393,8 +391,8 @@ describe("a turn", () => {
     expect(t.store.history().at(-1)?.content).toEqual([{ type: "text", text: "can't check credits right now. try again in a minute." }]);
   });
 
-  it("stops everyone, unlimited users too, once the month's shared budget is spent", async () => {
-    const t = await setup([], { budget: 1, unlimited: ["altay"], pool: () => Effect.succeed(CREDIT_TOKENS) });
+  it("stops everyone once the month's shared budget is spent", async () => {
+    const t = await setup([], { budget: 1, pool: () => Effect.succeed(CREDIT_TOKENS) });
     await t.receive(send("hi"));
     expect(t.anthropic.requests).toHaveLength(0);
     expect(JSON.stringify(t.store.history().at(-1)?.content)).toMatch(/out of credits until [a-z]{3} 1\./);
@@ -476,10 +474,12 @@ describe("a turn", () => {
     expect(t.anthropic.requests[8]?.body.messages.slice(0, -1)).toEqual(history);
   });
 
-  it("keeps answering with Claude for a user on the unlimited list after the cap", async () => {
-    const t = await setup([say("Hi.", { input: 5, output: 1 })], { cap: 0, unlimited: ["altay"] });
+  it("counts prior usage against the same monthly cap after sign-in", async () => {
+    const cap = 600 * CREDIT_TOKENS;
+    const t = await setup([], { cap, seed: (store) => store.charge(month(Date.now()), cap) });
     await t.receive(send("hi"));
-    expect(t.anthropic.requests).toHaveLength(1);
+    expect(t.agent.state().credits).toMatchObject({ cap, used: cap, blocked: { reason: "out" } });
+    expect(t.anthropic.requests).toHaveLength(0);
   });
 
   it("clears a busy flag left by an evicted turn and drops frames that fail to decode", async () => {
