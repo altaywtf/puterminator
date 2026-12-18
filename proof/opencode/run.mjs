@@ -10,13 +10,17 @@ import { EventEmitter } from "node:events";
 import { observe } from "./frames.mjs";
 
 const deadline = new AbortController();
-const frames = observe(new EventEmitter(), deadline.signal);
+const frames = observe(new EventEmitter());
 
-await frames.until(() => true);
+const waiting = frames.greeting(deadline.signal);
 
 deadline.abort();
 
-await assert.rejects(frames.greeting(), { name: "AbortError" });
+await assert.rejects(waiting, { name: "AbortError" });
+
+await assert.rejects(frames.greeting(deadline.signal), { name: "AbortError" });
+
+await frames.until(() => true);
 
 const { outputFiles: [bundle] } = await build({
   absWorkingDir: import.meta.dirname,

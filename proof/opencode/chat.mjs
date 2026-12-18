@@ -48,7 +48,7 @@ try {
   if (live) await context.addCookies([{ name: "__Host-pt_session", value: session, url, secure: true, httpOnly: true, sameSite: "Lax" }]);
 
   const page = await context.newPage();
-  const { events, sent, state, history, until, greeting } = observe(page, AbortSignal.timeout(120_000));
+  const { events, sent, state, history, until, greeting } = observe(page);
   report.stage = "authenticated greeting";
   await page.goto(url);
 
@@ -76,10 +76,12 @@ try {
 
   const charges = () => new Set(events.flatMap((event) => event.type === "state" && event.state.credits.used > used ? [event.state.credits.used] : []));
   report.stage = "send once";
+  const started = performance.now();
   await composer.fill(`Read-only check: ${marker} — use search_files once with that exact filename as query, category any and no MIME filter. Reply only with the match count. No other tools or changes.`);
   await page.getByRole("button", { name: "send", exact: true }).click();
   report.stage = "idle after both receipts";
-  await until(() => !state().busy && charges().size >= 2);
+  await until(() => !state().busy && charges().size >= 2, AbortSignal.timeout(120_000));
+  report.turnMs = Math.round(performance.now() - started);
   check(sent.length === 1 && sent[0].type === "send", "one browser request");
   const messages = events.flatMap((event) => event.type === "message" ? [event.message] : []);
   check(messages.length === 4, "two model steps");
@@ -88,9 +90,12 @@ try {
   report.usageIncreases = charges().size;
   check(report.usageIncreases === 2 && settled.month === before.credits.month && !settled.blocked, "two usage increases");
   events.length = 0;
-  report.stage = "reload";
+  report.stage = "reload document";
+  const reload = performance.now();
   await page.reload();
+  report.stage = "reload greeting";
   await greeting();
+  report.reloadMs = Math.round(performance.now() - reload);
   check(history().length === 4, "persisted once");
   verify(history());
   check(state().credits.used === settled.used && !state().credits.blocked, "settled after reload");

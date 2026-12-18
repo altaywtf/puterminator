@@ -1,6 +1,6 @@
 import { EventEmitter, once } from "node:events";
 
-export function observe(page, signal) {
+export function observe(page) {
   const changed = new EventEmitter();
   const sent = [];
   const events = [];
@@ -28,7 +28,7 @@ export function observe(page, signal) {
     socket.on("framereceived", record(events));
   });
 
-  const until = async (ready) => {
+  const until = async (ready, signal = AbortSignal.timeout(30_000)) => {
     for (;;) {
       signal.throwIfAborted();
 
@@ -40,7 +40,7 @@ export function observe(page, signal) {
     }
   };
 
-  const greeting = () => until(() => latest("rules") && history() && state() && !state().busy);
+  const greeting = (signal) => until(() => latest("rules") && history() && state() && !state().busy, signal);
 
   return { events, sent, state, history, until, greeting };
 }
