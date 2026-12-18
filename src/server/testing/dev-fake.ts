@@ -544,12 +544,18 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
     }
 
     const r = decodeListing(raw);
+
+    if (call?.name === "search_files" && r.total === 0) return [{ kind: "text", delayMs: 40, text: "0" }];
+
     const lines = (r.items ?? []).slice(0, 5).map((i) => `- \`${i.path ?? i.name}\` (${i.size})`);
 
     return [{ kind: "text", delayMs: 40, text: [`${r.total ?? r.count} found, the biggest first; each one opens on put.io from its link.`, "", ...lines].join("\n") }];
   }
 
   const ask = textOf(last).toLowerCase();
+  const probe = ask.match(/pt-check-[a-f0-9-]{36}\.txt/)?.[0];
+
+  if (probe) return [{ kind: "tool", name: "search_files", input: { query: probe, mime: "", category: "any", limit: 1 } }];
 
   if (/feedback|report a bug/.test(ask)) {
     return [

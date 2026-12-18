@@ -227,7 +227,7 @@ const up = async () => {
       if (!alive(pid)) refuse(`dev:fake exited; log: ${logPath}`);
       const text = readFileSync(logPath, "utf8");
       const fakePort = Number(text.match(/\[fake\] put\.io \+ Anthropic fake on http:\/\/localhost:(\d+)/)?.[1] ?? Number.NaN);
-      const url = text.match(/-> (https:\/\/\S+)/)?.[1] ?? null;
+      const url = process.env.PORTLESS === "0" ? text.match(/ready at (http:\/\/localhost:1337)\b/)?.[1] ?? null : text.match(/-> (https:\/\/\S+)/)?.[1] ?? null;
 
       if (url !== null && Number.isInteger(fakePort) && (await meConfigured(url))) {
         run = { ...run, url, fakePort };
@@ -298,11 +298,25 @@ const down = async () => {
 };
 
 const main = async ([command, ...args]: ReadonlyArray<string>) => {
-  for (const tool of ["ps", "sqlite3", "pnpm"]) {
+  for (const tool of command === "db" ? ["ps", "sqlite3", "pnpm"] : ["ps", "pnpm"]) {
     if (spawnSync("sh", ["-c", `command -v ${tool}`]).status !== 0) refuse(`needs ${tool} on PATH`);
   }
 
   if (command === "up") return up();
+
+  if (command === "chat") {
+    await up();
+
+    try {
+      execFileSync(process.execPath, ["proof/opencode/chat.mjs", "fake"], { stdio: "inherit" });
+
+      if (fakeLog().some((line) => WRITE.test(line))) refuse("unexpected library write");
+    } finally {
+      await down();
+    }
+
+    return;
+  }
 
   if (command === "doctor") return doctor();
 
@@ -320,7 +334,7 @@ const main = async ([command, ...args]: ReadonlyArray<string>) => {
 
   if (command === "db" && args.length === 1 && args[0] !== undefined) return db(args[0]);
 
-  refuse(`usage: ${basename(process.argv[1] ?? "verify.ts")} up|doctor|pw <playwright-cli args>|writes|log|db '<sql>'|down`);
+  refuse(`usage: ${basename(process.argv[1] ?? "verify.ts")} up|chat|doctor|pw <playwright-cli args>|writes|log|db '<sql>'|down`);
 };
 
 main(process.argv.slice(2)).catch((cause: unknown) => {

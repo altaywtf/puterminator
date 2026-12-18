@@ -14,6 +14,7 @@ description: Model-check the plan run engine (apply, stop, retry, undo, eviction
 | Invariant | Promise | Harm if broken |
 | --- | --- | --- |
 | `NoSilentWrite` | A step reaches put.io at most once per apply, retry or undo frame, or rule alarm, that queued it. | The library changes without a click: a lost write gets sent again. |
+| `CurrentReceiptOnly` | Retry must match both the operation and the revision on the current receipt. | A stale click repeats work from a later run. |
 | `UndoSeesEveryWrite` | After a run, every step whose write may have landed is `done` or failed with `maybeApplied`. | Undo skips a change put.io made, and the library keeps it. |
 | `UndoLeavesNothing` | An undo whose steps all finished leaves every touched file as it was before the apply. | The user trusts "undone" while files stay moved, renamed or trashed. |
 | `NoOrphanRunning` | With no run fiber, no step is still `running`. | A dead run blocks retry and undo, and its step's fate stays unknown. |
@@ -29,10 +30,12 @@ Covered code, last confirmed against commit `b3892da`, is mapped in [`references
 See what changed since the sync commit:
 
 ```bash
-git diff b3892da -- src/server/conversation.ts src/server/plan-machine.ts src/server/rule-machine.ts src/server/changes.ts src/server/putio.ts
+git diff 89c1a7e -- src/server/conversation.ts src/server/plan-machine.ts src/server/rule-machine.ts src/server/changes.ts src/server/putio.ts src/server/agent.ts src/server/store.ts
 ```
 
 The change touches the verification when a hunk lands in a function in [`references/mapping.md`](references/mapping.md).
+
+Synced at `89c1a7e`. Check new callers and alarm wiring outside this list too. Pair the model with `pnpm test src/server/conversation.test.ts` for authorization expiry, stale receipts, early alarms and replaced folders. See [browser verification](../verify-puterminator/SKILL.md) for the click through the receipt.
 
 ## Run it
 
@@ -40,7 +43,7 @@ The change touches the verification when a hunk lands in a function in [`referen
 .agents/skills/verify-plan-runs/check.sh
 ```
 
-It needs Java 11 or newer and downloads TLC 1.7.4 once into `~/.cache/tla2tools`. A pass prints `Model checking completed. No error has been found.` under each `== <model>` line.
+It needs Java 11 or newer and downloads TLC 1.7.4 once into `~/.cache/tla2tools`. A pass prints `Model checking completed. No error has been found.` under each `== <model>` line. Capture stdout and stderr to a unique file under `.verify/`. In scratch copies remove `receipt = status /\ revision = retries` from `Retry` (exit 12, `CurrentReceiptOnly`) and `shown = preview` from `Approve` (exit 13, `NoRunWithoutApproval`). Keep both traces.
 
 ## Read a failure
 

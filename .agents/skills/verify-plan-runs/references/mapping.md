@@ -21,6 +21,8 @@
 
 ## Negative controls
 
+`Preview` includes refreshing an existing preview. `Deliver` models accepted due times; early or stale delivery re-arms without starting work. `ruleDue` serializes delivery, and missed intervals collapse to the next due time. `CheckStop` includes changed paths or folder identities in `checkDue`. A final folder mismatch takes `PrecheckFail`. Expired authorization stops remaining writes. [Conversation tests](../../../../src/server/conversation.test.ts) exercise these guards; the models abstract clock values, tokens, file identity and physical alarm persistence.
+
 After editing a model, break the matching action in a scratch copy and confirm the named invariant goes red:
 
 | Break | Invariant that catches it |

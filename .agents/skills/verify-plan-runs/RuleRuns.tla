@@ -32,7 +32,7 @@ Approve ==
   /\ UNCHANGED <<phase, cur, runs, plan, failed, preview>>
 
 Preview ==
-  /\ rule = "paused" /\ preview < MaxPreviews
+  /\ rule \in {"paused", "previewed"} /\ preview < MaxPreviews
   /\ rule' = "previewed" /\ preview' = preview + 1
   /\ UNCHANGED <<phase, nextDue, issued, cur, runs, needsApproval, plan, failed>>
 

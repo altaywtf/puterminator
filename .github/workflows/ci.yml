@@ -16,7 +16,6 @@ concurrency:
 
 jobs:
   verify:
-    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -32,20 +31,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
-      - name: Boot the Worker on fakes
-        run: |
-          PORTLESS=0 pnpm dev:fake > dev-fake.log 2>&1 &
-          deadline=$(($(date +%s) + 120))
-          until curl -sf --max-time 5 http://localhost:1337/api/me | grep -q '"configured":true'; do
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              cat dev-fake.log
-              echo "pnpm dev:fake did not serve /api/me within 2m"
-              exit 1
-            fi
-            sleep 2
-          done
+      - name: Check billing interleavings
+        run: bash .agents/skills/verify-billing/check.sh
+      - name: Exercise authenticated chat on fakes
+        run: PORTLESS=0 node .agents/skills/verify-puterminator/verify.ts chat
 
   deploy:
+    needs: verify
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -61,6 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -93,7 +86,7 @@ jobs:
           test "$OPENROUTER_BYOK_ONLY" = true
           test -n "$OPENROUTER_API_KEY"
           pnpm exec alchemy deploy --stage prod --yes
-      - name: Smoke the live site
+      - name: Check deployed assets and public configuration
         run: |
           want="$(grep -o '/assets/index-[^"]*\.js' dist/index.html)"
           deadline=$(($(date +%s) + 180))
@@ -106,3 +99,19 @@ jobs:
           done
           curl -sf --max-time 10 "https://puterminator.com$want" -o /dev/null
           curl -sf --max-time 10 https://puterminator.com/api/me | grep -q '"configured":true'
+      - name: Select critical integration changes
+        id: integration
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! git diff --quiet "$BEFORE" HEAD -- src alchemy.run.ts package.json pnpm-lock.yaml proof/opencode .github/workflows/ci.yml; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify authenticated live chat once
+        if: steps.integration.outputs.changed == 'true'
+        env:
+          PUTERMINATOR_SMOKE_SESSION: ${{ secrets.PUTERMINATOR_SMOKE_SESSION }}
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1 || { echo 'Check the previous turn before authorizing another paid check.'; exit 1; }
+          node proof/opencode/chat.mjs live

@@ -287,6 +287,9 @@ importers:
       oxlint:
         specifier: 1.97.0
         version: 1.97.0
+      playwright-core:
+        specifier: 1.66.0-alpha-2026-12-10
+        version: 1.66.0-alpha-2026-12-10
       portless:
         specifier: 0.19.0
         version: 0.19.0
