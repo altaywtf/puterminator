@@ -171,11 +171,14 @@ export const finalCost = (id: string, lookup: Options["lookup"]) =>
       catch: (cause) => new ReceiptPending({ message: "Unresolved usage", cause }),
     });
 
-    if (!response.ok) yield* Effect.logWarning(`inference receipt HTTP ${response.status}`);
-
     if ([404, 429, 502, 503, 504].includes(response.status)) return yield* new ReceiptPending({ message: "Unresolved usage" });
 
-    if (!response.ok) return yield* new InferenceFailed({ message: "Generation unavailable" });
+    if (!response.ok) {
+      yield* Effect.logWarning(`inference receipt HTTP ${response.status}`);
+
+      return yield* new InferenceFailed({ message: "Generation unavailable" });
+    }
+
     const { data } = yield* Effect.tryPromise(async () => receipt(await response.json()));
 
     if (data.id !== id) return yield* new InferenceFailed({ message: "Wrong generation" });
@@ -222,15 +225,6 @@ export const router = (options: Options) => {
       yield* Effect.logWarning("inference generation missing");
 
       return yield* new InferenceFailed({ message: "Missing generation" });
-    }
-
-    if (!key && record.month === "2026-12") {
-      const digest = yield* Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
-      const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-      if (fingerprint === "e913f14c38181664d9aa4a0487ff24cb3e03bc0af4cc528d63875112fc1c6c57" && store.isolateInference(saved, JSON.stringify({ ...record, generation: id }))) {
-        return yield* Effect.logInfo("inference reservation isolated for review");
-      }
     }
 
     const cost = finalCost(id, options.lookup).pipe(

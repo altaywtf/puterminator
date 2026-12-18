@@ -239,19 +239,15 @@ it("settles once when stopped headers arrive during receipt lookup", async () =>
   expect(calls).toHaveLength(1);
 });
 
-it("isolates only the reviewed generation and retains its reservation across a new turn and deletion", async () => {
+it("retains a reviewed reservation across a new turn and deletion", () => {
   const store = makeStore(memorySql());
   const ledger = makeStore(memorySql());
   const saved = JSON.stringify({ key: "old", generation: "gen-reviewed", month: m, sequence: 1 });
-  store.reserveInference(saved);
+  store.setSecret("inference_review", saved);
+  store.setSecret("inference_sequence", "1");
   ledger.poolReport(m, "owner", 0, { key: "old", amount: 300 });
-  expect(store.isolateInference("stale", saved)).toBe(false);
-  expect(store.secret("inference_pending")).toBe(saved);
-  expect(store.isolateInference(saved, saved)).toBe(true);
   const next = JSON.stringify({ key: "new", generation: "gen-other", month: m, sequence: 2 });
   expect(store.reserveInference(next)).toBe(2);
-  expect(store.isolateInference(saved, saved)).toBe(false);
-  expect(store.isolateInference(next, next)).toBe(false);
   expect(store.settle(next, m, 100, "new")).toBe(true);
   expect(ledger.poolReport(m, "owner", store.used(m), { key: "new", amount: 0 })).toBe(400);
   store.deleteUserData(m, 1);
