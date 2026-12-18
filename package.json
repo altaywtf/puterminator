@@ -4,9 +4,6 @@
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.29.0",
-  "engines": {
-    "node": ">=26"
-  },
   "scripts": {
     "prepare": "lefthook install",
     "dev": "vite build && DO_NOT_TRACK=1 alchemy dev --stage dev",
