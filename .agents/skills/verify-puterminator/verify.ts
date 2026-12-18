@@ -185,7 +185,7 @@ const teardown = async (run: Run) => {
   if (linked()) unlinkSync(CURRENT);
 };
 
-const up = async () => {
+const up = async (built = false) => {
   const previous = currentRun();
 
   if (previous) refuse(`run ${previous.id} is ${alive(previous.pid) ? "still up" : "stale"}; run: down`);
@@ -211,7 +211,7 @@ const up = async () => {
 
     const log = openSync(logPath, "w");
 
-    const child = spawn("pnpm", ["dev:fake"], {
+    const child = spawn("pnpm", [built ? "dev:fake:built" : "dev:fake"], {
       cwd: ROOT,
       detached: true,
       stdio: ["ignore", log, log],
@@ -288,10 +288,10 @@ const db = (sql: string) => {
   process.stdout.write(execFileSync("sqlite3", ["-header", uri, sql], { encoding: "utf8" }));
 };
 
-const down = async () => {
+const down = async (closeBrowser = true) => {
   const run = requireRun();
 
-  if (existsSync(join(runDir(run.id), "evidence")) && existsSync(CLI)) pw(["close"]);
+  if (closeBrowser && existsSync(CLI)) pw(["close"]);
   await teardown(run);
 
   console.log(`run ${run.id} down; evidence kept in ${runDir(run.id)}`);
@@ -305,14 +305,14 @@ const main = async ([command, ...args]: ReadonlyArray<string>) => {
   if (command === "up") return up();
 
   if (command === "chat") {
-    await up();
+    await up(args.includes("--built"));
 
     try {
       execFileSync(process.execPath, ["proof/opencode/chat.mjs", "fake"], { stdio: "inherit" });
 
       if (fakeLog().some((line) => WRITE.test(line))) refuse("unexpected library write");
     } finally {
-      await down();
+      await down(false);
     }
 
     return;

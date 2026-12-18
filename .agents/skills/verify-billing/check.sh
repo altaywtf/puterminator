@@ -7,9 +7,11 @@ out=$(mktemp -d .verify/billing.XXXXXXXX)
 echo "Evidence: $out"
 status=0
 npx --yes everystate@0.4.13 -config "$model/Broken.cfg" "$model/Billing.tla" >"$out/red.log" 2>&1 || status=$?
-if [[ $status != 12 ]] || ! grep -q 'SettleOnce' "$out/red.log"; then
+if [[ $status != 12 ]] || ! grep -q 'Invariant SettleOnce is violated' "$out/red.log"; then
   cat "$out/red.log"
   exit 1
 fi
 npx --yes everystate@0.4.13 -config "$model/Billing.cfg" "$model/Billing.tla" | tee "$out/green.log"
-pnpm test src/server/router.test.ts src/server/credits.test.ts | tee "$out/code.log"
+if [[ ${1:-} != --model-only ]]; then
+  pnpm test src/server/router.test.ts src/server/credits.test.ts | tee "$out/code.log"
+fi

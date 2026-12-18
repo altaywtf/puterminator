@@ -1,5 +1,8 @@
 import { Schema } from "effect";
 import { PlanRecord, Receipt, RuleRecord } from "./actions";
+import { CREDIT_TOKENS } from "./credits";
+
+export { CREDIT_TOKENS };
 
 /** Wire contract between the Worker, the Puterminator Durable Object and the browser. */
 
@@ -11,8 +14,6 @@ export const Folder = Schema.Struct({
 export type Folder = typeof Folder.Type;
 
 export const ROOT_FOLDER: Folder = { id: 0, name: "Your Files" };
-
-export const CREDIT_TOKENS = 5000;
 
 /** `until` is a UTC day, `YYYY-MM-DD`. */
 export const Blocked = Schema.Struct({ reason: Schema.Literals(["paused", "out"]), until: Schema.String });

@@ -30,11 +30,28 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm verify
-      - name: Check billing interleavings
-        run: bash .agents/skills/verify-billing/check.sh
-      - name: Exercise authenticated chat on fakes
-        run: PORTLESS=0 node .agents/skills/verify-puterminator/verify.ts chat
+      - run: pnpm build
+      - name: Verify code, billing interleavings and authenticated fake chat
+        run: |
+          pnpm verify:checks &
+          checks=$!
+          bash .agents/skills/verify-billing/check.sh --model-only &
+          billing=$!
+          PORTLESS=0 node .agents/skills/verify-puterminator/verify.ts chat --built &
+          chat=$!
+          status=0
+          for pid in "$checks" "$billing" "$chat"; do
+            wait "$pid" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: client-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   deploy:
     needs: verify
@@ -60,7 +77,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm verify
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: client-${{ github.sha }}
+          path: dist/
       - name: Read this month's console spend
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

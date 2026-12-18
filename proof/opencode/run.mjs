@@ -6,6 +6,17 @@ import { gzipSync } from "node:zlib";
 import { builtinModules } from "node:module";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { EventEmitter } from "node:events";
+import { observe } from "./frames.mjs";
+
+const deadline = new AbortController();
+const frames = observe(new EventEmitter(), deadline.signal);
+
+await frames.until(() => true);
+
+deadline.abort();
+
+await assert.rejects(frames.greeting(), { name: "AbortError" });
 
 const { outputFiles: [bundle] } = await build({
   absWorkingDir: import.meta.dirname,

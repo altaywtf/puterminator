@@ -1,12 +1,21 @@
 import { assert, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import { finalCost, generationID, router } from "./router";
 import { makeStore, month } from "./store";
 import { memorySql } from "./testing/sqlite";
 
-const m = month(Date.now());
+const billingDate = Date.UTC(2026, 0, 15);
+const m = month(billingDate);
+
+beforeEach(() => {
+  vi.setSystemTime(billingDate);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 it("finds the generation after a keepalive when there is no ID header", async () => {
   const body = 'event: ping\ndata: {"type":"ping"}\n\nevent: message_start\ndata: {"type":"message_start","message":{"id":"gen-ok"}}\n\n';
@@ -366,7 +375,7 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
   expect(cancelled).toEqual(calls);
   store.deleteUserData(m);
   store.setToken("return");
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: billingDate });
 
   try {
     const pending = expect(boot()(request())).rejects.toThrow("Unresolved usage");
@@ -374,6 +383,7 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
     await pending;
   } finally {
     vi.useRealTimers();
+    vi.setSystemTime(billingDate);
   }
 
   data.cancelled = true;

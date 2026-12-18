@@ -7,7 +7,8 @@
   "scripts": {
     "prepare": "lefthook install",
     "dev": "vite build && DO_NOT_TRACK=1 alchemy dev --stage dev",
-    "dev:fake": "vite build && PORTLESS_PORT=1355 portless run node src/server/testing/dev-fake.ts",
+    "dev:fake": "pnpm build && pnpm dev:fake:built",
+    "dev:fake:built": "PORTLESS_PORT=1355 portless run node src/server/testing/dev-fake.ts",
     "dev:client": "vite",
     "lab": "vite --port 5174 --strictPort",
     "build": "vite build",
@@ -18,7 +19,8 @@
     "deploy": "pnpm verify && DO_NOT_TRACK=1 alchemy deploy --stage prod",
     "lint": "effect-tsgo oxlint",
     "knip": "knip",
-    "verify": "pnpm typecheck && pnpm lint && pnpm knip && pnpm test && pnpm test:opencode && pnpm build"
+    "verify:checks": "pnpm typecheck && pnpm lint && pnpm knip && pnpm test && pnpm test:opencode",
+    "verify": "pnpm verify:checks && pnpm build"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "^2.0.0-beta.88",
