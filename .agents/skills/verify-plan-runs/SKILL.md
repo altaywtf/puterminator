@@ -5,9 +5,9 @@ description: Model-check the plan run engine (apply, stop, retry, undo, eviction
 
 # Verify plan runs
 
-[`PlanRuns.tla`](PlanRuns.tla) models one plan's runs against put.io. TLC checks every order of user frames, write outcomes, stops and evictions. Its `Apply` is any start of a run, from an `apply` frame or from a rule's alarm.
+[`PlanRuns.tla`](PlanRuns.tla) models one plan's runs against put.io. Everystate checks every order of user frames, write outcomes, stops and evictions. Its `Apply` is any start of a run, from an `apply` frame or from a rule's alarm.
 
-[`RuleRuns.tla`](RuleRuns.tla) models one standing rule and the runs its alarm starts, with each run's plan reduced to running, then settled with or without a failed step. TLC checks every order of alarm deliveries, checks, pauses, previews, approvals (stale ones included), run outcomes, undos, deletes and evictions. [Scope](#scope) gives the bounds.
+[`RuleRuns.tla`](RuleRuns.tla) models one standing rule and the runs its alarm starts, with each run's plan reduced to running, then settled with or without a failed step. Everystate checks every order of alarm deliveries, checks, pauses, previews, approvals (stale ones included), run outcomes, undos, deletes and evictions. [Scope](#scope) gives the bounds.
 
 ## The promises
 
@@ -23,27 +23,22 @@ description: Model-check the plan run engine (apply, stop, retry, undo, eviction
 
 ## Does a change touch it?
 
-Covered code, last confirmed against commit `b3892da`, is mapped in [`references/mapping.md`](references/mapping.md).
-
-[`plan-machine.test.ts`](../../../src/server/plans/plan-machine.test.ts) checks the machine allows exactly the model's status transitions. Change it with the model.
-
-See what changed since the sync commit:
+Synced at `293a7ac`. Compare changes with [the model mapping](references/mapping.md), including new callers and alarm wiring:
 
 ```bash
-git diff 89c1a7e -- src/server/chat/conversation.ts src/server/plans/plan-machine.ts src/server/rules/rule-machine.ts src/server/plans/changes.ts src/server/library/putio.ts src/server/agent.ts src/server/store.ts
+git diff -M 293a7ac -- src/server src/shared .agents/skills/verify-plan-runs
 ```
 
-The change touches the verification when a hunk lands in a function in [`references/mapping.md`](references/mapping.md).
-
-Synced at `89c1a7e`. Check new callers and alarm wiring outside this list too. Pair the model with `pnpm test src/server/chat/conversation.test.ts` for authorization expiry, stale receipts, early alarms and replaced folders. See [browser verification](../verify-puterminator/SKILL.md) for the click through the receipt.
+Keep [machine transition tests](../../../src/server/plans/plan-machine.test.ts) aligned with the model. See [browser verification](../verify-puterminator/SKILL.md) for the click through the receipt.
 
 ## Run it
 
 ```bash
 .agents/skills/verify-plan-runs/check.sh
+pnpm test src/server/chat/conversation.test.ts src/server/plans/plan-machine.test.ts src/server/rules/rule-machine.test.ts src/server/plans/changes.test.ts
 ```
 
-It needs Java 11 or newer and downloads TLC 1.7.4 once into `~/.cache/tla2tools`. A pass prints `Model checking completed. No error has been found.` under each `== <model>` line. Capture stdout and stderr to a unique file under `.verify/`. In scratch copies remove `receipt = status /\ revision = retries` from `Retry` (exit 12, `CurrentReceiptOnly`) and `shown = preview` from `Approve` (exit 13, `NoRunWithoutApproval`). Keep both traces.
+The [runner](check.sh) uses Everystate via `npx`. It removes the receipt guard from `Retry` and the preview guard from `Approve` in scratch copies. Require `CurrentReceiptOnly` (exit 12) and `NoRunWithoutApproval` (exit 13), then an empty queue for each original. The printed `.verify/plan-runs.*` directory holds the traces and completed searches.
 
 ### Undo selection
 
@@ -53,11 +48,10 @@ Require `undoCoversPossibleWrites` to fail when the scratch copy ignores uncerta
 
 This checks selection and video-first ordering. It allows independent outcomes, including pairs the runner may prevent.
 Inspect both logs in the printed directory. Treat skipped exports or unsupported code as incomplete. Replay unexpected traces in [changes.test.ts](../../../src/server/plans/changes.test.ts).
-Keep TLC for run interleavings. TLA-ts 0.0.22 crashes on `PlanRuns.tla` with `v0 is not defined`.
 
 ## Read a failure
 
-TLC prints `Invariant <name> is violated` and the shortest trace from `Init`. Retell it as steps in the code's words, mapping each state's action name through [`references/mapping.md`](references/mapping.md). `step`, `ustep` are the apply and undo runs' step states, `maybe`/`umaybe` are `maybeApplied`, `lib` is whether put.io holds the changed (`"changed"`) or original (`"orig"`) file, and `fiber` is where the run's fiber waits.
+Everystate names the violated invariant or action property and prints a trace from `Init`. Retell it as steps in the code's words, mapping each state's action name through [`references/mapping.md`](references/mapping.md). `step`, `ustep` are the apply and undo runs' step states, `maybe`/`umaybe` are `maybeApplied`, `lib` is whether put.io holds the changed (`"changed"`) or original (`"orig"`) file, and `fiber` is where the run's fiber waits.
 
 - **Real bug**: every transition in the trace can happen in the code. Report it with the trace in plain steps, the invariant's promise and its harm. Leave the invariant and the product code as they are unless the user asks for a fix.
 - **Modeling error**: a transition can't happen in the code (an action allows an order the code forbids). Fix the action so it matches the code, and say what you changed.

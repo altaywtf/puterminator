@@ -36,16 +36,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Verify code, billing interleavings and authenticated fake chat
+      - name: Verify code, billing, plan and rule models, and authenticated fake chat
         run: |
           pnpm verify:checks &
           checks=$!
-          bash .agents/skills/verify-billing/check.sh --model-only &
-          billing=$!
+          (
+            bash .agents/skills/verify-billing/check.sh --model-only &&
+              .agents/skills/verify-plan-runs/check.sh
+          ) &
+          models=$!
           PORTLESS=0 node .agents/skills/verify-puterminator/verify.ts chat --built &
           chat=$!
           status=0
-          for pid in "$checks" "$billing" "$chat"; do
+          for pid in "$checks" "$models" "$chat"; do
             wait "$pid" || status=1
           done
           node --experimental-vm-modules proof/opencode/startup.mjs

@@ -19,9 +19,11 @@
 | `Halt` | `STOP`, the runner's `onDone` and `onError` (stop, crash), and `INTERRUPTED` through `settleAfterRestart` (eviction) in `plan-machine.ts`; any `STEP` acknowledgement is a point where a stop lands |
 | `FailUnfinished`, `FailUnfinishedMaybe`, `SetCur` | `failUnfinished`, `setStep` in `plan-machine.ts` |
 
-## Negative controls
+`PrecheckPass` computes `skip`. In `runPlan`, `StartStep` marks an uncertain trash already absent or an uncertain rename already at its target as done without another write. Undo also skips a rename already at its original name. Check both lost-response outcomes in [conversation tests](../../../../src/server/chat/conversation.test.ts). [Stale-change tests](../../../../src/server/plans/changes.test.ts) cover folder companions and duplicate subtitle destinations under `PrecheckFail`.
 
 `Preview` includes refreshing an existing preview. `Deliver` models accepted due times; early or stale delivery re-arms without starting work. `ruleDue` serializes delivery, and missed intervals collapse to the next due time. `CheckStop` includes changed paths or folder identities in `checkDue`. A final folder mismatch takes `PrecheckFail`. Expired authorization stops remaining writes. [Conversation tests](../../../../src/server/chat/conversation.test.ts) exercise these guards; the models abstract clock values, tokens, file identity and physical alarm persistence.
+
+## Negative controls
 
 After editing a model, break the matching action in a scratch copy and confirm the named invariant goes red:
 
@@ -31,6 +33,7 @@ After editing a model, break the matching action in a scratch copy and confirm t
 | `Retry` drops the receipt status or revision guard | `CurrentReceiptOnly` |
 | `Retry` re-queues failed steps with `maybe` cleared | `UndoSeesEveryWrite` |
 | `InUndo(st, mb) == st = "done"` | `UndoLeavesNothing` |
+| `PrecheckPass` skips without checking `lib[i] = Target` | `UndoLeavesNothing` |
 | `WriteLost` sets the step back to `"queued"` | `NoSilentWrite` |
 | `FailUnfinished` leaves `"running"` steps alone | `NoOrphanRunning` |
 | `Deliver` drops `d = nextDue` | `OneRunPerDue` |
