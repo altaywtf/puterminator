@@ -12,7 +12,7 @@ One accepted grant can dispatch once. Preserve missing evidence as a reservation
 `Absorb` represents a final unsuccessful check at or after that deadline. A late receipt cannot charge an absorbed grant.
 Only a final receipt can increase usage, once. A broken fence can charge the same user twice.
 
-1. [Broken.cfg](model/Broken.cfg) removes the local settlement guard. Require everystate 0.4.13 exit 12 for `SettleOnce`: two recoveries read the pending grant, then both charge.
+1. [Broken.cfg](model/Broken.cfg) removes the local settlement guard. Require [Everystate](../everystate.sh) exit 12 for `SettleOnce`: two recoveries read the pending grant, then both charge.
 2. A scratch copy allows `Absorb` before expiry. Require exit 12 for `KeepUnknown`.
 3. Require exit 0 and an empty queue on the original with [Billing.cfg](model/Billing.cfg).
 4. Require [router](../../../src/server/inference/router.test.ts), [stream metering](../../../src/server/inference/ollama.test.ts) and [credits](../../../src/server/inference/credits.test.ts) tests to pass. Replay counterexamples against those owners before calling a trace a product bug.
