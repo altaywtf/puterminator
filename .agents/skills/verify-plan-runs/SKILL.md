@@ -45,6 +45,16 @@ Synced at `89c1a7e`. Check new callers and alarm wiring outside this list too. P
 
 It needs Java 11 or newer and downloads TLC 1.7.4 once into `~/.cache/tla2tools`. A pass prints `Model checking completed. No error has been found.` under each `== <model>` line. Capture stdout and stderr to a unique file under `.verify/`. In scratch copies remove `receipt = status /\ revision = retries` from `Retry` (exit 12, `CurrentReceiptOnly`) and `shown = preview` from `Approve` (exit 13, `NoRunWithoutApproval`). Keep both traces.
 
+### Undo selection
+
+When [undoChanges](../../../src/server/plans/changes.ts) or `maybeApplied` changes, also run `bash .agents/skills/check-tla-ts.sh undo` from the root after `pnpm install --frozen-lockfile`.
+The [runner](../check-tla-ts.sh) bundles the implementation with esbuild so Node resolves its imports. TLA-ts checks [nine pairs](undo.tla.ts) of video and subtitle move outcomes: done, lost response or rejected.
+Require `undoCoversPossibleWrites` to fail when the scratch copy ignores uncertain writes, then pass on the original function.
+
+This checks selection and video-first ordering. It allows independent outcomes, including pairs the runner may prevent.
+Inspect both logs in the printed directory. Treat skipped exports or unsupported code as incomplete. Replay unexpected traces in [changes.test.ts](../../../src/server/plans/changes.test.ts).
+Keep TLC for run interleavings. TLA-ts 0.0.22 crashes on `PlanRuns.tla` with `v0 is not defined`.
+
 ## Read a failure
 
 TLC prints `Invariant <name> is violated` and the shortest trace from `Init`. Retell it as steps in the code's words, mapping each state's action name through [`references/mapping.md`](references/mapping.md). `step`, `ustep` are the apply and undo runs' step states, `maybe`/`umaybe` are `maybeApplied`, `lib` is whether put.io holds the changed (`"changed"`) or original (`"orig"`) file, and `fiber` is where the run's fiber waits.

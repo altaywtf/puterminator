@@ -16,6 +16,16 @@ Only a final receipt can increase usage, once. A broken fence can charge the sam
 2. [Billing.cfg](model/Billing.cfg) restores the guard. Require exit 0 and an empty state queue.
 3. Require [router](../../../src/server/inference/router.test.ts) and [credits](../../../src/server/inference/credits.test.ts) tests to pass. Replay counterexamples against those owners before calling a trace a product bug.
 
+## Monthly cap
+
+When [blockedBy](../../../src/server/inference/credits.ts) changes, also run `bash .agents/skills/check-tla-ts.sh cap` from the root.
+[cap.tla.ts](cap.tla.ts) checks 16 inputs: usage 0–3, cap 1–2, and the last UTC minute of leap February and December.
+Require `respectsCap` to fail at equality with `<` changed to `<=`, then pass on the original function.
+This checks the block reason and reset date. The grant model above covers concurrent settlement.
+
+The [runner](../check-tla-ts.sh) bundles the implementation with esbuild for Node import resolution. It runs pinned TLA-ts with npm install scripts disabled.
+Inspect both logs in the printed directory. Treat skipped exports or unsupported code as incomplete. Replay unexpected traces in [credits.test.ts](../../../src/server/inference/credits.test.ts).
+
 ## Mapping and limits
 
 [Billing.tla](model/Billing.tla) starts after [reserve](../../../src/server/inference/router.ts) obtains a hold. `Claim`, `Dispatch`, `Identify` and `RecoverUnused` correspond to [migrate, route and receipt](../../../src/server/inference/sdk.ts). `Read` uses the verified outcome from `reconcile`. `Settle` removes the matching grant and records usage in [one transaction](../../../src/server/store.ts). Eviction drops volatile work. Alarm counts up to three wakeups; a wakeup can do nothing. Recovery can also start on activation.
