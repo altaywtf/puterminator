@@ -42,12 +42,7 @@ The [runner](check.sh) uses Everystate via `npx`. It removes the receipt guard f
 
 ### Undo selection
 
-When [undoChanges](../../../src/server/plans/changes.ts) or `maybeApplied` changes, also run `bash .agents/skills/check-tla-ts.sh undo` from the root after `pnpm install --frozen-lockfile`.
-The [runner](../check-tla-ts.sh) bundles the implementation with esbuild so Node resolves its imports. TLA-ts checks [nine pairs](undo.tla.ts) of video and subtitle move outcomes: done, lost response or rejected.
-Require `undoCoversPossibleWrites` to fail when the scratch copy ignores uncertain writes, then pass on the original function.
-
-This checks selection and video-first ordering. It allows independent outcomes, including pairs the runner may prevent.
-Inspect both logs in the printed directory. Treat skipped exports or unsupported code as incomplete. Replay unexpected traces in [changes.test.ts](../../../src/server/plans/changes.test.ts).
+The [undo tests](../../../src/server/plans/changes.test.ts) vary video and subtitle move outcomes independently, including pairs the runner may prevent. In a scratch copy of [undoChanges](../../../src/server/plans/changes.ts), drop failed steps with `maybeApplied`. Require the lost-response cases to fail.
 
 ## Read a failure
 

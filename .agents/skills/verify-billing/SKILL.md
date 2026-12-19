@@ -17,15 +17,7 @@ Only a final receipt can increase usage, once. A broken fence can charge the sam
 3. Require exit 0 and an empty queue on the original with [Billing.cfg](model/Billing.cfg).
 4. Require [router](../../../src/server/inference/router.test.ts), [stream metering](../../../src/server/inference/ollama.test.ts) and [credits](../../../src/server/inference/credits.test.ts) tests to pass. Replay counterexamples against those owners before calling a trace a product bug.
 
-## Monthly cap
-
-When [blockedBy](../../../src/server/inference/credits.ts) changes, also run `bash .agents/skills/check-tla-ts.sh cap` from the root.
-[cap.tla.ts](cap.tla.ts) checks 16 inputs: usage 0–3, cap 1–2, and the last UTC minute of leap February and December.
-Require `respectsCap` to fail at equality with `<` changed to `<=`, then pass on the original function.
-This checks the block reason and reset date. The grant model above covers concurrent settlement.
-
-The [runner](../check-tla-ts.sh) bundles the implementation with esbuild for Node import resolution. It runs pinned TLA-ts with npm install scripts disabled.
-Inspect both logs in the printed directory. Treat skipped exports or unsupported code as incomplete. Replay unexpected traces in [credits.test.ts](../../../src/server/inference/credits.test.ts).
+For the monthly cap, change `<` to `<=` in a scratch copy of [blockedBy](../../../src/server/inference/credits.ts). Require the credit tests to fail at equality.
 
 ## Mapping and limits
 

@@ -6,6 +6,31 @@ import type { WalkedFile } from "../library/tree";
 const run = (changes: Run["changes"]): Run => ({ id: "p", title: "t", changes, steps: changes.map((c) => ({ change: c.id, state: "done", error: null })) });
 
 describe("undoChanges", () => {
+  it.each([
+    ["done", "done", ["c1", "c1s1"]],
+    ["done", "lost", ["c1", "c1s1"]],
+    ["done", "rejected", ["c1"]],
+    ["lost", "done", ["c1", "c1s1"]],
+    ["lost", "lost", ["c1", "c1s1"]],
+    ["lost", "rejected", ["c1"]],
+    ["rejected", "done", ["c1s1"]],
+    ["rejected", "lost", ["c1s1"]],
+    ["rejected", "rejected", []],
+  ])("selects possible writes in order for video %s and subtitle %s", (video, subtitle, expected) => {
+    const moves = run([
+      { id: "c1", op: "move", path: "/a.mkv", to: "/M/a.mkv", bytes: 0 },
+      { id: "c1s1", op: "move", path: "/a.srt", to: "/M/a.srt", bytes: 0 },
+    ]);
+
+    const steps = moves.steps.map((step): Run["steps"][number] => {
+      const outcome = step.change === "c1" ? video : subtitle;
+
+      return outcome === "done" ? step : { ...step, state: "failed", error: outcome, maybeApplied: outcome === "lost" };
+    });
+
+    expect(undoChanges({ ...moves, steps }).map((change) => change.id)).toEqual(expected);
+  });
+
   it("moves each video back before its subtitles, last change first", () => {
     const back = undoChanges(
       run([
