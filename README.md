@@ -7,7 +7,7 @@
 <p align="center">
   Chat with your put.io library and clean it up.
   <br />
-  <a href="https://puterminator.com"><b>puterminator.com</b></a> · <a href="https://puterminator.com/privacy">privacy</a> · <a href="LICENSE">MIT</a>
+  <a href="https://puterminator.com"><b>Open puterminator</b></a> · <a href="#run-locally">Run the demo</a> · <a href="https://puterminator.com/privacy">Privacy</a>
 </p>
 
 <p align="center">
@@ -15,9 +15,9 @@
   <img src=".github/readme/cleanup.png" width="49%" alt="A cleanup plan shown as a diff" />
 </p>
 
-Try **clean up my downloads**. Review which files puterminator proposes to
-rename, move or send to the trash. Apply the plan when you're ready.
-You can also approve a recurring cleanup.
+Try **“Clean up my downloads.”** Before you apply the plan, check which files
+puterminator will rename, move or send to the trash. You can also approve a
+recurring cleanup.
 
 | Task | Try asking |
 | --- | --- |
@@ -28,7 +28,8 @@ You can also approve a recurring cleanup.
 
 ## Run locally
 
-Use the Node version in `.node-version`. The demo uses a sample library and needs no credentials.
+The demo uses a sample library and needs no credentials.
+Use the Node version in [.node-version](.node-version).
 
 ```sh
 pnpm install --frozen-lockfile
@@ -37,4 +38,4 @@ pnpm dev:fake
 
 Open the local URL printed in the terminal.
 
-[Use real APIs or deploy](CONTRIBUTING.md) · [Architecture](docs/architecture.md)
+[Use real APIs or deploy](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [MIT](LICENSE)
