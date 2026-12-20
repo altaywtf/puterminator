@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/icon-192.png" width="72" alt="" />
+  <img src="public/icon-192.png" width="112" alt="" />
 </p>
 
 <h1 align="center">puterminator</h1>
