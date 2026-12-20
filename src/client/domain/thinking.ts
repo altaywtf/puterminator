@@ -16,6 +16,8 @@ export type ThinkingClock = typeof ThinkingClock.Type;
 
 export const emptyClock: ThinkingClock = { started: {}, ended: {}, seconds: {} };
 
+export const discardPartial = ({ seconds }: ThinkingClock): ThinkingClock => ({ started: {}, ended: {}, seconds });
+
 const toSeconds = (ms: number) => Math.max(1, Math.round(ms / 1000));
 
 export function onPartial(clock: ThinkingClock, content: ReadonlyArray<ContentBlock>, at: number): ThinkingClock {

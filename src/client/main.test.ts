@@ -1,9 +1,36 @@
 import { Story } from "effect/ui/testing";
 import { describe, expect, it } from "vitest";
 import { App } from "./app";
+import { thoughtSeconds } from "./domain/thinking";
 import { CheckMe, initialModel, Message, RetryNow, SendDraft, SendFeedback } from "./main";
 
 const story = () => Story.start(App, {}).given(initialModel);
+
+describe("streaming", () => {
+  const receive = (...frames: Array<Message>) => frames.reduce((model, frame) => story().given(model).send(frame).model, initialModel);
+  const content = [{ type: "thinking", thinking: "Checking" }];
+  const start = (at: number) => Message.ReceivedPartial({ content, at });
+  const finish = (at: number) => Message.ReceivedMessage({ message: { role: "assistant", content }, at });
+  const ask = (at: number) => Message.ReceivedMessage({ message: { role: "user", content: "Check" }, at });
+
+  it.each(["clear", "disconnect"])("drops unfinished timing on %s and keeps completed times", (event) => {
+    const frames = [ask(0), start(0), finish(3000), ask(4000), start(4000)];
+
+    const interruption = event === "clear"
+      ? [Message.ReceivedPartial({ content: null, at: 5000 })]
+      : [Message.LostSocket({ attempts: 1 }), Message.ReceivedHistory({ messages: receive(...frames).history })];
+
+    const { clock } = receive(...frames, ...interruption, ask(14_000), start(14_000), finish(16_000));
+
+    expect(thoughtSeconds(clock, "m4.0")).toBe(2);
+    expect(thoughtSeconds(clock, "m1.0")).toBe(3);
+  });
+
+  it("does not reuse a previous thread's times for unobserved replies", () => {
+    const { clock } = receive(ask(0), start(0), finish(3000), Message.ReceivedHistory({ messages: [] }), ask(4000), finish(5000));
+    expect(thoughtSeconds(clock, "m1.0")).toBeNull();
+  });
+});
 
 describe("sending", () => {
   it("gives the draft back when the message never left", () => {
