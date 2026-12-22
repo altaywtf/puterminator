@@ -18,7 +18,7 @@ import { DownloadLinksResponse } from "../shared/tools";
 import { Agent } from "./agent/agent";
 import type { AgentUpdate } from "./agent/agent";
 import { getJson } from "./http";
-import { emptyClock, onMessage, onPartial, ThinkingClock } from "./domain/thinking";
+import { discardPartial, emptyClock, onMessage, onPartial, ThinkingClock } from "./domain/thinking";
 import { exclusionKey, savedExclusions, saveExclusions, selectMedia } from "./domain/media-selection";
 
 const MAX_PROMPT = 4000;
@@ -489,14 +489,14 @@ export const update = AppDef.update({
   GotMe: ($, { me }) =>
     me.signedIn
       ? $.evolve({ session: Session.SignedIn(), connection: Connection.Connecting() })
-      : $.evolve({ session: Session.SignedOut({ configured: me.configured }), connection: Connection.Idle(), agent: null, partial: null }),
+      : $.evolve({ session: Session.SignedOut({ configured: me.configured }), connection: Connection.Idle(), agent: null, partial: null, clock: emptyClock }),
   FailedMe: ($) => $.evolve({ session: Session.Failed() }),
   ClickedRetryMe: ($) => $.evolve({ session: Session.Loading() }).run(FetchMe.make()),
   KeptSession: ($) => $.model,
   ConnectedSocket: ($) =>
     $.evolve({ connection: Connection.Connected(), attempts: 0, error: null }).run(FocusComposer.make({ when: "idle", wasFocused: $.model.composerFocused })),
   LostSocket: ($, { attempts }) =>
-    $.evolve({ connection: Connection.Lost(), attempts, partial: null, sending: false, stopping: false }).run(CheckMe.make()),
+    $.evolve({ connection: Connection.Lost(), attempts, partial: null, clock: discardPartial, sending: false, stopping: false }).run(CheckMe.make()),
   ClickedRetryNow: ($) => (Connection.guards.Lost($.model.connection) ? $.evolve({ connection: Connection.Connecting() }).run(RetryNow.make()) : $.model),
   ReceivedState: ($, { state }) =>
     $.evolve({
@@ -505,7 +505,14 @@ export const update = AppDef.update({
       stopping: (s) => s && state.busy,
       wait: (w) => (state.busy || $.model.sending ? w : null),
     }),
-  ReceivedHistory: ($, { messages }) => $.evolve({ history: messages, partial: null, synced: true, composerHandoff: "none" }).run(ScrollThread.make({ force: true })),
+  ReceivedHistory: ($, { messages }) =>
+    $.evolve({
+      history: messages,
+      partial: null,
+      clock: messages.length === 0 ? emptyClock : discardPartial,
+      synced: true,
+      composerHandoff: "none",
+    }).run(ScrollThread.make({ force: true })),
   ReceivedMessage: ($, { message: m, at }) =>
     $.evolve({
       history: (h) => [...h, m],
@@ -516,7 +523,7 @@ export const update = AppDef.update({
     }).run(ScrollThread.make({ force: false })),
   Ticked: ($, { at }) => $.evolve({ wait: (w) => (isLocked($.model) ? { since: w?.since ?? at, now: at } : null) }),
   ReceivedPartial: ($, { content, at }) =>
-    $.evolve({ partial: content, clock: (c) => (content ? onPartial(c, content, at) : c) }).run(ScrollThread.make({ force: false })),
+    $.evolve({ partial: content, clock: (c) => (content ? onPartial(c, content, at) : discardPartial(c)) }).run(ScrollThread.make({ force: false })),
   ReceivedError: ($, { message: error }) => $.evolve({ error, sending: false, wait: (w) => (isBusy($.model) ? w : null) }),
   UpdatedDraft: ($, { value }) =>
     $.evolve({
