@@ -33,7 +33,7 @@ pnpm verify                      # the gate: typecheck, lint, knip, test, build
 | Startup, SDK, provider, chat and billing | `pnpm verify`, [authenticated browser journey](.agents/skills/verify-puterminator/SKILL.md#chat-integration) and [billing model](.agents/skills/verify-billing/SKILL.md) |
 | Deployed behaviour | Separate CI asset health from authenticated live chat. Critical integration work stays open until the deployed journey passes. On failure inspect evidence before another paid turn. |
 
-Iterate on root Vitest suites with `pnpm test -- --since-last-run`, then finish with `pnpm verify`. Add a test only when it catches something existing coverage misses, and prove it fails with the fix reverted.
+Iterate on root Vitest suites with `pnpm test --since-last-run`, then finish with `pnpm verify`. Add a test only when it catches something existing coverage misses, and prove it fails with the fix reverted.
 
 ## Hazards
 
