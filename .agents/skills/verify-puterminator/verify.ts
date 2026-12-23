@@ -264,6 +264,33 @@ const doctor = async () => {
   if (problems.length > 0) refuse("instance not worth driving");
 };
 
+const staticFiles = async () => {
+  const url = requireRun().url ?? refuse("no url yet");
+
+  const get = async (path: string) => {
+    const r = await fetch(`${url}${path}`, { signal: AbortSignal.timeout(10_000) });
+
+    return { status: r.status, type: r.headers.get("content-type") ?? "", cache: r.headers.get("cache-control") ?? "", csp: r.headers.has("content-security-policy"), body: await r.text() };
+  };
+
+  const expect = (label: string, ok: boolean, got: Awaited<ReturnType<typeof get>>) => {
+    console.log(`${label.padEnd(14)} ${got.status} ${got.type} [${got.cache}]`);
+
+    if (!ok) refuse(`static files: ${label}`);
+  };
+
+  const index = await get("/");
+  expect("index.html", index.status === 200 && index.csp && !index.cache.includes("immutable"), index);
+  const script = await get(index.body.match(/\/assets\/index-[^"]+\.js/)?.[0] ?? refuse("index.html names no script"));
+  expect("asset", script.status === 200 && script.type.includes("javascript") && script.cache === "public, max-age=31536000, immutable", script);
+  const missing = await get("/assets/index-missing.js");
+  expect("missing asset", missing.status === 404 && !missing.type.includes("html") && missing.cache === "no-store", missing);
+  const deep = await get("/deep/link");
+  expect("deep link", deep.status === 200 && deep.csp && deep.body === index.body && deep.cache === index.cache, deep);
+  const api = await get("/api/nope");
+  expect("api route", api.status === 401 && api.type.includes("json"), api);
+};
+
 const pw = (args: ReadonlyArray<string>) => {
   const run = requireRun();
   const evidence = join(runDir(run.id), "evidence");
@@ -308,6 +335,7 @@ const main = async ([command, ...args]: ReadonlyArray<string>) => {
     await up(args.includes("--built"));
 
     try {
+      await staticFiles();
       execFileSync(process.execPath, ["proof/opencode/chat.mjs", "fake"], { stdio: "inherit" });
 
       if (fakeLog().some((line) => WRITE.test(line))) refuse("unexpected library write");

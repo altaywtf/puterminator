@@ -1,6 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect } from "effect";
-import { HttpServerRequest } from "effect/http/HttpServerRequest";
+import { fromWeb, HttpServerRequest } from "effect/http/HttpServerRequest";
 import { WORKER_ROUTES } from "../shared/contract";
 import Puterminator, { Inference } from "./agent";
 import { readConfig } from "./config";
@@ -30,7 +30,7 @@ export default Cloudflare.Worker(
     observability: { enabled: true },
     assets: {
       directory: "./dist",
-      notFoundHandling: "single-page-application",
+      notFoundHandling: "none",
       runWorkerFirst: WORKER_ROUTES,
     },
     dev: Number.isInteger(portlessPort) && portlessPort > 0 ? { port: portlessPort, strictPort: true } : { port: 1337 },
@@ -40,10 +40,13 @@ export default Cloudflare.Worker(
     yield* Inference;
     const agents = yield* Puterminator;
     const email = yield* Cloudflare.Email.Send(FeedbackEmail);
+    const env = yield* Cloudflare.WorkerEnvironment;
 
     const deps: RouteDeps<RuntimeContext> = {
       config,
       agentFor: (uid) => agents.getByName(uid),
+      shell: ({ method, headers }) =>
+        Effect.suspend(() => Cloudflare.fromCloudflareFetcher(env.ASSETS).fetch(fromWeb(new Request(`${PUBLIC_ORIGIN}/`, { method, headers })))),
       sendFeedback: (feedback, from) => {
         const message = {
           from: { name: "puterminator", email: FEEDBACK_FROM },
