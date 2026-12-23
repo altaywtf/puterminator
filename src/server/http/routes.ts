@@ -1,7 +1,8 @@
 import { Effect, Option, Redacted, Result, Schema } from "effect";
 import type { HttpServerRequest } from "effect/http/HttpServerRequest";
+import type { HttpServerError } from "effect/http/HttpServerError";
 import { HttpServerResponse } from "effect/http";
-import { Feedback, FEEDBACK_MAX_CHARS, feedbackText } from "../../shared/contract";
+import { Feedback, FEEDBACK_MAX_CHARS, feedbackText, WORKER_ROUTES } from "../../shared/contract";
 import type { Me } from "../../shared/contract";
 import type { AppConfig } from "../config";
 import type { FeedbackSender, UserAgent } from "./user-agent";
@@ -23,6 +24,8 @@ export class FeedbackFailed extends Schema.TaggedError<FeedbackFailed, { readonl
 export interface RouteDeps<R = never> {
   readonly config: AppConfig;
   readonly agentFor: (uid: string) => UserAgent;
+  /** Serves index.html for a path that is neither a static file nor a Worker route. */
+  readonly shell: (request: HttpServerRequest) => Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError, R>;
   readonly putioFetch?: typeof fetch;
   readonly sendFeedback?: (feedback: Feedback, from: FeedbackSender & { readonly uid: string }) => Effect.Effect<unknown, FeedbackFailed, R>;
 }
@@ -32,15 +35,20 @@ const FEEDBACK_MAX_BODY = FEEDBACK_MAX_CHARS * 4 + 1024;
 
 const text = (body: string, status: number) => HttpServerResponse.text(body, { status });
 const expireCookie = (name: string) => HttpServerResponse.expireCookieUnsafe(name, { path: "/", httpOnly: true, secure: true, sameSite: "lax" });
+const isWorkerRoute = (path: string) => WORKER_ROUTES.some((route) => (route.endsWith("/*") ? path.startsWith(route.slice(0, -1)) : path === route));
 const json = (body: Schema.Json, status = 200) => HttpServerResponse.jsonUnsafe(body, { status });
 
-/** Every Worker route. `publicUrl` is the Worker's own URL: the custom domain, or localhost under dev. */
+/** Every Worker route, and every path no static file matched. `publicUrl` is the Worker's own URL: the custom domain, or localhost under dev. */
 export const makeHandler = <R = never>(deps: RouteDeps<R>) => (request: HttpServerRequest, publicUrl: string) =>
   Effect.gen(function* () {
     const origin = URL.canParse(publicUrl) ? new URL(publicUrl).origin : null;
     const url = new URL(request.url, origin ?? "http://localhost");
     const auth = origin ? deps.config.auth : null;
     const path = url.pathname;
+
+    if (path.startsWith("/assets/")) return text("not found", 404).pipe(HttpServerResponse.setHeader("cache-control", "no-store"));
+
+    if (!isWorkerRoute(path)) return yield* deps.shell(request);
 
     const current = (raw: string | undefined) =>
       Effect.gen(function* () {

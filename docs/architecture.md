@@ -9,6 +9,7 @@ flowchart LR
   B[Browser] -- "/, /assets/*, /privacy" --> A[Static assets: dist/]
   B -- "/auth/*, /api/*" --> W[Worker: routes.ts]
   B -- "/agent WebSocket" --> W
+  A -- "no file matches" --> W
   W -- "getByName(putio-uid)" --> D[Durable Object Puterminator: agent.ts + conversation.ts]
   W -- OAuth code exchange --> P[put.io API]
   D -- "@putdotio/sdk" --> P
@@ -17,7 +18,7 @@ flowchart LR
   D --- S[(SQLite in the Durable Object: store.ts)]
 ```
 
-- Assets answer first. Only `WORKER_ROUTES` in [`contract.ts`](../src/shared/contract.ts) reach the Worker, and unknown paths fall back to the SPA.
+- Assets answer first. Only `WORKER_ROUTES` in [`contract.ts`](../src/shared/contract.ts) reach the Worker first. The Worker also answers paths no file matches: 404 for `/assets/*`, the SPA for the rest.
 - Every authenticated route checks the signed session cookie and its `session_gen` against the user's Durable Object, so sign-out ends every session at once.
 - The browser and the Durable Object exchange `ClientEvent` and `ServerEvent` JSON frames ([`contract.ts`](../src/shared/contract.ts)). Both sides decode with Effect Schema and drop frames that fail.
 

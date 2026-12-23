@@ -25,11 +25,13 @@ const noAgent = (): UserAgent => {
   throw new Error("no route may reach a Durable Object without valid sign-in config");
 };
 
+const shell = () => Effect.succeed(HttpServerResponse.text("shell"));
+
 const call = async (env: Record<string, string>, path: string, init?: RequestInit, publicUrl = PUBLIC_URL) => {
   const config = await configFrom(env);
 
   if (!Exit.isSuccess(config)) throw new Error("config failed");
-  const handle = makeHandler({ config: config.value, agentFor: noAgent });
+  const handle = makeHandler({ config: config.value, agentFor: noAgent, shell });
   const response = await Effect.runPromise(handle(HttpServerRequest.fromWeb(new Request(`${PUBLIC_URL}${path}`, init)), publicUrl));
 
   return HttpServerResponse.toWeb(response);
@@ -82,6 +84,23 @@ describe("config", () => {
   }
 });
 
+describe("paths no static file matched", () => {
+  for (const [state, env] of [["valid", valid], ["invalid", { ...valid, SESSION_SECRET: "short" }]] as const) {
+    it(`answers a missing asset with an uncached 404 under ${state} sign-in config`, async () => {
+      for (const path of ["/assets/index-old.js", "/assets/old.css?v=1", "/assets/"]) {
+        const response = await call(env, path);
+        expect([response.status, response.headers.get("cache-control"), response.headers.get("content-type")], path).toEqual([404, "no-store", expect.stringMatching(/^text\/plain/)]);
+      }
+    });
+
+    it(`serves the app for other paths and keeps it off Worker routes under ${state} sign-in config`, async () => {
+      for (const path of ["/deep/link", "/agentx", "/auth", "/api", "/Assets/x.js"]) expect(await (await call(env, path)).text(), path).toBe("shell");
+
+      for (const path of ["/agent", "/agent/x", "/auth/nope", "/api/nope"]) expect(await (await call(env, path)).text(), path).not.toBe("shell");
+    });
+  }
+});
+
 describe("OAuth callback", () => {
   const gravatar = "https://www.gravatar.com/avatar/abc";
 
@@ -130,7 +149,7 @@ describe("OAuth callback", () => {
     });
 
     const store = makeStore(memorySql());
-    const handle = makeHandler({ config: config.value, agentFor: agent, putioFetch: putioWith(avatar), sendFeedback });
+    const handle = makeHandler({ config: config.value, agentFor: agent, shell, putioFetch: putioWith(avatar), sendFeedback });
     const request = new Request(`${PUBLIC_URL}/auth/callback?code=${code}&state=st`, { headers: { cookie: "__Host-pt_oauth_state=st" } });
     const response = HttpServerResponse.toWeb(await Effect.runPromise(handle(HttpServerRequest.fromWeb(request), PUBLIC_URL)));
     const session = response.headers.getSetCookie().find((c) => c.startsWith("__Host-pt_session=")) ?? "";
