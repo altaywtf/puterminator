@@ -1,5 +1,5 @@
 import { correctness, strict } from "@effect/tsgo/oxlint-presets";
-import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/effect";
+import uinaf, { env, ignorePatterns } from "@uinaf/oxlint-config/effect";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
@@ -7,7 +7,6 @@ export default defineConfig({
   env,
   ignorePatterns: [...ignorePatterns, ".alchemy/**", "dist/**", "workshop/**"],
   jsPlugins: ["@xstate/effect/oxlint"],
-  options,
   rules: {
     "@nkzw/no-instanceof": "off",
     "curly": "off",

@@ -11,7 +11,8 @@ overrides:
   "@effect/sql-d1": "catalog:"
   "@alchemy.run/cloudflare-runtime>unenv": "2.0.0-rc.24"
   # capnp-es (via @alchemy.run/cloudflare-runtime) needs typescript only in its compiler entry, which nothing loads.
-  "capnp-es>typescript:peer": "^5.7.3 || ^6.0.0 || 7"
+  # Keep the range in ":peer" selectors: Renovate cannot parse "name:peer".
+  "capnp-es>typescript@*:peer": "^5.7.3 || ^6.0.0 || 7"
 allowBuilds:
   "@parcel/watcher": false
   esbuild: true
