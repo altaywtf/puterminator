@@ -1783,14 +1783,17 @@ export const makeAgent = (deps: AgentDeps) =>
           }
         })),
       setAuth: (token: string, username: string, avatarUrl: string | null) =>
-        Effect.sync(() => {
-          store.deleteToken();
-          streamToken = null;
-          store.setToken(token);
-          setState({ ...state, username, avatarUrl });
+        store.sealToken(token).pipe(
+          Effect.orDie,
+          Effect.map((sealed) => {
+            store.deleteToken();
+            streamToken = null;
+            store.setToken(sealed);
+            setState({ ...state, username, avatarUrl });
 
-          return sessionGen();
-        }),
+            return sessionGen();
+          }),
+        ),
       signOut: Effect.gen(function* () {
         endSession();
         yield* pauseRules("you signed out");

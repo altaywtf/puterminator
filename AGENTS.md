@@ -43,6 +43,7 @@ Iterate on root Vitest suites with `pnpm test --since-last-run`, then finish wit
 - History is append-only; editing a stored message breaks thinking signatures and the prompt cache.
 - The model only proposes library changes: trash, rename, move, restore and subtitle uploads start from browser frames (`apply`, `retry`, `undo`) or from the alarm of a rule the person approved, once per due time, and are never retried automatically. The one write a tool makes is asking put.io for download links.
 - A deploy deletes any live secret that [`config.ts`](src/server/config.ts) doesn't read through `Config`.
+- Losing or replacing `TOKEN_ENCRYPTION_KEY` locks every signed-in user out of their Durable Object: back it up before the first deploy that uses it. A release without [`token-cipher.ts`](src/server/token-cipher.ts) signs out each user whose token is encrypted, so fix forward past it.
 - Roll back by redeploying an earlier commit; `wrangler rollback` fails on this script.
 
 ## Needs the user

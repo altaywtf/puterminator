@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { finalCost, generationID, router } from "./router";
 import { makeStore, month } from "../store";
+import { testCipher } from "../testing/cipher";
 import { memorySql } from "../testing/sqlite";
 
 const billingDate = Date.UTC(2026, 0, 15);
@@ -85,15 +86,15 @@ const request = (signal?: AbortSignal) =>
 
 const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: string) => Promise<Response>) => {
   const sql = memorySql();
-  const store = makeStore(sql);
-  store.setToken("synthetic");
+  const store = makeStore(sql, testCipher());
+  store.setToken({ token: "synthetic", envelope: "enc:synthetic" });
   const calls: Array<string> = [];
   const cancelled: Array<string> = [];
   const data = { is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: "stop" };
 
   const start = (cap = 1e9, receipt: (key: string) => Promise<string | null> = async () => null, ollamaUsage?: (key: string) => Promise<number | null>) =>
     router({
-      store: makeStore(sql),
+      store,
       cap,
       background: (task) => {
         void task;
@@ -142,7 +143,7 @@ it("starts a durable grace period on first observation and absorbs only the expi
 });
 
 it("gives legacy generations a full recovery window without requiring the retired provider", async () => {
-  const store = makeStore(memorySql());
+  const store = makeStore(memorySql(), testCipher());
   const scheduleRecovery = vi.fn(async () => {});
   const send = vi.fn(async () => new Response());
 
@@ -333,7 +334,7 @@ it("settles once when stopped headers arrive during receipt lookup", async () =>
 });
 
 it("retains a reviewed reservation across a new turn and deletion", () => {
-  const store = makeStore(memorySql());
+  const store = makeStore(memorySql(), testCipher());
   const saved = JSON.stringify({ key: "old", generation: "gen-reviewed", month: m, sequence: 1 });
   store.setSecret("inference_review", saved);
   store.setSecret("inference_sequence", "1");
@@ -347,13 +348,13 @@ it("retains a reviewed reservation across a new turn and deletion", () => {
 
 it("preserves an unknown dispatch through deletion and rollover without restoring old usage", async () => {
   const sql = memorySql();
-  const store = makeStore(sql);
+  const store = makeStore(sql, testCipher());
   const prior = "2025-11";
   const saved = JSON.stringify({ key: "lost", month: prior, generation: null, sequence: 1 });
   store.reserveInference(saved);
   store.deleteUserData("2025-12", 2);
   store.finishErasure(2);
-  const restored = makeStore(sql);
+  const restored = makeStore(sql, testCipher());
   let generation: string | null = null;
   const sends = vi.fn(async () => new Response());
 
@@ -417,7 +418,7 @@ it("keeps a headerless SSE stream intact and fails closed when the generation is
 });
 
 it("keeps dispatch numbers ahead of an unresolved grant recovered after erasure", () => {
-  const store = makeStore(memorySql());
+  const store = makeStore(memorySql(), testCipher());
   const previous = store.reserveInference("before");
   store.deleteUserData(m, 2);
   store.finishErasure(2);
@@ -427,7 +428,7 @@ it("keeps dispatch numbers ahead of an unresolved grant recovered after erasure"
 
 it("retains a deletion fence until the matching SDK erasure completes", () => {
   const sql = memorySql();
-  const store = makeStore(sql);
+  const store = makeStore(sql, testCipher());
   store.append({ role: "user", content: "archived" });
   store.archiveHistory();
   store.append({ role: "assistant", content: [{ type: "thinking", signature: "signed", thinking: "current" }] });
@@ -435,7 +436,7 @@ it("retains a deletion fence until the matching SDK erasure completes", () => {
   expect(store.thread().rows).toEqual(saved.map((row) => row.json));
   expect(sql.exec("SELECT json FROM messages")).toEqual(saved);
   store.deleteUserData(m, 2);
-  const restored = makeStore(sql);
+  const restored = makeStore(sql, testCipher());
   restored.finishErasure(1);
   expect(() => restored.thread()).toThrow("History deletion pending");
   restored.finishErasure(2);
@@ -451,7 +452,7 @@ it("keeps unresolved charges across cancellation, erasure and eviction, then pay
   await expect(response.text()).rejects.toThrow("Inference stopped");
   expect(cancelled).toEqual(calls);
   store.deleteUserData(m);
-  store.setToken("return");
+  store.setToken({ token: "return", envelope: "enc:return" });
 
   const unresolved = Effect.gen(function* () {
     const pending = yield* Effect.forkChild(Effect.flip(start().reconcile));

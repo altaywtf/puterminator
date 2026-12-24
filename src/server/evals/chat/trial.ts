@@ -11,6 +11,7 @@ import { modelLayer } from "../../inference/runner";
 import { makeStore } from "../../store";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- only the model provider uses the network
 import { makeFakePutio } from "../../testing/fake-putio";
+import { testCipher } from "../../testing/cipher";
 import { memorySql } from "../../testing/sqlite";
 import { answerProblems, library } from "./scenarios";
 import type { Edit, Scenario } from "./scenarios";
@@ -102,7 +103,7 @@ const run = <A, E>(job: Effect.Effect<A, E>) => Effect.runPromise(job.pipe(Effec
 
 export const trial = async (task: Scenario, model: string, key: Redacted.Redacted<string>) => {
   const putio = makeFakePutio({ files: library, pageSize: 50 });
-  const store = makeStore(memorySql());
+  const store = makeStore(memorySql(), testCipher());
   const jobs: Array<Promise<void>> = [];
   const turns: Array<Array<ServerEvent>> = [];
   const { client, status, cost } = measuredClient(model, key);

@@ -100,12 +100,14 @@ jobs:
           PUTIO_CLIENT_ID: ${{ secrets.PUTIO_CLIENT_ID }}
           PUTIO_CLIENT_SECRET: ${{ secrets.PUTIO_CLIENT_SECRET }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
           OPENSUBTITLES_USERNAME: ${{ secrets.OPENSUBTITLES_USERNAME }}
           OPENSUBTITLES_PASSWORD: ${{ secrets.OPENSUBTITLES_PASSWORD }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
         run: |
           test -n "$OLLAMA_API_KEY"
+          test -n "$TOKEN_ENCRYPTION_KEY"
           pnpm exec alchemy deploy --stage prod --yes
       - name: Check deployed assets and public configuration
         run: |

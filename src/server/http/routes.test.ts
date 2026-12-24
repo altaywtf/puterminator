@@ -6,6 +6,7 @@ import type { Feedback } from "../../shared/contract";
 import { readConfig } from "../config";
 import { FeedbackFailed, makeHandler } from "./routes";
 import { makeStore } from "../store";
+import { testCipher } from "../testing/cipher";
 import { memorySql } from "../testing/sqlite";
 import type { UserAgent } from "./user-agent";
 
@@ -15,6 +16,7 @@ const valid = {
   PUTIO_CLIENT_ID: "1234",
   PUTIO_CLIENT_SECRET: "client-secret",
   SESSION_SECRET: "s".repeat(32),
+  TOKEN_ENCRYPTION_KEY: btoa("t".repeat(32)),
   OLLAMA_API_KEY: "test-ollama",
 };
 
@@ -42,6 +44,12 @@ describe("config", () => {
     expect(Exit.isFailure(await configFrom({ ...valid, OLLAMA_API_KEY: "" }))).toBe(true);
     expect(Exit.isSuccess(await configFrom({ ...valid, DEV_FAKE_UPSTREAM: "http://localhost:8788", OLLAMA_API_KEY: "" }))).toBe(true);
   });
+  it("fails Init when the token key is not 32 bytes in base64", async () => {
+    for (const bad of ["", "undefined", "t".repeat(32), btoa("t".repeat(31))]) {
+      expect(Exit.isFailure(await configFrom({ ...valid, TOKEN_ENCRYPTION_KEY: bad })), bad).toBe(true);
+    }
+  });
+
   it("fails Init when a required key is missing, so a deploy cannot drop a live secret", async () => {
     for (const key of Object.keys(valid)) {
       const env = Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
@@ -148,7 +156,7 @@ describe("OAuth callback", () => {
       fetch: () => Effect.die("unused"),
     });
 
-    const store = makeStore(memorySql());
+    const store = makeStore(memorySql(), testCipher());
     const handle = makeHandler({ config: config.value, agentFor: agent, shell, putioFetch: putioWith(avatar), sendFeedback });
     const request = new Request(`${PUBLIC_URL}/auth/callback?code=${code}&state=st`, { headers: { cookie: "__Host-pt_oauth_state=st" } });
     const response = HttpServerResponse.toWeb(await Effect.runPromise(handle(HttpServerRequest.fromWeb(request), PUBLIC_URL)));
