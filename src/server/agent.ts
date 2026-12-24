@@ -23,6 +23,7 @@ import { fakeGateway, RECEIPT_GRACE_MS, router } from "./inference/router";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root: the Durable Object owns the SQLite handle it passes in
 import { makeStore } from "./store";
 import type { Sql } from "./store";
+import { tokenCipher } from "./token-cipher";
 
 const encodeEvent = Schema.encodeSync(ServerFrame);
 
@@ -78,7 +79,9 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         transaction: (body) => raw.storage.transactionSync(body),
       };
 
-      const store = makeStore(sql);
+      const store = makeStore(sql, tokenCipher(config.tokenKey, raw.id.toString()));
+      const tokenStorage = yield* store.unlockToken.pipe(Effect.tapError((error) => Effect.logError(error.message)), Effect.orDie);
+      yield* Effect.logInfo(`put.io token storage: ${tokenStorage}`);
       const sockets = socketSessions(store);
       const sdk = inference.getByName(raw.id.toString());
       const runtime = yield* RuntimeContext;

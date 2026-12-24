@@ -18,6 +18,7 @@ import type { FakeOpenSubtitlesOptions } from "../testing/fake-opensubtitles";
 import { file, makeFakePutio } from "../testing/fake-putio";
 import type { FakePutioOptions } from "../testing/fake-putio";
 import { makeFakeTmdb } from "../testing/fake-tmdb";
+import { testCipher } from "../testing/cipher";
 import { memorySql } from "../testing/sqlite";
 
 const decodeOutput = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
@@ -52,7 +53,7 @@ type SetupOptions = Partial<Omit<FakePutioOptions, "pageSize">> & {
 const setup = async (replies: Array<Reply>, opts: SetupOptions = {}) => {
   const { routed, holdReceipt, cap, history, seed, files, online, tmdb, failSchedule, holdCancel, ...putioOptions } = opts;
   const sql = memorySql();
-  const store = makeStore(sql);
+  const store = makeStore(sql, testCipher());
 
   for (const m of history ?? []) store.append(m);
   seed?.(store);
@@ -473,7 +474,7 @@ describe("a turn", () => {
 
   it("clears a busy flag left by an evicted turn and drops frames that fail to decode", async () => {
     const sql = memorySql();
-    const store = makeStore(sql);
+    const store = makeStore(sql, testCipher());
     store.saveState({ ...store.loadState(Date.now()), busy: true, username: "altay" });
 
     const agent = await Effect.runPromise(
@@ -491,7 +492,7 @@ describe("a turn", () => {
       }),
     );
 
-    expect(makeStore(sql).loadState(Date.now())).toMatchObject({ busy: false, username: "altay" });
+    expect(makeStore(sql, testCipher()).loadState(Date.now())).toMatchObject({ busy: false, username: "altay" });
 
     for (const bad of ["nope", '{"type":"send","text":"","folder":{"id":0,"name":"x"}}', '{"type":"delete"}']) {
       await Effect.runPromise(agent.receive(bad));

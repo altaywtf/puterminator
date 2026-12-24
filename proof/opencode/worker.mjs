@@ -5,6 +5,7 @@ import { Effect, Redacted } from "effect";
 import { signSession, socketSessions, verifySession } from "../../src/server/http/session.ts";
 // oxlint-disable-next-line anti-slop-effect/no-service-constructor-imports -- composition root for the isolated workerd object
 import { makeStore } from "../../src/server/store.ts";
+import { tokenCipher } from "../../src/server/token-cipher.ts";
 import { inferenceHost, sdkCall } from "../../src/server/inference/sdk.ts";
 import { fakeGateway } from "../../src/server/inference/router.ts";
 import { OLLAMA_MODEL } from "../../src/server/inference/ollama.ts";
@@ -13,13 +14,13 @@ export class Connections extends DurableObject {
   store = makeStore({
     exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray(),
     transaction: (body) => this.ctx.storage.transactionSync(body),
-  });
+  }, tokenCipher(Redacted.make(new Uint8Array(32)), this.ctx.id.toString()));
   sockets = socketSessions(this.store);
   waiting = Promise.withResolvers();
   resume = Promise.withResolvers();
 
   async upgrade() {
-    this.store.setToken("fixture");
+    this.store.setToken(await Effect.runPromise(this.store.sealToken("fixture")));
     const secret = Redacted.make("synthetic");
     const cookie = await Effect.runPromise(signSession(secret, "fixture", 0));
     const session = await Effect.runPromise(verifySession(secret, cookie));
@@ -38,6 +39,7 @@ export class Connections extends DurableObject {
 
   async revoke(deleting) {
     await this.waiting.promise;
+    const replacement = await Effect.runPromise(this.store.sealToken("replacement"));
 
     if (deleting) this.store.deleteUserData("2026-12", 1);
     else {
@@ -45,7 +47,7 @@ export class Connections extends DurableObject {
       this.store.setSecret("session_gen", "1");
     }
 
-    this.store.setToken("replacement");
+    this.store.setToken(replacement);
     this.resume.resolve();
   }
 

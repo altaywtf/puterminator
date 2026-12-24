@@ -821,6 +821,7 @@ server.listen(0, "localhost", () => {
       "PUTIO_CLIENT_ID=fake-client",
       "PUTIO_CLIENT_SECRET=fake-secret",
       `SESSION_SECRET=${sessionSecret}`,
+      `TOKEN_ENCRYPTION_KEY=${Buffer.alloc(32, 1).toString("base64")}`,
       `DEV_FAKE_UPSTREAM=${upstream}`,
       "",
     ].join("\n"),

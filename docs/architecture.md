@@ -101,7 +101,7 @@ stateDiagram-v2
 flowchart TB
   D[Puterminator, one per put.io user]
   D --- st[cf_agents_state: AgentState JSON]
-  D --- se[secrets: put.io token, download token, session_gen, snapshot_root]
+  D --- se[secrets: encrypted put.io token, session_gen, snapshot_root]
   D --- us[usage: weighted tokens per month]
   D --- me[messages and archived_messages: chat history]
   D --- fi[files and file_mime: library snapshot and MIME types]
@@ -109,5 +109,7 @@ flowchart TB
   D --- ru[rules: standing rule machine snapshots]
   D --- fb[feedback_sent: daily feedback rate-limit count]
 ```
+
+[`token-cipher.ts`](../src/server/token-cipher.ts) encrypts the put.io token with `TOKEN_ENCRYPTION_KEY` and binds it to its Durable Object. Each object unlocks its token on start, encrypts one saved by an earlier release, and refuses to start if the token doesn't open. The Worker secret and the storage share one Cloudflare account, so an account admin can still decrypt.
 
 [`store.ts`](../src/server/store.ts) owns the table definitions; [AGENTS.md](../AGENTS.md#hazards) lists the names that carry users' data across deploys.

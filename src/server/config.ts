@@ -3,6 +3,8 @@ import { DEFAULT_MONTHLY_CREDITS } from "../shared/credits";
 import { DevUpstream } from "./dev";
 import { OLLAMA_MODEL } from "./inference/ollama";
 import type { OpenSubtitlesCredentials } from "./subtitles/opensubtitles";
+import { parseTokenKey } from "./token-cipher";
+import type { TokenKey } from "./token-cipher";
 
 const Secret = Schema.String.check(
   Schema.makeFilter((s: string) => {
@@ -27,6 +29,8 @@ type AuthConfig = {
 export type AppConfig = {
   /** null when a sign-in secret is invalid: every route but /api/me fails closed. */
   readonly auth: AuthConfig | null;
+  /** Encrypts put.io tokens at rest. */
+  readonly tokenKey: TokenKey;
   readonly paused: boolean;
   readonly model: string;
   /** Each user's monthly credits. */
@@ -75,12 +79,16 @@ export const readRouter = Effect.gen(function* () {
 /**
  * Read in the Worker's construction phase: each key becomes a secret binding on deploy. A missing
  * key fails Init, so a deploy without it stops instead of deleting the live secret; a present but
- * invalid one leaves `auth` null.
+ * invalid sign-in secret leaves `auth` null, and an invalid token key fails Init.
  */
 export const readConfig = Effect.gen(function* () {
   const PUTIO_CLIENT_ID = yield* Config.String("PUTIO_CLIENT_ID");
   const PUTIO_CLIENT_SECRET = yield* Config.Redacted("PUTIO_CLIENT_SECRET");
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
+  const tokenKey = parseTokenKey(Redacted.value(yield* Config.Redacted("TOKEN_ENCRYPTION_KEY")));
+
+  if (Option.isNone(tokenKey)) return yield* Effect.die(new Error("Set TOKEN_ENCRYPTION_KEY to 32 random bytes in base64"));
+
   const { devUpstream } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
   const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(DEFAULT_MONTHLY_CREDITS));
@@ -100,7 +108,7 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, paused, model: OLLAMA_MODEL, monthlyCredits, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = { auth, tokenKey: tokenKey.value, paused, model: OLLAMA_MODEL, monthlyCredits, openSubtitles, tmdbToken, devUpstream };
 
   return config;
 });

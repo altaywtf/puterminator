@@ -1,8 +1,10 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { PlanRecord } from "../shared/actions";
 import { AgentState, Folder, initialAgentState, MessageParam } from "../shared/contract";
 import { FolderGuards } from "./rules/rules";
 import type { WalkedFile } from "./library/tree";
+import { isSealed } from "./token-cipher";
+import type { TokenCipher } from "./token-cipher";
 
 type SqlValue = string | number | null;
 
@@ -48,10 +50,12 @@ const str = String;
 const strOrNull = (v: SqlCell) => (v == null ? null : str(v));
 const num = Number;
 
+export type SealedToken = { readonly token: string; readonly envelope: string };
+
 export const month = (now: number) => new Date(now).toISOString().slice(0, 7);
 
-/** The v1 tables and the Agents SDK state row, unchanged, so adopted Durable Objects keep their data. */
-export const makeStore = (sql: Sql) => {
+/** The v1 tables and the Agents SDK state row, unchanged, so adopted Durable Objects keep their data. Run `unlockToken` before reading a saved token. */
+export const makeStore = (sql: Sql, cipher: TokenCipher) => {
   sql.exec("CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY NOT NULL, state TEXT)");
   sql.exec("CREATE TABLE IF NOT EXISTS secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   sql.exec("CREATE TABLE IF NOT EXISTS usage (month TEXT PRIMARY KEY, tokens INTEGER NOT NULL)");
@@ -65,6 +69,9 @@ export const makeStore = (sql: Sql) => {
   sql.exec("CREATE TABLE IF NOT EXISTS plans (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, json TEXT NOT NULL)");
   sql.exec("CREATE TABLE IF NOT EXISTS feedback_sent (day TEXT PRIMARY KEY, count INTEGER NOT NULL)");
   sql.exec("CREATE TABLE IF NOT EXISTS rules (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, machine TEXT NOT NULL)");
+
+  const storedToken = () => strOrNull(sql.exec("SELECT value FROM secrets WHERE key = 'putio_token'")[0]?.value);
+  let unlocked: SealedToken | null = null;
 
   return {
     loadState: (now: number): AgentState => {
@@ -88,9 +95,37 @@ export const makeStore = (sql: Sql) => {
       sql.exec("INSERT OR REPLACE INTO cf_agents_state (id, state) VALUES (?, ?)", AGENTS_SDK_STATE_ROW_ID, encodeState(state));
     },
 
-    token: (): string | null => strOrNull(sql.exec("SELECT value FROM secrets WHERE key = 'putio_token'")[0]?.value),
-    setToken: (token: string) => {
-      sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('putio_token', ?)", token);
+    token: (): string | null => {
+      const stored = storedToken();
+
+      if (stored === null) return null;
+
+      if (stored !== unlocked?.envelope) throw new Error("The stored put.io token is locked");
+
+      return unlocked.token;
+    },
+    unlockToken: Effect.gen(function* () {
+      sql.exec("DELETE FROM secrets WHERE key = 'download_token'");
+      const stored = storedToken();
+
+      if (stored === null) return "none" as const;
+
+      if (isSealed(stored)) {
+        unlocked = { envelope: stored, token: yield* cipher.open(stored) };
+
+        return "encrypted" as const;
+      }
+
+      const envelope = yield* cipher.seal(stored);
+      sql.exec("UPDATE secrets SET value = ? WHERE key = 'putio_token' AND value = ?", envelope, stored);
+      unlocked = { envelope, token: stored };
+
+      return "upgraded" as const;
+    }),
+    sealToken: (token: string) => cipher.seal(token).pipe(Effect.map((envelope): SealedToken => ({ token, envelope }))),
+    setToken: (sealed: SealedToken) => {
+      sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('putio_token', ?)", sealed.envelope);
+      unlocked = sealed;
     },
     deleteToken: () => {
       sql.exec("DELETE FROM secrets WHERE key IN ('putio_token', 'download_token')");
