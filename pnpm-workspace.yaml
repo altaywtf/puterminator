@@ -9,7 +9,7 @@ overrides:
   "@effect/platform-node": "catalog:"
   "@effect/platform-node-shared": "catalog:"
   "@effect/sql-d1": "catalog:"
-  "@alchemy.run/cloudflare-runtime>unenv": "2.0.0-rc.24"
+  "@alchemy.run/cloudflare-runtime>unenv": "2.0.0-rc.25"
   # capnp-es (via @alchemy.run/cloudflare-runtime) needs typescript only in its compiler entry, which nothing loads.
   # Keep the range in ":peer" selectors: Renovate cannot parse "name:peer".
   "capnp-es>typescript@*:peer": "^5.7.3 || ^6.0.0 || 7"
