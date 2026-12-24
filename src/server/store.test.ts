@@ -154,6 +154,17 @@ describe("put.io token at rest", () => {
     expect(restarted.token()).toBe(TOKEN);
   });
 
+  it("reopens an upgraded empty token", async () => {
+    const sql = memorySql();
+    const store = makeStore(sql, testCipher());
+    write(sql, "");
+    expect(await Effect.runPromise(store.unlockToken)).toBe("upgraded");
+
+    const restarted = makeStore(sql, testCipher());
+    expect(await Effect.runPromise(restarted.unlockToken)).toBe("encrypted");
+    expect(restarted.token()).toBe("");
+  });
+
   it("does not restore a legacy token that sign-out deleted during the upgrade", async () => {
     const sql = memorySql();
     const store = makeStore(sql, testCipher());

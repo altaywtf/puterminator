@@ -54,7 +54,7 @@ export const tokenCipher = (key: TokenKey, identity: string) => {
       Effect.gen(function* () {
         const [version, id, nonceText, sealedText, ...rest] = stored.slice(PREFIX.length).split(":");
         const nonce = Option.filter(bytesOf(nonceText ?? ""), (bytes) => bytes.length === NONCE_BYTES);
-        const sealed = Option.filter(bytesOf(sealedText ?? ""), (bytes) => bytes.length > TAG_BYTES);
+        const sealed = Option.filter(bytesOf(sealedText ?? ""), (bytes) => bytes.length >= TAG_BYTES);
 
         if (!isSealed(stored) || version !== VERSION || !id || rest.length > 0 || Option.isNone(nonce) || Option.isNone(sealed)) {
           return yield* new TokenCipherError({ message: "the stored put.io token has an unknown format" });
