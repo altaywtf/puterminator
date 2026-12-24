@@ -432,15 +432,15 @@ export class Chat extends DurableObject {
       return (await host.message.list({ sessionID })).data;
     };
 
-    const open = (messages) => !messages.find(message => message.type === "assistant")?.finish;
     const deadline = Date.now() + 10_000;
+    let data = await list();
 
-    while (open(await list())) {
+    while (data[0]?.type !== "idle") {
       if (Date.now() > deadline) throw new Error("Turn never settled");
       await scheduler.wait(20);
+      data = await list();
     }
 
-    const data = await list();
     const steps = data.filter(message => message.type === "assistant").reverse();
     const { cost, tokens, outcome } = await host.sessions.get({ sessionID });
     const calls = this.calls.splice(0);
