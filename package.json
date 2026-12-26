@@ -50,7 +50,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/mdast": "4.0.4",
     "@types/node": "26.6.12",
-    "@uinaf/oxlint-config": "1.0.7",
+    "@uinaf/oxlint-config": "3.0.0",
     "esbuild": "^0.28.2",
     "knip": "6.58.0",
     "lefthook": "2.3.3",
