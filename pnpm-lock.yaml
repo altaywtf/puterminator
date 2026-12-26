@@ -188,6 +188,8 @@ catalogs:
       version: 4.2.2
 
 overrides:
+  gitlab-ai-provider>zod: 4.6.7
+  '@opencode/simulation>ws': 8.23.4
   effect: ~4.2.1
   '@effect/platform-node': ~4.2.1
   '@effect/platform-node-shared': ~4.2.1
@@ -201,7 +203,7 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: ^2.0.0-beta.88
-        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261217.1)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.12)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261217.1)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.12)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       '@fontsource-variable/geist':
         specifier: 5.3.1
         version: 5.3.1
@@ -216,7 +218,7 @@ importers:
         version: 2.6.7(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.4.0)(supports-color@10.2.2)
       '@opencode/sdk':
         specifier: ^2.6.3
-        version: 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.1)
+        version: 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
       '@putdotio/sdk':
         specifier: 19.2.1
         version: 19.2.1(effect@4.2.1)
@@ -225,7 +227,7 @@ importers:
         version: 1.0.0-beta.7(@oxlint/plugins@1.99.0)(effect@4.2.1)(xstate@6.0.0-beta.15)
       alchemy:
         specifier: ^2.0.0-beta.88
-        version: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1)
+        version: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4)
       effect:
         specifier: ~4.2.1
         version: 4.2.1
@@ -4650,8 +4652,8 @@ packages:
     resolution: {integrity: sha512-OTIk8iR8/aCRWBqvxrzxR0hgxWpnYBblY1S5hDWBQfk/VFmJwzmJgQFN3WsoUKHISv2eAwe+PpbUzyL1CKTLXg==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4662,8 +4664,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4720,9 +4722,6 @@ packages:
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
@@ -4734,13 +4733,13 @@ packages:
 
 snapshots:
 
-  '@ai-sdk/provider-utils@5.0.94(zod@3.25.76)':
+  '@ai-sdk/provider-utils@5.0.94(zod@4.6.7)':
     dependencies:
       '@ai-sdk/provider': 4.0.42
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.1.1
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@ai-sdk/provider@3.0.19':
     dependencies:
@@ -4750,10 +4749,10 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@alchemy.run/acme@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)':
+  '@alchemy.run/acme@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)':
     dependencies:
       '@distilled.cloud/acme': 1.0.0-rc.23(effect@4.2.1)
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4)
       effect: 4.2.1
 
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.12)(effect@4.2.1)(rolldown@1.2.16)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
@@ -4779,12 +4778,12 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261217.1)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.12)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
+  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261217.1)(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.12)(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
     dependencies:
-      '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)
+      '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)
       '@alchemy.run/cloudflare-runtime': 2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(@types/node@26.6.12)(effect@4.2.1)(rolldown@1.2.16)(typescript@7.1.2)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
-      '@alchemy.run/docker': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)
-      '@alchemy.run/sql': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)
+      '@alchemy.run/docker': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)
+      '@alchemy.run/sql': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)
       '@cloudflare/workers-types': 5.20261217.1
       '@distilled.cloud/aws': 1.0.0-rc.23(effect@4.2.1)
       '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.2.1)
@@ -4792,7 +4791,7 @@ snapshots:
       '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.1)
       '@distilled.cloud/iceberg': 1.0.0-rc.23(effect@4.2.1)
       '@effect/sql-d1': 4.2.1(effect@4.2.1)
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4)
       effect: 4.2.1
       pathe: 2.0.3
       picomatch: 4.0.7
@@ -4812,9 +4811,9 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/docker@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)':
+  '@alchemy.run/docker@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)':
     dependencies:
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4)
       effect: 4.2.1
       rolldown: 1.2.16
 
@@ -4826,16 +4825,16 @@ snapshots:
 
   '@alchemy.run/sigil@0.1.0-alpha.5': {}
 
-  '@alchemy.run/sql@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1))(effect@4.2.1)':
+  '@alchemy.run/sql@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4))(effect@4.2.1)':
     dependencies:
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4)
       effect: 4.2.1
 
-  '@anthropic-ai/sdk@0.71.2(zod@3.25.76)':
+  '@anthropic-ai/sdk@0.71.2(zod@4.6.7)':
     dependencies:
       json-schema-to-ts: 3.1.1
     optionalDependencies:
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@anycable/core@0.9.2':
     dependencies:
@@ -5882,7 +5881,7 @@ snapshots:
       effect: 4.2.1
       psychoscript: 0.20.0(effect@4.2.1)
 
-  '@opencode/core@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.21.0)':
+  '@opencode/core@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.4)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
@@ -5910,110 +5909,7 @@ snapshots:
       drizzle-orm: 1.0.0-rc.5-169397b(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-sqlite-bun@4.1.0(effect@4.2.1))(@effect/sql-sqlite-node@4.1.0(effect@4.2.1))(effect@4.2.1)(zod@4.6.7)
       effect: 4.2.1
       fuzzysort: 3.1.0
-      gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(supports-color@10.2.2)(ws@8.21.0)
-      gray-matter: 4.0.3
-      htmlparser2: 8.0.2
-      http-proxy-agent: 7.0.2(supports-color@10.2.2)
-      https-proxy-agent: 7.0.6(supports-color@10.2.2)
-      immer: 11.1.4
-      jose: 6.0.11
-      jsonc-parser: 3.3.1
-      mime-types: 3.0.2
-      undici: 8.12.3
-      which: 6.0.1
-      zod: 4.6.7
-    optionalDependencies:
-      '@number0/iroh': 1.2.0
-    transitivePeerDependencies:
-      - '@ai-sdk/provider-utils'
-      - '@aws-sdk/client-rds-data'
-      - '@aws-sdk/credential-provider-node'
-      - '@cloudflare/workers-types'
-      - '@drizzle-team/minipg'
-      - '@effect/sql-d1'
-      - '@effect/sql-libsql'
-      - '@effect/sql-mysql2'
-      - '@effect/sql-pg'
-      - '@effect/sql-pglite'
-      - '@effect/sql-sqlite-do'
-      - '@effect/sql-sqlite-wasm'
-      - '@electric-sql/pglite'
-      - '@libsql/client'
-      - '@libsql/client-wasm'
-      - '@neondatabase/serverless'
-      - '@op-engineering/op-sqlite'
-      - '@opencode/theme'
-      - '@opentelemetry/api'
-      - '@opentui/core'
-      - '@opentui/solid'
-      - '@planetscale/database'
-      - '@sinclair/typebox'
-      - '@smithy/hash-node'
-      - '@smithy/signature-v4'
-      - '@sqlitecloud/drivers'
-      - '@tidbcloud/serverless'
-      - '@tursodatabase/database'
-      - '@tursodatabase/database-common'
-      - '@tursodatabase/database-wasm'
-      - '@tursodatabase/serverless'
-      - '@tursodatabase/sync'
-      - '@types/better-sqlite3'
-      - '@types/mssql'
-      - '@types/pg'
-      - '@types/sql.js'
-      - '@upstash/redis'
-      - '@vercel/postgres'
-      - '@xata.io/client'
-      - arktype
-      - better-sqlite3
-      - bufferutil
-      - bun-types
-      - encoding
-      - expo-sqlite
-      - graphql
-      - mssql
-      - mysql2
-      - pg
-      - postgres
-      - redis
-      - solid-js
-      - sql.js
-      - sqlite3
-      - supports-color
-      - typebox
-      - utf-8-validate
-      - valibot
-      - ws
-
-  '@opencode/core@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.1)':
-    dependencies:
-      '@ai-sdk/provider': 3.0.19
-      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
-      '@effect/platform-node-shared': 4.2.1(effect@4.2.1)
-      '@effect/sql-sqlite-bun': 4.1.0(effect@4.2.1)
-      '@effect/sql-sqlite-node': 4.1.0(effect@4.2.1)
-      '@ff-labs/fff-bun': 0.10.5
-      '@ff-labs/fff-node': 0.10.5
-      '@lydell/node-pty': 1.2.0-beta.12
-      '@modelcontextprotocol/client': 2.4.0
-      '@modelcontextprotocol/core': 2.4.0
-      '@modelcontextprotocol/server': 2.4.0
-      '@opencode/ai': 2.6.7(supports-color@10.2.2)
-      '@opencode/codemode': 2.6.7
-      '@opencode/plugin': 2.6.7(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.4.0)(supports-color@10.2.2)
-      '@opencode/plugin-browser': 2.6.7(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.4.0)(supports-color@10.2.2)
-      '@opencode/pty': 0.6.1
-      '@opencode/schema': 2.6.7
-      '@opencode/util': 2.6.7(redis@6.4.0)(supports-color@10.2.2)
-      '@parcel/watcher': 2.5.1
-      '@silvia-odwyer/photon-node': 0.3.4
-      '@standard-schema/spec': 1.1.0
-      bun-pty: 0.4.11
-      diff: 8.0.4
-      drizzle-orm: 1.0.0-rc.5-169397b(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@effect/sql-sqlite-bun@4.1.0(effect@4.2.1))(@effect/sql-sqlite-node@4.1.0(effect@4.2.1))(effect@4.2.1)(zod@4.6.7)
-      effect: 4.2.1
-      fuzzysort: 3.1.0
-      gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(supports-color@10.2.2)(ws@8.23.1)
+      gitlab-ai-provider: 6.25.1(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(supports-color@10.2.2)(ws@8.23.4)
       gray-matter: 4.0.3
       htmlparser2: 8.0.2
       http-proxy-agent: 7.0.2(supports-color@10.2.2)
@@ -6166,13 +6062,13 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       effect: 4.2.1
 
-  '@opencode/sdk@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.1)':
+  '@opencode/sdk@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)':
     dependencies:
       '@opencode/client': 2.6.7(effect@4.2.1)
-      '@opencode/core': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.1)
+      '@opencode/core': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.4)
       '@opencode/plugin': 2.6.7(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.4.0)(supports-color@10.2.2)
       '@opencode/schema': 2.6.7
-      '@opencode/server': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.1)
+      '@opencode/server': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)
       '@opencode/util': 2.6.7(redis@6.4.0)(supports-color@10.2.2)
       effect: 4.2.1
     transitivePeerDependencies:
@@ -6239,14 +6135,14 @@ snapshots:
       - web-tree-sitter
       - ws
 
-  '@opencode/server@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.1)':
+  '@opencode/server@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)(ws@8.23.4)':
     dependencies:
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
       '@effect/platform-node-shared': 4.2.1(effect@4.2.1)
-      '@opencode/core': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.1)
+      '@opencode/core': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.4)
       '@opencode/protocol': 2.6.7
       '@opencode/schema': 2.6.7
-      '@opencode/simulation': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)
+      '@opencode/simulation': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)
       '@opencode/util': 2.6.7(redis@6.4.0)(supports-color@10.2.2)
       effect: 4.2.1
     transitivePeerDependencies:
@@ -6313,16 +6209,16 @@ snapshots:
       - web-tree-sitter
       - ws
 
-  '@opencode/simulation@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)':
+  '@opencode/simulation@2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(typescript@7.1.2)(web-tree-sitter@0.25.10)':
     dependencies:
       '@opencode/ai': 2.6.7(supports-color@10.2.2)
-      '@opencode/core': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.21.0)
+      '@opencode/core': 2.6.7(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@aws-sdk/credential-provider-node@3.973.1)(@cloudflare/workers-types@5.20261217.1)(@effect/sql-d1@4.2.1(effect@4.2.1))(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(supports-color@10.2.2)(ws@8.23.4)
       '@opencode/plugin': 2.6.7(@opentui/core@0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.4.0)(supports-color@10.2.2)
       '@opencode/protocol': 2.6.7
       '@opencode/util': 2.6.7(redis@6.4.0)(supports-color@10.2.2)
       '@opentui/core': 0.9.18(typescript@7.1.2)(web-tree-sitter@0.25.10)
       effect: 4.2.1
-      ws: 8.21.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@ai-sdk/provider-utils'
       - '@anthropic-ai/claude-agent-sdk'
@@ -7218,7 +7114,7 @@ snapshots:
 
   agent-base@7.1.4: {}
 
-  alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.1):
+  alchemy@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(effect@4.2.1)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.4):
     dependencies:
       '@alchemy.run/node-utils': 2.0.0-beta.88(effect@4.2.1)
       '@alchemy.run/sigil': 0.1.0-alpha.5
@@ -7233,7 +7129,7 @@ snapshots:
     optionalDependencies:
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@types/react'
       - react-devtools-core
@@ -7579,43 +7475,19 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
-  gitlab-ai-provider@6.25.1(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(supports-color@10.2.2)(ws@8.21.0):
+  gitlab-ai-provider@6.25.1(@ai-sdk/provider-utils@5.0.94(zod@4.6.7))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(supports-color@10.2.2)(ws@8.23.4):
     dependencies:
       '@ai-sdk/provider': 3.0.19
-      '@ai-sdk/provider-utils': 5.0.94(zod@3.25.76)
-      '@anthropic-ai/sdk': 0.71.2(zod@3.25.76)
+      '@ai-sdk/provider-utils': 5.0.94(zod@4.6.7)
+      '@anthropic-ai/sdk': 0.71.2(zod@4.6.7)
       '@anycable/core': 0.9.2
       graphql-request: 6.1.0(graphql@16.15.0)
-      isomorphic-ws: 5.0.0(ws@8.21.0)
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.21.0)(zod@3.25.76)
+      isomorphic-ws: 5.0.0(ws@8.23.4)
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.4)(zod@4.6.7)
       proper-lockfile: 4.1.2
       socket.io-client: 4.8.4(supports-color@10.2.2)
       vscode-jsonrpc: 8.2.1
-      zod: 3.25.76
-    transitivePeerDependencies:
-      - '@aws-sdk/credential-provider-node'
-      - '@smithy/hash-node'
-      - '@smithy/signature-v4'
-      - bufferutil
-      - encoding
-      - graphql
-      - supports-color
-      - utf-8-validate
-      - ws
-
-  gitlab-ai-provider@6.25.1(@ai-sdk/provider-utils@5.0.94(zod@3.25.76))(@ai-sdk/provider@3.0.19)(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(supports-color@10.2.2)(ws@8.23.1):
-    dependencies:
-      '@ai-sdk/provider': 3.0.19
-      '@ai-sdk/provider-utils': 5.0.94(zod@3.25.76)
-      '@anthropic-ai/sdk': 0.71.2(zod@3.25.76)
-      '@anycable/core': 0.9.2
-      graphql-request: 6.1.0(graphql@16.15.0)
-      isomorphic-ws: 5.0.0(ws@8.23.1)
-      openai: 6.49.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.1)(zod@3.25.76)
-      proper-lockfile: 4.1.2
-      socket.io-client: 4.8.4(supports-color@10.2.2)
-      vscode-jsonrpc: 8.2.1
-      zod: 3.25.76
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
       - '@smithy/hash-node'
@@ -7741,13 +7613,9 @@ snapshots:
 
   isexe@4.0.0: {}
 
-  isomorphic-ws@5.0.0(ws@8.21.0):
+  isomorphic-ws@5.0.0(ws@8.23.4):
     dependencies:
-      ws: 8.21.0
-
-  isomorphic-ws@5.0.0(ws@8.23.1):
-    dependencies:
-      ws: 8.23.1
+      ws: 8.23.4
 
   jiti@2.7.0: {}
 
@@ -8408,19 +8276,12 @@ snapshots:
       powershell-utils: 0.2.1
       wsl-utils: 1.0.1
 
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.21.0)(zod@3.25.76):
+  openai@6.49.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.4)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.973.1
       '@smithy/signature-v4': 5.7.6
-      ws: 8.21.0
-      zod: 3.25.76
-
-  openai@6.49.0(@aws-sdk/credential-provider-node@3.973.1)(@smithy/signature-v4@5.7.6)(ws@8.23.1)(zod@3.25.76):
-    optionalDependencies:
-      '@aws-sdk/credential-provider-node': 3.973.1
-      '@smithy/signature-v4': 5.7.6
-      ws: 8.23.1
-      zod: 3.25.76
+      ws: 8.23.4
+      zod: 4.6.7
 
   oxc-parser@0.162.0:
     dependencies:
@@ -9082,9 +8943,9 @@ snapshots:
     dependencies:
       signal-exit: 4.1.0
 
-  ws@8.21.0: {}
-
   ws@8.23.1: {}
+
+  ws@8.23.4: {}
 
   wsl-utils@1.0.1:
     dependencies:
@@ -9130,8 +8991,6 @@ snapshots:
       '@speed-highlight/core': 1.2.24
       cookie: 1.1.1
       youch-core: 0.3.3
-
-  zod@3.25.76: {}
 
   zod@4.6.6: {}
 
