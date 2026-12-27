@@ -4,9 +4,8 @@ import { Cause, Context, Effect, Exit, Layer, Match, Option, Predicate, Queue, S
 import { ContentBlock } from "../../shared/contract";
 import type { MessageParam } from "../../shared/contract";
 import type { JsonSchema } from "effect";
-import type { PutioUnauthorized } from "../library/putio";
 import { rateLimitMessage } from "../library/putio";
-import type { PutioError } from "../library/putio";
+import type { PutioError, PutioUnauthorized } from "../library/putio";
 
 export class ModelClient extends Context.Service<ModelClient, typeof fetch>()("puterminator/ModelClient") {}
 
