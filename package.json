@@ -13,15 +13,14 @@
     "eval": "node --import vite-plus/register src/server/evals/chat/run.ts",
     "eval:subtitles": "node --import vite-plus/register src/server/evals/subtitles/run.ts",
     "build": "vp build",
-    "typecheck": "effect-tsgo tsc -p tsconfig.server.json && effect-tsgo tsc -p tsconfig.node.json",
     "test": "vp test run",
     "test:opencode": "node proof/opencode/run.mjs",
     "plan": "vp build && DO_NOT_TRACK=1 alchemy plan --stage prod",
     "deploy": "pnpm verify && DO_NOT_TRACK=1 alchemy deploy --stage prod",
     "check": "effect-tsgo vp check",
+    "format": "vp fmt",
     "knip": "knip",
-    "verify:checks": "pnpm typecheck && pnpm check && pnpm knip && pnpm test && pnpm test:opencode",
-    "verify": "pnpm verify:checks && pnpm build"
+    "verify": "vp run ready && pnpm build"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "^2.0.0-beta.88",
