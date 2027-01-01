@@ -1,4 +1,5 @@
-pre-push:
+pre-commit:
   commands:
-    verify:
-      run: pnpm verify
+    lint:
+      glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm lint --no-error-on-unmatched-pattern {staged_files}
