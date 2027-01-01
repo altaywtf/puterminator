@@ -7,7 +7,14 @@ import uinaf, {
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 const alchemyDevWorker = "http://localhost:1337";
-const ignorePatterns = [...sharedIgnorePatterns, ".alchemy/**", "dist/**", "workshop/**"];
+
+const ignorePatterns = [
+  ...sharedIgnorePatterns,
+  "!.agents/skills/*/*.ts",
+  ".alchemy/**",
+  "dist/**",
+  "workshop/**",
+];
 
 export default defineConfig({
   plugins: lazyPlugins(() => [tailwindcss()]),
@@ -27,7 +34,7 @@ export default defineConfig({
   staged: { "*": "effect-tsgo vp check --fix" },
   run: {
     tasks: {
-      ready: { command: [], dependsOn: ["typecheck", "check", "knip", "test", "test:opencode"] },
+      ready: { command: [], dependsOn: ["check", "knip", "test", "test:opencode"] },
     },
   },
   fmt: {
@@ -65,6 +72,7 @@ export default defineConfig({
       },
       {
         files: [
+          ".agents/**",
           "scripts/**",
           "src/server/testing/**",
           "src/server/evals/**",

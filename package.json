@@ -13,7 +13,6 @@
     "eval": "node --import vite-plus/register src/server/evals/chat/run.ts",
     "eval:subtitles": "node --import vite-plus/register src/server/evals/subtitles/run.ts",
     "build": "vp build",
-    "typecheck": "effect-tsgo tsc -p tsconfig.node.json",
     "test": "vp test run",
     "test:opencode": "node proof/opencode/run.mjs",
     "plan": "vp build && DO_NOT_TRACK=1 alchemy plan --stage prod",

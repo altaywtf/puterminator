@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Schema } from "effect";
 
 const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 10_000;
@@ -17,13 +18,23 @@ const CLI = join(ROOT, "node_modules/.bin/playwright-cli");
 const PORTLESS_STATE = process.env.PORTLESS_STATE_DIR ?? join(homedir(), ".portless");
 const PORTLESS_CA = join(PORTLESS_STATE, "ca.pem");
 
-type Run = {
-  readonly id: string;
-  readonly pid: number;
-  readonly stashed: boolean;
-  readonly url: string | null;
-  readonly fakePort: number | null;
-};
+const Run = Schema.Struct({
+  id: Schema.String,
+  pid: Schema.Finite,
+  stashed: Schema.Boolean,
+  url: Schema.NullOr(Schema.String),
+  fakePort: Schema.NullOr(Schema.Finite),
+});
+
+type Run = typeof Run.Type;
+
+const decodeRun = Schema.decodeUnknownSync(Schema.fromJsonString(Run));
+
+const decodeRoutes = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ hostname: Schema.String, pid: Schema.Finite })),
+  ),
+);
 
 class Refusal extends Error {}
 
@@ -59,6 +70,7 @@ const tree = (root: number) => {
   }
 
   const found = new Set<number>();
+
   const walk = (pid: number) => {
     found.add(pid);
 
@@ -85,9 +97,8 @@ const currentRun = (): Run | null => {
   const record = join(readlinkSync(CURRENT), "run.json");
 
   if (!existsSync(record)) refuse(`${CURRENT} points at a missing run; check ${readlinkSync(CURRENT)} for a stash, then remove the link`);
-  const run: Run = JSON.parse(readFileSync(record, "utf8"));
 
-  return run;
+  return decodeRun(readFileSync(record, "utf8"));
 };
 
 const saveRun = (run: Run) => writeFileSync(join(runDir(run.id), "run.json"), JSON.stringify(run, null, 2));
@@ -97,8 +108,9 @@ const requireRun = () => currentRun() ?? refuse("no run; start one with: up");
 const routeTaken = () => {
   const url = tryRun(join(ROOT, "node_modules/.bin/portless"), ["get", "puterminator"]).trim();
   const host = URL.canParse(url) ? new URL(url).hostname : refuse("portless get puterminator printed no URL; run: pnpm install");
-  const routes: ReadonlyArray<{ readonly hostname: string; readonly pid: number }> = existsSync(join(PORTLESS_STATE, "routes.json"))
-    ? JSON.parse(readFileSync(join(PORTLESS_STATE, "routes.json"), "utf8"))
+
+  const routes = existsSync(join(PORTLESS_STATE, "routes.json"))
+    ? decodeRoutes(readFileSync(join(PORTLESS_STATE, "routes.json"), "utf8"))
     : [];
 
   return routes.some((route) => route.hostname === host && alive(route.pid)) ? host : null;
@@ -146,6 +158,7 @@ const signal = (pids: Iterable<number>, sig: NodeJS.Signals) => {
 
 const stopTree = async (root: number) => {
   const known = tree(root);
+
   const living = () => {
     for (const pid of [...known]) for (const d of tree(pid)) known.add(d);
 
@@ -167,6 +180,7 @@ const restoreStorage = (run: Run) => {
   const inference = join(runDir(run.id), "inference");
 
   if (existsSync(inference) || run.pid > 0) rmSync(INFERENCE, { recursive: true, force: true });
+
   if (existsSync(inference)) renameSync(inference, INFERENCE);
   const stash = join(runDir(run.id), "stash");
 
@@ -193,7 +207,7 @@ const up = async (built = false) => {
 
   if (taken !== null) refuse(`a dev:fake you did not start already serves ${taken}; leave it alone`);
 
-  const id = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const id = new Date().toISOString().replaceAll(/[-:]/g, "").replace("T", "-").slice(0, 15);
   const dir = runDir(id);
   mkdirSync(join(dir, "evidence"), { recursive: true });
   const logPath = join(dir, "server.log");
@@ -203,6 +217,7 @@ const up = async (built = false) => {
 
   try {
     if (existsSync(INFERENCE)) renameSync(INFERENCE, join(dir, "inference"));
+
     if (existsSync(STORAGE)) {
       renameSync(STORAGE, join(dir, "stash"));
       run = { ...run, stashed: true };
@@ -250,6 +265,7 @@ const up = async (built = false) => {
 const doctor = async () => {
   const run = requireRun();
   const problems: Array<string> = [];
+
   const report = (label: string, ok: boolean, detail: string) => {
     console.log(`${label.padEnd(9)} ${ok ? "" : "NOT "}${detail}`);
 
