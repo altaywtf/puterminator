@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { MessageParam } from "../../shared/contract";
 import { toTurns } from "../../shared/thread";
 import { emptyClock, onMessage, onPartial, thoughtSeconds } from "./thinking";

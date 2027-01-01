@@ -1,6 +1,6 @@
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { listAll, PutioRateLimited, PutioUnauthorized, putioLayer, stepMessage, trashFile } from "./putio";
 import { file, makeFakePutio } from "../testing/fake-putio";
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { audit, isMessyName, junkFinder, mediaKey, showOf } from "./audit";
 import { buildTree } from "./tree";
 import type { WalkedFile } from "./tree";

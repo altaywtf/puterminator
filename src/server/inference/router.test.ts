@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import { finalCost, generationID, router } from "./router";
 import { makeStore, month } from "../store";
 import { testCipher } from "../testing/cipher";

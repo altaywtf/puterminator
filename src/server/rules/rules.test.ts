@@ -1,5 +1,5 @@
 import { Arbitrary, Effect, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { checkRule, DAY_MS, matchRule, validateRule } from "./rules";
 import type { Criteria } from "./rules";
 import type { WalkedFile } from "../library/tree";

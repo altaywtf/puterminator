@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { reviewPlan } from "./actions";
 
 it("groups seasons across folders and keeps subtitles with an excluded show", () => {

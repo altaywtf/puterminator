@@ -1,5 +1,5 @@
 import { Exit, Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { audit } from "../server/library/audit";
 import { buildTree } from "../server/library/tree";
 import { Audit } from "./audit";

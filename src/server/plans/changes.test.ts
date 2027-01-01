@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import type { Run } from "../../shared/actions";
 import { sidecarsOf, staleChanges, undoChanges, untranslated } from "./changes";
 import type { WalkedFile } from "../library/tree";

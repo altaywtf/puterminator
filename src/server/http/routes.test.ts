@@ -1,6 +1,6 @@
 import { ConfigProvider, Effect, Exit, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { Me } from "../../shared/contract";
 import type { Feedback } from "../../shared/contract";
 import { readConfig } from "../config";

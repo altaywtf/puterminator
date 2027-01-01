@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 import { getJson } from "./http";
 
 it.effect("interrupting a lookup aborts its fetch", () =>

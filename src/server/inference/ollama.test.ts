@@ -1,5 +1,5 @@
 import { Redacted, Schema } from "effect";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "vite-plus/test";
 import { OLLAMA_MODEL, ollamaCharge, ollamaMessages } from "./ollama";
 
 it("continues an existing Claude thread on pinned DeepSeek without sending private reasoning", async () => {

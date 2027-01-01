@@ -15,7 +15,8 @@ puterminator is a chat agent for one person's put.io library, live at <https://p
 pnpm install --frozen-lockfile   # bootstrap
 pnpm dev:fake                    # boot at https://<branch>.puterminator.localhost:1355 (portless) with put.io and inference faked; no secrets needed
 pnpm lab                         # every card in every fixture state on :5174/src/client/lab/
-pnpm verify                      # the gate: typecheck, lint, knip, test, build
+pnpm verify                      # the gate: typecheck, format, lint, knip, test, build
+pnpm check --fix                 # format and lint; the commit hook does this for staged files
 ```
 
 `pnpm dev` uses real put.io and Ollama Cloud on :1337. Supply the [required settings](.env.example) from the secret manager. `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.

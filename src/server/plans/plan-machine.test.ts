@@ -1,6 +1,6 @@
 import { Effect, Match } from "effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { isUnhandled, transition } from "xstate";
 import type { Run } from "../../shared/actions";
 import { isRunning, planMachine, PlanSteps } from "./plan-machine";

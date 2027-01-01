@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { initialTransition, transition } from "xstate";
 import {
   encodeRuleSnapshot,

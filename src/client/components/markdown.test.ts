@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Html, HtmlServer } from "effect/ui/html";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { FileFlag, Library } from "../../shared/contract";
 import { renderMarkdown } from "./markdown";
 

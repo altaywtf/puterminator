@@ -1,6 +1,6 @@
 import type { ProposeInput } from "../plans/changes";
 import { Cause, Effect, Exit, Predicate, Redacted, Schema } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { CREDIT_TOKENS, FileFlag } from "../../shared/contract";
 import type { ClientEvent, MessageParam, ServerEvent } from "../../shared/contract";
 import { makeAgent } from "./conversation";

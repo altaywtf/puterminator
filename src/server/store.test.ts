@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Logger } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { activityMachine } from "./chat/activity-machine";
 import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, RECOVERY_CALLBACK, RULE_CALLBACK } from "./agent";
 import { planMachine } from "./plans/plan-machine";

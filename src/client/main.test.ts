@@ -1,5 +1,5 @@
 import { Story } from "effect/ui/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { App } from "./app";
 import { thoughtSeconds } from "./domain/thinking";
 import { CheckMe, initialModel, Message, RetryNow, SendDraft, SendFeedback } from "./main";

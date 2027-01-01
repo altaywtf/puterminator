@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { parseMedia, planLayout, planMediaRenames, resolveScope, targetPath } from "./layout";
 import { isMessyName } from "./audit";
 import { sidecarsOf, validateTranslation } from "../plans/changes";

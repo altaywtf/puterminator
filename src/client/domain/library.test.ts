@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { FileFlag } from "../../shared/contract";
 import type { Library } from "../../shared/contract";
 import { indexOf, isRegular, resolve } from "./library";

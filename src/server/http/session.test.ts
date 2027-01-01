@@ -1,6 +1,6 @@
 import { Effect, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { SESSION_MAX_AGE_SEC, signSession, verifySession } from "./session";
 
 const secret = Redacted.make("s".repeat(32));
