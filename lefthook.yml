@@ -1,11 +1,3 @@
-pre-commit:
-  parallel: true
-  commands:
-    typecheck:
-      run: pnpm typecheck
-    lint:
-      run: pnpm lint
-
 pre-push:
   commands:
     verify:
