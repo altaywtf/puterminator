@@ -19,8 +19,13 @@ function eagerBytes(path) {
   return bytes;
 }
 
-const bytes = eagerBytes(resolve(process.argv[2] ?? ".alchemy/bundles/Puterminator-fake-Worker/worker.js"));
+const bytes = eagerBytes(
+  resolve(process.argv[2] ?? ".alchemy/bundles/Puterminator-fake-Worker/worker.js"),
+);
 
-process.stdout.write(`Worker startup: ${bytes} bytes in ${seen.size} static modules (budget ${budget})\n`);
+process.stdout.write(
+  `Worker startup: ${bytes} bytes in ${seen.size} static modules (budget ${budget})\n`,
+);
 
-if (bytes > budget) throw new Error("Worker startup bundle exceeded 2 MiB. Check eager imports before deploying.");
+if (bytes > budget)
+  throw new Error("Worker startup bundle exceeded 2 MiB. Check eager imports before deploying.");

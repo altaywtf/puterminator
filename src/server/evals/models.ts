@@ -23,7 +23,11 @@ export const credential = () => {
   return Redacted.make(key);
 };
 
-export const measuredClient = (model: string, key: Redacted.Redacted<string>, instructions?: string) => {
+export const measuredClient = (
+  model: string,
+  key: Redacted.Redacted<string>,
+  instructions?: string,
+) => {
   const costs: Array<Promise<number | null>> = [];
   const status: Array<number> = [];
   const rate = rates.get(model);
@@ -33,14 +37,25 @@ export const measuredClient = (model: string, key: Redacted.Redacted<string>, in
   const client: typeof fetch = async (_, init) => {
     if (!Predicate.isString(init?.body)) throw new Error("Missing request body");
     const index = status.push(0) - 1;
-    const body = model === OLLAMA_MODEL ? init.body : JSON.stringify({ ...decode(init.body), model });
+
+    const body =
+      model === OLLAMA_MODEL ? init.body : JSON.stringify({ ...decode(init.body), model });
+
     const response = await ollamaMessages(key, body, model, instructions);
     status[index] = response.status;
 
     if (response.ok) {
-      costs.push(ollamaUsage(response.clone(), model)
-        .then((u) => (rate[0] * u.input_tokens + rate[1] * (u.cache_read_input_tokens ?? 0) + rate[2] * u.output_tokens) / 1e6)
-        .catch(() => null));
+      costs.push(
+        ollamaUsage(response.clone(), model)
+          .then(
+            (u) =>
+              (rate[0] * u.input_tokens +
+                rate[1] * (u.cache_read_input_tokens ?? 0) +
+                rate[2] * u.output_tokens) /
+              1e6,
+          )
+          .catch(() => null),
+      );
     }
 
     return response;
@@ -49,7 +64,9 @@ export const measuredClient = (model: string, key: Redacted.Redacted<string>, in
   const cost = async () => {
     const charges = await Promise.all(costs);
 
-    return charges.includes(null) || charges.length !== status.length || !charges.length ? null : charges.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+    return charges.includes(null) || charges.length !== status.length || !charges.length
+      ? null
+      : charges.reduce<number>((sum, v) => sum + (v ?? 0), 0);
   };
 
   return { client, status, cost };

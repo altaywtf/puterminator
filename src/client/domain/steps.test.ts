@@ -8,19 +8,37 @@ describe("describeStep", () => {
     expect(describeStep("scan_library", {}, JSON.stringify(audit))).toEqual({
       title: "read the library",
       detail: "3,688 items · 1.7 TB",
-      lines: ["release names   1,442 videos", "wrapper folders   318", "junk   351 files · 2.1 GB", "duplicates   12 groups"],
+      lines: [
+        "release names   1,442 videos",
+        "wrapper folders   318",
+        "junk   351 files · 2.1 GB",
+        "duplicates   12 groups",
+      ],
     });
   });
 
   it("names the search and lists up to six paths", () => {
-    const d = describeStep("search_files", { category: "junk", query: "ripgrove" }, JSON.stringify(search));
+    const d = describeStep(
+      "search_files",
+      { category: "junk", query: "ripgrove" },
+      JSON.stringify(search),
+    );
+
     expect(d.title).toBe('search junk "ripgrove"');
     expect(d.detail).toBe("351 matches");
     expect(d.lines).toHaveLength(6);
   });
 
   it("lists each file's codecs, resolution and length for media info", () => {
-    const info = { container: "matroska,webm", minutes: 110, kbps: 8215, video: [{ codec: "hevc", profile: "Main 10", width: 1920, height: 1080 }], audio: [{ codec: "eac3", channels: 6 }], subtitles: [], issues: [] };
+    const info = {
+      container: "matroska,webm",
+      minutes: 110,
+      kbps: 8215,
+      video: [{ codec: "hevc", profile: "Main 10", width: 1920, height: 1080 }],
+      audio: [{ codec: "eac3", channels: 6 }],
+      subtitles: [],
+      issues: [],
+    };
 
     const output = {
       files: [
@@ -33,7 +51,11 @@ describe("describeStep", () => {
     expect(describeStep("media_info", { paths: [] }, JSON.stringify(output))).toEqual({
       title: "read media info",
       detail: "3 files",
-      lines: ["Haze.mkv   video/x-matroska · hevc 1920×1080 · eac3 6ch · 110 min", "notes.txt   text/plain", "Alvex.mkv   put.io /files/:id → 404"],
+      lines: [
+        "Haze.mkv   video/x-matroska · hevc 1920×1080 · eac3 6ch · 110 min",
+        "notes.txt   text/plain",
+        "Alvex.mkv   put.io /files/:id → 404",
+      ],
     });
   });
 
@@ -53,7 +75,11 @@ describe("describeStep", () => {
   });
 
   it("has no detail while the tool runs", () => {
-    expect(describeStep("list_folder", { path: "" }, null)).toEqual({ title: "open /", detail: null, lines: [] });
+    expect(describeStep("list_folder", { path: "" }, null)).toEqual({
+      title: "open /",
+      detail: null,
+      lines: [],
+    });
   });
 });
 

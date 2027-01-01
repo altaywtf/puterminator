@@ -59,28 +59,47 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
   sql.exec("CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY NOT NULL, state TEXT)");
   sql.exec("CREATE TABLE IF NOT EXISTS secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   sql.exec("CREATE TABLE IF NOT EXISTS usage (month TEXT PRIMARY KEY, tokens INTEGER NOT NULL)");
-  sql.exec("CREATE TABLE IF NOT EXISTS pool_spend (month TEXT NOT NULL, user TEXT NOT NULL, tokens INTEGER NOT NULL, PRIMARY KEY (month, user))");
-  sql.exec("CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)");
-  sql.exec("CREATE TABLE IF NOT EXISTS archived_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS pool_spend (month TEXT NOT NULL, user TEXT NOT NULL, tokens INTEGER NOT NULL, PRIMARY KEY (month, user))",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS archived_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)",
+  );
   sql.exec(`CREATE TABLE IF NOT EXISTS files (
     id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL, path TEXT NOT NULL, depth INTEGER NOT NULL,
     size INTEGER NOT NULL, file_type TEXT NOT NULL, extension TEXT, crc32 TEXT, created_at TEXT NOT NULL, first_accessed_at TEXT)`);
   sql.exec("CREATE TABLE IF NOT EXISTS file_mime (id INTEGER PRIMARY KEY, content_type TEXT)");
-  sql.exec("CREATE TABLE IF NOT EXISTS plans (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, json TEXT NOT NULL)");
-  sql.exec("CREATE TABLE IF NOT EXISTS feedback_sent (day TEXT PRIMARY KEY, count INTEGER NOT NULL)");
-  sql.exec("CREATE TABLE IF NOT EXISTS rules (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, machine TEXT NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS plans (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, json TEXT NOT NULL)",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS feedback_sent (day TEXT PRIMARY KEY, count INTEGER NOT NULL)",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS rules (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, machine TEXT NOT NULL)",
+  );
 
-  const storedToken = () => strOrNull(sql.exec("SELECT value FROM secrets WHERE key = 'putio_token'")[0]?.value);
+  const storedToken = () =>
+    strOrNull(sql.exec("SELECT value FROM secrets WHERE key = 'putio_token'")[0]?.value);
+
   let unlocked: SealedToken | null = null;
 
   return {
     loadState: (now: number): AgentState => {
-      const raw = sql.exec("SELECT state FROM cf_agents_state WHERE id = ?", AGENTS_SDK_STATE_ROW_ID)[0]?.state;
+      const raw = sql.exec(
+        "SELECT state FROM cf_agents_state WHERE id = ?",
+        AGENTS_SDK_STATE_ROW_ID,
+      )[0]?.state;
 
       return Option.getOrElse(decodeState(raw), () => initialAgentState(month(now)));
     },
     takeFeedbackSlot: (day: string, perDay: number): boolean => {
-      const sent = Number(sql.exec("SELECT count FROM feedback_sent WHERE day = ?", day)[0]?.count ?? 0);
+      const sent = Number(
+        sql.exec("SELECT count FROM feedback_sent WHERE day = ?", day)[0]?.count ?? 0,
+      );
 
       if (sent >= perDay) return false;
       sql.exec("DELETE FROM feedback_sent WHERE day <> ?", day);
@@ -92,7 +111,11 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
       sql.exec("UPDATE feedback_sent SET count = max(count - 1, 0) WHERE day = ?", day);
     },
     saveState: (state: AgentState) => {
-      sql.exec("INSERT OR REPLACE INTO cf_agents_state (id, state) VALUES (?, ?)", AGENTS_SDK_STATE_ROW_ID, encodeState(state));
+      sql.exec(
+        "INSERT OR REPLACE INTO cf_agents_state (id, state) VALUES (?, ?)",
+        AGENTS_SDK_STATE_ROW_ID,
+        encodeState(state),
+      );
     },
 
     token: (): string | null => {
@@ -117,14 +140,22 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
       }
 
       const envelope = yield* cipher.seal(stored);
-      sql.exec("UPDATE secrets SET value = ? WHERE key = 'putio_token' AND value = ?", envelope, stored);
+      sql.exec(
+        "UPDATE secrets SET value = ? WHERE key = 'putio_token' AND value = ?",
+        envelope,
+        stored,
+      );
       unlocked = { envelope, token: stored };
 
       return "upgraded" as const;
     }),
-    sealToken: (token: string) => cipher.seal(token).pipe(Effect.map((envelope): SealedToken => ({ token, envelope }))),
+    sealToken: (token: string) =>
+      cipher.seal(token).pipe(Effect.map((envelope): SealedToken => ({ token, envelope }))),
     setToken: (sealed: SealedToken) => {
-      sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('putio_token', ?)", sealed.envelope);
+      sql.exec(
+        "INSERT OR REPLACE INTO secrets (key, value) VALUES ('putio_token', ?)",
+        sealed.envelope,
+      );
       unlocked = sealed;
     },
     deleteToken: () => {
@@ -132,61 +163,121 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
     },
     deleteUserData: (keepMonth: string, eraseGeneration?: number) =>
       sql.transaction(() => {
-        for (const table of ["messages", "archived_messages", "files", "file_mime", "plans", "rules", "cf_agents_state", "feedback_sent"]) sql.exec(`DELETE FROM ${table}`);
-        sql.exec("DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending', 'inference_sequence', 'inference_review')");
+        for (const table of [
+          "messages",
+          "archived_messages",
+          "files",
+          "file_mime",
+          "plans",
+          "rules",
+          "cf_agents_state",
+          "feedback_sent",
+        ])
+          sql.exec(`DELETE FROM ${table}`);
+        sql.exec(
+          "DELETE FROM secrets WHERE key NOT IN ('session_gen', 'inference_pending', 'inference_sequence', 'inference_review')",
+        );
 
         if (eraseGeneration !== undefined) {
-          sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('inference_erase', ?), ('session_gen', ?)", String(eraseGeneration), String(eraseGeneration));
-          sql.exec("INSERT INTO secrets (key, value) SELECT 'inference_cleanup', json_extract(value, '$.key') FROM secrets WHERE key = 'inference_pending' AND json_valid(value)");
+          sql.exec(
+            "INSERT OR REPLACE INTO secrets (key, value) VALUES ('inference_erase', ?), ('session_gen', ?)",
+            String(eraseGeneration),
+            String(eraseGeneration),
+          );
+          sql.exec(
+            "INSERT INTO secrets (key, value) SELECT 'inference_cleanup', json_extract(value, '$.key') FROM secrets WHERE key = 'inference_pending' AND json_valid(value)",
+          );
         }
 
         sql.exec("DELETE FROM usage WHERE month != ?", keepMonth);
       }),
-    secret: (key: string): string | null => strOrNull(sql.exec("SELECT value FROM secrets WHERE key = ?", key)[0]?.value),
+    secret: (key: string): string | null =>
+      strOrNull(sql.exec("SELECT value FROM secrets WHERE key = ?", key)[0]?.value),
     setSecret: (key: string, value: string) => {
       sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES (?, ?)", key, value);
     },
     finishErasure: (generation: number) => {
-      sql.exec("DELETE FROM secrets WHERE key = 'inference_erase' AND value = ?", String(generation));
+      sql.exec(
+        "DELETE FROM secrets WHERE key = 'inference_erase' AND value = ?",
+        String(generation),
+      );
     },
     finishCleanup: (key: string) => {
       sql.exec("DELETE FROM secrets WHERE key = 'inference_cleanup' AND value = ?", key);
     },
-    reserveInference: (reservation: string) => sql.transaction(() => {
-      sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_pending', ?)", reservation);
+    reserveInference: (reservation: string) =>
+      sql.transaction(() => {
+        sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_pending', ?)", reservation);
 
-      return num(sql.exec("INSERT INTO secrets (key, value) VALUES ('inference_sequence', '1') ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value")[0]?.value);
-    }),
+        return num(
+          sql.exec(
+            "INSERT INTO secrets (key, value) VALUES ('inference_sequence', '1') ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value",
+          )[0]?.value,
+        );
+      }),
     rejectInference: (reservation: string) => {
       sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ?", reservation);
     },
-    absorbInference: (reservation: string, key: string, at: number) => sql.transaction(() => {
-      if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
-      sql.exec("INSERT INTO secrets (key, value) VALUES (?, json_set(?, '$.absorbedAt', ?))", `inference_absorbed:${key}`, reservation, at);
+    absorbInference: (reservation: string, key: string, at: number) =>
+      sql.transaction(() => {
+        if (
+          !sql.exec(
+            "DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key",
+            reservation,
+          ).length
+        )
+          return false;
+        sql.exec(
+          "INSERT INTO secrets (key, value) VALUES (?, json_set(?, '$.absorbedAt', ?))",
+          `inference_absorbed:${key}`,
+          reservation,
+          at,
+        );
 
-      return true;
-    }),
-    settle: (reservation: string, m: string, tokens: number, key: string) => sql.transaction(() => {
-      if (!sql.exec("DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key", reservation).length) return false;
+        return true;
+      }),
+    settle: (reservation: string, m: string, tokens: number, key: string) =>
+      sql.transaction(() => {
+        if (
+          !sql.exec(
+            "DELETE FROM secrets WHERE key = 'inference_pending' AND value = ? RETURNING key",
+            reservation,
+          ).length
+        )
+          return false;
 
-      if (m !== month(Date.now()) && sql.exec("SELECT 1 FROM secrets WHERE key = 'inference_cleanup' AND value = ?", key).length) return true;
-      sql.exec("INSERT INTO usage (month, tokens) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens", m, tokens);
+        if (
+          m !== month(Date.now()) &&
+          sql.exec("SELECT 1 FROM secrets WHERE key = 'inference_cleanup' AND value = ?", key)
+            .length
+        )
+          return true;
+        sql.exec(
+          "INSERT INTO usage (month, tokens) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens",
+          m,
+          tokens,
+        );
 
-      return true;
-    }),
+        return true;
+      }),
 
     thread: () => {
-      if (sql.exec("SELECT 1 FROM secrets WHERE key = 'inference_erase'").length) throw new Error("History deletion pending");
+      if (sql.exec("SELECT 1 FROM secrets WHERE key = 'inference_erase'").length)
+        throw new Error("History deletion pending");
       const rows = sql.exec("SELECT seq, json FROM messages ORDER BY seq");
 
       return {
-        generation: num(sql.exec("SELECT value FROM secrets WHERE key = 'session_gen'")[0]?.value ?? 0),
+        generation: num(
+          sql.exec("SELECT value FROM secrets WHERE key = 'session_gen'")[0]?.value ?? 0,
+        ),
         first: num(rows[0]?.seq ?? 0),
         rows: rows.map((row) => str(row.json)),
       };
     },
     history: (): Array<MessageParam> =>
-      sql.exec("SELECT json FROM messages ORDER BY seq").flatMap((r) => Option.toArray(decodeMessage(str(r.json)))),
+      sql
+        .exec("SELECT json FROM messages ORDER BY seq")
+        .flatMap((r) => Option.toArray(decodeMessage(str(r.json)))),
     append: (m: MessageParam) => {
       sql.exec("INSERT INTO messages (json) VALUES (?)", encodeMessage(m));
     },
@@ -196,7 +287,8 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
       sql.exec("DELETE FROM messages");
     },
 
-    used: (m: string): number => num(sql.exec("SELECT tokens FROM usage WHERE month = ?", m)[0]?.tokens ?? 0),
+    used: (m: string): number =>
+      num(sql.exec("SELECT tokens FROM usage WHERE month = ?", m)[0]?.tokens ?? 0),
     charge: (m: string, tokens: number) => {
       sql.exec(
         "INSERT INTO usage (month, tokens) VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET tokens = tokens + excluded.tokens",
@@ -206,39 +298,55 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
     },
 
     plans: (): Array<StoredRecord> =>
-      sql.exec("SELECT json FROM plans ORDER BY seq").flatMap((r) => Option.toArray(decodeRecord(str(r.json)))),
+      sql
+        .exec("SELECT json FROM plans ORDER BY seq")
+        .flatMap((r) => Option.toArray(decodeRecord(str(r.json)))),
     savePlan: (p: StoredRecord) => {
-      sql.exec("INSERT INTO plans (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json", p.record.plan.id, encodeRecord(p));
+      sql.exec(
+        "INSERT INTO plans (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
+        p.record.plan.id,
+        encodeRecord(p),
+      );
     },
 
-    rules: (): Array<string> => sql.exec("SELECT machine FROM rules ORDER BY seq").map((r) => str(r.machine)),
+    rules: (): Array<string> =>
+      sql.exec("SELECT machine FROM rules ORDER BY seq").map((r) => str(r.machine)),
     saveRule: (id: string, machine: string) => {
-      sql.exec("INSERT INTO rules (id, machine) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET machine = excluded.machine", id, machine);
+      sql.exec(
+        "INSERT INTO rules (id, machine) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET machine = excluded.machine",
+        id,
+        machine,
+      );
     },
     deleteRule: (id: string) => {
       sql.exec("DELETE FROM rules WHERE id = ?", id);
     },
 
     snapshot: (): Array<WalkedFile> =>
-      sql.exec("SELECT files.*, file_mime.content_type FROM files LEFT JOIN file_mime USING (id)").map((r) => ({
-        id: num(r.id),
-        parent_id: r.parent_id == null ? null : num(r.parent_id),
-        name: str(r.name),
-        path: str(r.path),
-        depth: num(r.depth),
-        size: num(r.size),
-        file_type: str(r.file_type),
-        content_type: strOrNull(r.content_type),
-        extension: strOrNull(r.extension),
-        crc32: strOrNull(r.crc32),
-        created_at: str(r.created_at),
-        first_accessed_at: strOrNull(r.first_accessed_at),
-      })),
+      sql
+        .exec("SELECT files.*, file_mime.content_type FROM files LEFT JOIN file_mime USING (id)")
+        .map((r) => ({
+          id: num(r.id),
+          parent_id: r.parent_id == null ? null : num(r.parent_id),
+          name: str(r.name),
+          path: str(r.path),
+          depth: num(r.depth),
+          size: num(r.size),
+          file_type: str(r.file_type),
+          content_type: strOrNull(r.content_type),
+          extension: strOrNull(r.extension),
+          crc32: strOrNull(r.crc32),
+          created_at: str(r.created_at),
+          first_accessed_at: strOrNull(r.first_accessed_at),
+        })),
     saveSnapshot: (files: ReadonlyArray<WalkedFile>, rootId: number) =>
       sql.transaction(() => {
         sql.exec("DELETE FROM files");
         sql.exec("DELETE FROM file_mime");
-        sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('snapshot_root', ?)", String(rootId));
+        sql.exec(
+          "INSERT OR REPLACE INTO secrets (key, value) VALUES ('snapshot_root', ?)",
+          String(rootId),
+        );
 
         for (const f of files) {
           sql.exec(

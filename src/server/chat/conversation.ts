@@ -1,4 +1,17 @@
-import { Clock, Effect, Exit, Layer, Match, Option, Predicate, Result, Schema, Scope, Semaphore, Stream } from "effect";
+import {
+  Clock,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 import {
   blockedText,
   ClientFrame,
@@ -11,14 +24,28 @@ import {
   FileFlag,
   initialAgentState,
 } from "../../shared/contract";
-import type { AgentState, Blocked, Credits, Folder, ServerEvent, Library } from "../../shared/contract";
+import type {
+  AgentState,
+  Blocked,
+  Credits,
+  Folder,
+  ServerEvent,
+  Library,
+} from "../../shared/contract";
 import { audit, isMessyName, junkFinder, largestFirst } from "../library/audit";
 import type { Change, Run } from "../../shared/actions";
 import { createEffectActor, sendAndAwait, waitFor } from "@xstate/effect";
 import type { EffectActor } from "@xstate/effect";
 import { initialTransition } from "xstate";
 import type { EventFromLogic } from "xstate";
-import { activityMachine, AgentWork, isBusy, isIdle, isRescanning, runOf } from "./activity-machine";
+import {
+  activityMachine,
+  AgentWork,
+  isBusy,
+  isIdle,
+  isRescanning,
+  runOf,
+} from "./activity-machine";
 import type { Activity } from "./activity-machine";
 import {
   encodeRuleSnapshot,
@@ -83,13 +110,28 @@ import {
 } from "../library/putio";
 import type { PutioError } from "../library/putio";
 import { blockedBy } from "../inference/credits";
-import { MODEL_LIMIT, effectTool, inferenceFailure, logUsage, MAX_STEPS, runTurn } from "../inference/runner";
+import {
+  MODEL_LIMIT,
+  effectTool,
+  inferenceFailure,
+  logUsage,
+  MAX_STEPS,
+  runTurn,
+} from "../inference/runner";
 import type { ModelClient, TurnError } from "../inference/runner";
 import { month } from "../store";
 import type { Store, StoredRecord } from "../store";
 import { buildTree } from "../library/tree";
 import type { WalkedFile } from "../library/tree";
-import type { DownloadLinksOutput, DownloadLinksResponse, FreeSpaceOutput, LayoutOutput, ListFolderOutput, MediaInfoOutput, SearchFilesOutput } from "../../shared/tools";
+import type {
+  DownloadLinksOutput,
+  DownloadLinksResponse,
+  FreeSpaceOutput,
+  LayoutOutput,
+  ListFolderOutput,
+  MediaInfoOutput,
+  SearchFilesOutput,
+} from "../../shared/tools";
 import { planLayout, planMediaRenames } from "../library/layout";
 import { planFreeSpace } from "../library/space";
 import { planSubtitles } from "../subtitles/planning";
@@ -162,7 +204,11 @@ user: is my library a mess?
 you: no. 92/100. the only real dent is junk, and it's 16 MB.`;
 
 const formatSize = (b: number) =>
-  b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : b >= 2 ** 20 ? `${Math.round(b / 2 ** 20)} MB` : `${Math.max(1, Math.round(b / 2 ** 10))} KB`;
+  b >= 2 ** 30
+    ? `${(b / 2 ** 30).toFixed(1)} GB`
+    : b >= 2 ** 20
+      ? `${Math.round(b / 2 ** 20)} MB`
+      : `${Math.max(1, Math.round(b / 2 ** 10))} KB`;
 
 const mimeOf = (f: WalkedFile) => (f.file_type === "FOLDER" ? null : f.content_type);
 
@@ -193,7 +239,12 @@ const mediaSummary = (m: Probe): NonNullable<MediaInfoOutput["files"][number]["i
     container: m.format?.name ?? null,
     minutes: m.format?.duration == null ? null : Math.round(m.format.duration / 60),
     kbps: m.format?.bit_rate == null ? null : Math.round(m.format.bit_rate / 1000),
-    video: of("video").map((s) => ({ codec: s.codec_name ?? null, profile: s.profile ?? null, width: s.width ?? null, height: s.height ?? null })),
+    video: of("video").map((s) => ({
+      codec: s.codec_name ?? null,
+      profile: s.profile ?? null,
+      width: s.width ?? null,
+      height: s.height ?? null,
+    })),
     audio: of("audio").map((s) => ({ codec: s.codec_name ?? null, channels: s.channels ?? null })),
     subtitles: of("subtitle").map((s) => s.codec_name ?? null),
     issues: [...(m.playback_issues ?? [])],
@@ -208,22 +259,39 @@ const FallbackModel = Schema.Struct({ model: Schema.String });
 
 const ReplayBlock = Schema.Union([
   TextBlock,
-  Schema.Struct({ type: Schema.Literal("thinking"), thinking: Schema.String, signature: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("thinking"),
+    thinking: Schema.String,
+    signature: Schema.String,
+  }),
   Schema.Struct({ type: Schema.Literal("redacted_thinking"), data: Schema.String }),
   Schema.Struct({ type: Schema.Literal("fallback"), from: FallbackModel, to: FallbackModel }),
-  Schema.Struct({ type: Schema.Literal("tool_use"), id: Schema.String, name: Schema.String, input: Schema.Json }),
+  Schema.Struct({
+    type: Schema.Literal("tool_use"),
+    id: Schema.String,
+    name: Schema.String,
+    input: Schema.Json,
+  }),
   Schema.Struct({
     type: Schema.Literal("tool_result"),
     tool_use_id: Schema.String,
-    content: Schema.optionalKey(Schema.Union([Schema.String, Schema.mutable(Schema.Array(TextBlock))])),
+    content: Schema.optionalKey(
+      Schema.Union([Schema.String, Schema.mutable(Schema.Array(TextBlock))]),
+    ),
     is_error: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 
-const isReplayHistory = Schema.is(Schema.mutable(Schema.Array(Schema.Struct({
-  role: MessageParam.fields.role,
-  content: Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]),
-}))));
+const isReplayHistory = Schema.is(
+  Schema.mutable(
+    Schema.Array(
+      Schema.Struct({
+        role: MessageParam.fields.role,
+        content: Schema.Union([Schema.String, Schema.mutable(Schema.Array(ReplayBlock))]),
+      }),
+    ),
+  ),
+);
 
 const USAGE_PENDING = "still checking usage for your last request. this can take up to 30 minutes.";
 const BROKE = "something broke on my side. try again in a moment.";
@@ -311,16 +379,28 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const scope = yield* Scope.make();
     const frames = yield* Semaphore.make(1);
-    const tellActivity = (event: EventFromLogic<typeof activityMachine>): Effect.Effect<Activity> => sendAndAwait(activity, event).pipe(Effect.orDie);
+
+    const tellActivity = (event: EventFromLogic<typeof activityMachine>): Effect.Effect<Activity> =>
+      sendAndAwait(activity, event).pipe(Effect.orDie);
+
     let asked = false;
     let streamed: ReadonlyArray<{ readonly type: string; readonly text?: string }> = [];
     const calls = new Set<string>();
 
-    const once = <R>(name: string, input: Schema.Json, run: Effect.Effect<string, PutioError, R>): Effect.Effect<string, PutioError, R> =>
+    const once = <R>(
+      name: string,
+      input: Schema.Json,
+      run: Effect.Effect<string, PutioError, R>,
+    ): Effect.Effect<string, PutioError, R> =>
       Effect.suspend(() => {
         const key = `${name}:${JSON.stringify(input)}`;
 
-        if (calls.has(key)) return Effect.succeed(JSON.stringify({ error: "You already made this exact call this turn. Use that result." }));
+        if (calls.has(key))
+          return Effect.succeed(
+            JSON.stringify({
+              error: "You already made this exact call this turn. Use that result.",
+            }),
+          );
         calls.add(key);
 
         return run;
@@ -332,7 +412,8 @@ export const makeAgent = (deps: AgentDeps) =>
       broadcast({ type: "state", state: next });
     };
 
-    const blockedAt = (now: number): Blocked | null => blockedBy({ now, used: store.used(month(now)), cap });
+    const blockedAt = (now: number): Blocked | null =>
+      blockedBy({ now, used: store.used(month(now)), cap });
 
     const refreshCredits = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -340,7 +421,14 @@ export const makeAgent = (deps: AgentDeps) =>
       const credits: Credits = { month: m, used: store.used(m), cap, blocked: blockedAt(now) };
       const c = state.credits;
 
-      if (c.month !== m || c.used !== credits.used || c.cap !== credits.cap || c.blocked?.reason !== credits.blocked?.reason || c.blocked?.until !== credits.blocked?.until) setState({ ...state, credits });
+      if (
+        c.month !== m ||
+        c.used !== credits.used ||
+        c.cap !== credits.cap ||
+        c.blocked?.reason !== credits.blocked?.reason ||
+        c.blocked?.until !== credits.blocked?.until
+      )
+        setState({ ...state, credits });
 
       return credits;
     });
@@ -348,11 +436,13 @@ export const makeAgent = (deps: AgentDeps) =>
     let unresolved = false;
 
     const checkCredits = Effect.gen(function* () {
-      if (deps.inference && store.secret("inference_pending")) yield* Effect.ignore(deps.inference.reconcile);
+      if (deps.inference && store.secret("inference_pending"))
+        yield* Effect.ignore(deps.inference.reconcile);
       unresolved = store.secret("inference_pending") !== null;
     });
 
-    const chargeFor = (m: string) => deps.inference ? undefined : (tokens: number) => store.charge(m, tokens);
+    const chargeFor = (m: string) =>
+      deps.inference ? undefined : (tokens: number) => store.charge(m, tokens);
 
     const spendFor = (m: string) => ({
       blocked: () => {
@@ -380,7 +470,12 @@ export const makeAgent = (deps: AgentDeps) =>
 
       const results = {
         role: "user",
-        content: ids.map((id) => ({ type: "tool_result" as const, tool_use_id: id, content: "Stopped before this tool finished.", is_error: true })),
+        content: ids.map((id) => ({
+          type: "tool_result" as const,
+          tool_use_id: id,
+          content: "Stopped before this tool finished.",
+          is_error: true,
+        })),
       } satisfies MessageParam;
 
       append(results);
@@ -389,21 +484,36 @@ export const makeAgent = (deps: AgentDeps) =>
     };
 
     const keepStreamedText = () => {
-      const text = streamed.flatMap((b) => (b.type === "text" && b.text?.trim() ? [{ type: "text" as const, text: b.text }] : []));
+      const text = streamed.flatMap((b) =>
+        b.type === "text" && b.text?.trim() ? [{ type: "text" as const, text: b.text }] : [],
+      );
+
       streamed = [];
 
-      if (text.length > 0 && last?.role !== "assistant") append({ role: "assistant", content: text });
+      if (text.length > 0 && last?.role !== "assistant")
+        append({ role: "assistant", content: text });
     };
 
-    const signedOut = JSON.stringify({ error: "Not signed in; the user must sign in to put.io again." });
+    const signedOut = JSON.stringify({
+      error: "Not signed in; the user must sign in to put.io again.",
+    });
+
     const noSnapshot = JSON.stringify({ error: "No snapshot yet. Run scan_library first." });
-    const otherFolder = JSON.stringify({ error: "The last scan is of another folder. Run scan_library first." });
+
+    const otherFolder = JSON.stringify({
+      error: "The last scan is of another folder. Run scan_library first.",
+    });
+
     const scannedHere = () => store.secret("snapshot_root") === String(state.folder.id);
 
     const snapshotHere = (): Result.Result<Array<WalkedFile>, string> => {
       const all = store.snapshot();
 
-      return !all.length ? Result.fail(noSnapshot) : scannedHere() ? Result.succeed(all) : Result.fail(otherFolder);
+      return !all.length
+        ? Result.fail(noSnapshot)
+        : scannedHere()
+          ? Result.succeed(all)
+          : Result.fail(otherFolder);
     };
 
     const library = (): Library | null => {
@@ -434,45 +544,73 @@ export const makeAgent = (deps: AgentDeps) =>
 
     let epoch = 0;
 
-    const scanIn = (target: () => Folder) => scanLock.withPermits(1)(Effect.gen(function* () {
-      const started = epoch;
-      const picked = target();
-      const listing = yield* listAll;
-      const at = new Date(yield* Clock.currentTimeMillis);
+    const scanIn = (target: () => Folder) =>
+      scanLock.withPermits(1)(
+        Effect.gen(function* () {
+          const started = epoch;
+          const picked = target();
+          const listing = yield* listAll;
+          const at = new Date(yield* Clock.currentTimeMillis);
 
-      const auditOf = ({ id, name }: Folder) => {
-        const tree = buildTree(listing, id);
+          const auditOf = ({ id, name }: Folder) => {
+            const tree = buildTree(listing, id);
 
-        return { files: tree.files, audit: audit(tree.files, id === 0 ? name : tree.rootName, false, at, id === 0 ? "" : tree.rootName) };
-      };
+            return {
+              files: tree.files,
+              audit: audit(
+                tree.files,
+                id === 0 ? name : tree.rootName,
+                false,
+                at,
+                id === 0 ? "" : tree.rootName,
+              ),
+            };
+          };
 
-      const scanned = auditOf(picked);
+          const scanned = auditOf(picked);
 
-      if (started !== epoch) return { ...scanned, saved: false };
-      const shown = state.folder.id === picked.id ? scanned : auditOf(state.folder);
-      store.saveSnapshot(shown.files, state.folder.id);
-      setState({ ...state, lastAudit: { at: shown.audit.at, rootName: shown.audit.rootName, score: shown.audit.score, items: shown.audit.totals.items } });
-      const lib = library();
+          if (started !== epoch) return { ...scanned, saved: false };
+          const shown = state.folder.id === picked.id ? scanned : auditOf(state.folder);
+          store.saveSnapshot(shown.files, state.folder.id);
+          setState({
+            ...state,
+            lastAudit: {
+              at: shown.audit.at,
+              rootName: shown.audit.rootName,
+              score: shown.audit.score,
+              items: shown.audit.totals.items,
+            },
+          });
+          const lib = library();
 
-      if (lib) broadcast({ type: "library", library: lib });
+          if (lib) broadcast({ type: "library", library: lib });
 
-      return { ...scanned, saved: true };
-    }));
+          return { ...scanned, saved: true };
+        }),
+      );
 
     const scan = scanIn(() => state.folder).pipe(Effect.map((s) => s.audit));
     const scanFolder = (folder: Folder) => scanIn(() => folder);
 
     const STALE_AFTER_MS = 10 * MINUTE_MS;
-    const scanAgeMs = (now: number) => (state.lastAudit ? now - Date.parse(state.lastAudit.at) : Number.POSITIVE_INFINITY);
+
+    const scanAgeMs = (now: number) =>
+      state.lastAudit ? now - Date.parse(state.lastAudit.at) : Number.POSITIVE_INFINITY;
 
     const refresh = Effect.suspend(() => {
       const token = store.token();
 
-      return token ? scan.pipe(
-        Effect.asVoid,
-        Effect.catch((error) => Predicate.isTagged(error, "PutioUnauthorized") ? Effect.sync(() => expireAuthorization(token)) : Effect.logWarning("background refresh failed", error._tag)),
-        Effect.provide(putioLayer(token, deps.putioFetch)),
-      ) : Effect.void;
+      return token
+        ? scan.pipe(
+            Effect.asVoid,
+            Effect.catch((error) =>
+              Predicate.isTagged(error, "PutioUnauthorized")
+                ? Effect.sync(() => expireAuthorization(token))
+                : Effect.logWarning("background refresh failed", error._tag),
+            ),
+            Effect.provide(putioLayer(token, deps.putioFetch)),
+          )
+        : Effect.void;
     });
 
     const refreshStaleSnapshot = Effect.gen(function* () {
@@ -494,7 +632,7 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const sessionGen = () => Number(store.secret("session_gen") ?? 0);
 
-    const publicPlan = (p: StoredRecord) => p.rule ? { ...p.record, rule: p.rule } : p.record;
+    const publicPlan = (p: StoredRecord) => (p.rule ? { ...p.record, rule: p.rule } : p.record);
 
     let lastProgress = 0;
 
@@ -517,7 +655,11 @@ export const makeAgent = (deps: AgentDeps) =>
     const encodePlan = (snapshot: PlanSnapshot) => runSync(encodeSnapshot(snapshot));
 
     const savePlan = (p: StoredRecord, snapshot: PlanSnapshot) => {
-      saveRecord({ ...p, record: recordOf(p.record.plan, snapshot), machine: encodePlan(snapshot) });
+      saveRecord({
+        ...p,
+        record: recordOf(p.record.plan, snapshot),
+        machine: encodePlan(snapshot),
+      });
       snapshots.set(p.record.plan.id, snapshot);
     };
 
@@ -530,11 +672,19 @@ export const makeAgent = (deps: AgentDeps) =>
       if (!p.rule) return;
       settleRuleRun(p.rule, id);
 
-      if (snapshot.matches("undoing") && ruleSnapshots.get(p.rule)?.matches("active")) deps.background("pause rule", tellRule(p.rule, { type: "PAUSE", why: "you undid its last run" }));
+      if (snapshot.matches("undoing") && ruleSnapshots.get(p.rule)?.matches("active"))
+        deps.background(
+          "pause rule",
+          tellRule(p.rule, { type: "PAUSE", why: "you undid its last run" }),
+        );
     };
 
     const savePlanSafely = (id: string) => (snapshot: PlanSnapshot) =>
-      runSync(Effect.try(() => persistPlan(id)(snapshot)).pipe(Effect.catch((error) => Effect.logError(`couldn't save plan ${id}`, error))));
+      runSync(
+        Effect.try(() => persistPlan(id)(snapshot)).pipe(
+          Effect.catch((error) => Effect.logError(`couldn't save plan ${id}`, error)),
+        ),
+      );
 
     const saved = (id: string, actor: EffectActor<typeof planMachine>) =>
       Effect.suspend(() => {
@@ -542,7 +692,9 @@ export const makeAgent = (deps: AgentDeps) =>
 
         if (snapshots.get(id) !== now) persistPlan(id)(now);
 
-        return snapshots.get(id) === now ? Effect.succeed(now) : Effect.die(new Error(`plan ${id} not saved`));
+        return snapshots.get(id) === now
+          ? Effect.succeed(now)
+          : Effect.die(new Error(`plan ${id} not saved`));
       });
 
     const tellPlan = (id: string, actor: EffectActor<typeof planMachine>, event: PlanEvent) =>
@@ -557,8 +709,16 @@ export const makeAgent = (deps: AgentDeps) =>
       });
 
     for (const p of plans.values()) {
-      const decoded = p.machine === undefined ? Option.none() : yield* planCodec.decode(p.machine).pipe(Effect.option);
-      const snapshot = Option.match(decoded, { onNone: () => fromRecord(p.record), onSome: (s) => planMachine.resolveState({ value: s.value, context: s.context }) });
+      const decoded =
+        p.machine === undefined
+          ? Option.none()
+          : yield* planCodec.decode(p.machine).pipe(Effect.option);
+
+      const snapshot = Option.match(decoded, {
+        onNone: () => fromRecord(p.record),
+        onSome: (s) => planMachine.resolveState({ value: s.value, context: s.context }),
+      });
+
       const settled = settleAfterRestart(snapshot);
 
       if (settled === snapshot) snapshots.set(p.record.plan.id, settled);
@@ -578,7 +738,9 @@ export const makeAgent = (deps: AgentDeps) =>
 
         if (!snapshot || isRunning(snapshot)) return null;
 
-        const actor = yield* createEffectActor(planMachine, { snapshot: planMachine.getPersistedSnapshot(snapshot) }).pipe(
+        const actor = yield* createEffectActor(planMachine, {
+          snapshot: planMachine.getPersistedSnapshot(snapshot),
+        }).pipe(
           Effect.provideService(PlanSteps, { run: runPlan }),
           Scope.provide(yield* ownScope(`plan:${id}`)),
         );
@@ -590,9 +752,18 @@ export const makeAgent = (deps: AgentDeps) =>
         return actor;
       });
 
-    const currentRun = (snapshot: PlanSnapshot, undoing: boolean) => (undoing ? snapshot.context.undo : snapshot.context.run);
+    const currentRun = (snapshot: PlanSnapshot, undoing: boolean) =>
+      undoing ? snapshot.context.undo : snapshot.context.run;
 
-    const runPlan = ({ plan: planId, eitherEnd, undoing }: { readonly plan: string; readonly eitherEnd: boolean; readonly undoing: boolean }) =>
+    const runPlan = ({
+      plan: planId,
+      eitherEnd,
+      undoing,
+    }: {
+      readonly plan: string;
+      readonly eitherEnd: boolean;
+      readonly undoing: boolean;
+    }) =>
       Effect.suspend(() => {
         const actor = planActors.get(planId);
         const first = plans.get(planId);
@@ -604,21 +775,40 @@ export const makeAgent = (deps: AgentDeps) =>
         const changed = undoing ? "undo it by hand" : "ask for a new one";
         const tell = (event: PlanEvent) => tellPlan(planId, actor, event);
         let finished = false;
-        const finish = (error: string | null, rescanned = false) => Effect.sync(() => (finished = true)).pipe(Effect.andThen(tell({ type: "FINISH", error, rescanned })));
 
-        const setStep = (change: string, state: Run["steps"][number]["state"], error: string | null = null, maybeApplied = false) =>
+        const finish = (error: string | null, rescanned = false) =>
+          Effect.sync(() => (finished = true)).pipe(
+            Effect.andThen(tell({ type: "FINISH", error, rescanned })),
+          );
+
+        const setStep = (
+          change: string,
+          state: Run["steps"][number]["state"],
+          error: string | null = null,
+          maybeApplied = false,
+        ) =>
           tell({ type: "STEP", change, state, error, maybeApplied }).pipe(
             Effect.flatMap((s) => (isRunning(s) ? Effect.void : Effect.interrupt)),
           );
 
-        const rescanLater = () => deps.background("rescan", scanFolder(folder).pipe(Effect.asVoid, Effect.provide(putioLayer(token ?? undefined, deps.putioFetch))));
+        const rescanLater = () =>
+          deps.background(
+            "rescan",
+            scanFolder(folder).pipe(
+              Effect.asVoid,
+              Effect.provide(putioLayer(token ?? undefined, deps.putioFetch)),
+            ),
+          );
 
-        const refused =
-          !token ? "put.io signed you out; sign in again"
-          : first.rule ? null
-          : first.folder && first.folder.id !== folder.id ? `made in ${first.folder.name}; switch back to it first`
-          : store.secret("snapshot_root") !== String(folder.id) ? "the last scan is of another folder; scan again first"
-          : null;
+        const refused = !token
+          ? "put.io signed you out; sign in again"
+          : first.rule
+            ? null
+            : first.folder && first.folder.id !== folder.id
+              ? `made in ${first.folder.name}; switch back to it first`
+              : store.secret("snapshot_root") !== String(folder.id)
+                ? "the last scan is of another folder; scan again first"
+                : null;
 
         const parents = first.parents ?? {};
 
@@ -635,7 +825,9 @@ export const makeAgent = (deps: AgentDeps) =>
         const failStep = (change: string, exit: Exit.Exit<unknown, PutioError>) => {
           const err = Exit.findErrorOption(exit);
 
-          return Option.isSome(err) ? setStep(change, "failed", stepMessage(err.value), maybeApplied(err.value)) : setStep(change, "failed", "didn’t finish", true);
+          return Option.isSome(err)
+            ? setStep(change, "failed", stepMessage(err.value), maybeApplied(err.value))
+            : setStep(change, "failed", "didn’t finish", true);
         };
 
         const work = Effect.gen(function* () {
@@ -644,29 +836,50 @@ export const makeAgent = (deps: AgentDeps) =>
           const checked = yield* Effect.result(scanFolder(folder));
 
           if (Result.isFailure(checked)) {
-            if (Predicate.isTagged(checked.failure, "PutioUnauthorized")) expireAuthorization(token);
+            if (Predicate.isTagged(checked.failure, "PutioUnauthorized"))
+              expireAuthorization(token);
 
             return yield* finish(`couldn’t check put.io first: ${stepMessage(checked.failure)}`);
           }
 
           const listed = checked.success.files;
-          const replaced = !undoing && first.guards ? changedFolder(listed, first.guards) : undefined;
 
-          if (replaced) return yield* finish(`${replaced} changed since approval; preview the rule again`);
+          const replaced =
+            !undoing && first.guards ? changedFolder(listed, first.guards) : undefined;
+
+          if (replaced)
+            return yield* finish(`${replaced} changed since approval; preview the rule again`);
           const present = new Map(listed.map((f) => [f.id, f.name]));
 
           const trashed = new Set(
             queued.flatMap((s) => {
               const id = first.ids[s.change];
 
-              return eitherEnd && s.maybeApplied && changeOf.get(s.change)?.op === "trash" && id !== undefined && !present.has(id) ? [s.change] : [];
+              return eitherEnd &&
+                s.maybeApplied &&
+                changeOf.get(s.change)?.op === "trash" &&
+                id !== undefined &&
+                !present.has(id)
+                ? [s.change]
+                : [];
             }),
           );
 
-          const queuedIds = new Set(queued.flatMap((s) => (trashed.has(s.change) ? [] : [s.change])));
-          const stale = staleChanges(listed, run.changes.filter((c) => queuedIds.has(c.id)), first.ids, eitherEnd, run.changes, undoing);
+          const queuedIds = new Set(
+            queued.flatMap((s) => (trashed.has(s.change) ? [] : [s.change])),
+          );
 
-          if (stale.length > 0) return yield* finish(`the library changed since this plan (${stale[0]}); ${changed}`);
+          const stale = staleChanges(
+            listed,
+            run.changes.filter((c) => queuedIds.has(c.id)),
+            first.ids,
+            eitherEnd,
+            run.changes,
+            undoing,
+          );
+
+          if (stale.length > 0)
+            return yield* finish(`the library changed since this plan (${stale[0]}); ${changed}`);
           const folders = folderIds(listed, folder.id, original);
           const needsTrash = queued.some((s) => changeOf.get(s.change)?.op === "trash");
           const trash = needsTrash ? yield* Effect.result(trashEnabled) : Result.succeed(true);
@@ -687,23 +900,41 @@ export const makeAgent = (deps: AgentDeps) =>
               const lang = change.to?.match(/\.([a-z]{3})\.srt$/)?.[1];
               const m = month(yield* Clock.currentTimeMillis);
 
-              if (!lang || !Schema.is(LanguageCode)(lang) || !change.to) return yield* setStep(step.change, "failed", "no language in the subtitle name");
+              if (!lang || !Schema.is(LanguageCode)(lang) || !change.to)
+                return yield* setStep(step.change, "failed", "no language in the subtitle name");
 
               yield* setStep(step.change, "running");
               const parentId = first.parents?.[step.change] ?? folder.id;
               const spend = spendFor(m);
-              const done = yield* Effect.exit(translateSubtitle(fileId, change.path, parentId, nameOf(change.to), lang, spend, sources).pipe(Effect.provide(deps.modelClient)));
+
+              const done = yield* Effect.exit(
+                translateSubtitle(
+                  fileId,
+                  change.path,
+                  parentId,
+                  nameOf(change.to),
+                  lang,
+                  spend,
+                  sources,
+                ).pipe(Effect.provide(deps.modelClient)),
+              );
+
               yield* refreshCredits;
 
               if (Exit.isFailure(done)) return yield* failStep(step.change, done);
               const p = plans.get(planId);
 
-              if (p) saveRecord({ ...p, ids: { ...p.ids, [uploadedKey(step.change)]: done.value } });
+              if (p)
+                saveRecord({ ...p, ids: { ...p.ids, [uploadedKey(step.change)]: done.value } });
               yield* setStep(step.change, "done");
             });
 
-          if (queued.some((step) => changeOf.get(step.change)?.op === "translate")) yield* checkCredits;
-          yield* Effect.forEach(queued, translate, { concurrency: PARALLEL_TRANSLATIONS, discard: true });
+          if (queued.some((step) => changeOf.get(step.change)?.op === "translate"))
+            yield* checkCredits;
+          yield* Effect.forEach(queued, translate, {
+            concurrency: PARALLEL_TRANSLATIONS,
+            discard: true,
+          });
 
           const failedVideos = new Set<string>();
 
@@ -721,13 +952,23 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (change.op === "translate") continue;
 
-            if (trashed.has(step.change) || (eitherEnd && (undoing || step.maybeApplied) && change.op === "rename" && present.get(fileId) === change.to)) {
+            if (
+              trashed.has(step.change) ||
+              (eitherEnd &&
+                (undoing || step.maybeApplied) &&
+                change.op === "rename" &&
+                present.get(fileId) === change.to)
+            ) {
               yield* setStep(step.change, "done");
               continue;
             }
 
             if (change.op === "trash" && !trash.success) {
-              yield* setStep(step.change, "failed", "trash is off in your put.io settings, so this would delete for good");
+              yield* setStep(
+                step.change,
+                "failed",
+                "trash is off in your put.io settings, so this would delete for good",
+              );
               continue;
             }
 
@@ -756,12 +997,18 @@ export const makeAgent = (deps: AgentDeps) =>
             (currentRun(actor.getSnapshot(), undoing)?.steps ?? []).flatMap((s) => {
               const id = first.ids[s.change];
 
-              return s.state === "done" && id !== undefined && changeOf.get(s.change)?.op === "restore" ? [id] : [];
+              return s.state === "done" &&
+                id !== undefined &&
+                changeOf.get(s.change)?.op === "restore"
+                ? [id]
+                : [];
             }),
           );
 
           const missing = () => {
-            const have = new Set(Result.isSuccess(latest) ? latest.success.files.map((f) => f.id) : []);
+            const have = new Set(
+              Result.isSuccess(latest) ? latest.success.files.map((f) => f.id) : [],
+            );
 
             return [...restored].some((id) => !have.has(id));
           };
@@ -771,49 +1018,73 @@ export const makeAgent = (deps: AgentDeps) =>
             latest = yield* rescan;
           }
 
-          if (Result.isFailure(latest) && Predicate.isTagged(latest.failure, "PutioUnauthorized")) expireAuthorization(token);
+          if (Result.isFailure(latest) && Predicate.isTagged(latest.failure, "PutioUnauthorized"))
+            expireAuthorization(token);
           yield* finish(null, Result.isSuccess(latest) && latest.success.saved && !missing());
         });
 
         return work.pipe(
           Effect.provide(putioLayer(token ?? undefined, deps.putioFetch)),
-          Effect.catchDefect((defect) => Effect.logError("run crashed", defect).pipe(Effect.andThen(Effect.sync(rescanLater)), Effect.andThen(finish("stopped")))),
+          Effect.catchDefect((defect) =>
+            Effect.logError("run crashed", defect).pipe(
+              Effect.andThen(Effect.sync(rescanLater)),
+              Effect.andThen(finish("stopped")),
+            ),
+          ),
           Effect.onInterrupt(() => Effect.sync(() => finished || rescanLater())),
         );
-      }).pipe(Effect.ensuring(Effect.sync(() => deps.background("finish run", runEnded(planId, runIds.get(planId) ?? "")))));
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() =>
+            deps.background("finish run", runEnded(planId, runIds.get(planId) ?? "")),
+          ),
+        ),
+      );
 
     const runEnded = (planId: string, run: string) => {
       const actor = planActors.get(planId);
-      const settled = actor ? waitFor(actor, (s) => !isRunning(s)).pipe(Effect.andThen(saved(planId, actor))) : Effect.void;
+
+      const settled = actor
+        ? waitFor(actor, (s) => !isRunning(s)).pipe(Effect.andThen(saved(planId, actor)))
+        : Effect.void;
 
       return settled.pipe(Effect.ensuring(tellActivity({ type: "RUN_ENDED", run })), Effect.asVoid);
     };
 
-    const startRun = (planId: string, eventFor: (snapshot: PlanSnapshot, p: StoredRecord) => PlanEvent | null) =>
-      Effect.uninterruptible(Effect.gen(function* () {
-        const actor = yield* planActor(planId);
-        const p = plans.get(planId);
+    const startRun = (
+      planId: string,
+      eventFor: (snapshot: PlanSnapshot, p: StoredRecord) => PlanEvent | null,
+    ) =>
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const actor = yield* planActor(planId);
+          const p = plans.get(planId);
 
-        if (!actor || !p) return false;
-        const event = eventFor(actor.getSnapshot(), p);
+          if (!actor || !p) return false;
+          const event = eventFor(actor.getSnapshot(), p);
 
-        if (!event || !accepts(actor.getSnapshot(), event)) return false;
+          if (!event || !accepts(actor.getSnapshot(), event)) return false;
 
-        const runId = `${planId}:${newId()}`;
+          const runId = `${planId}:${newId()}`;
 
-        if (runOf(yield* tellActivity({ type: "RUN", run: runId })) !== runId) return false;
-        runIds.set(planId, runId);
+          if (runOf(yield* tellActivity({ type: "RUN", run: runId })) !== runId) return false;
+          runIds.set(planId, runId);
 
-        const started = yield* sendAndAwait(actor, event).pipe(
-          Effect.map(isRunning),
-          Effect.catchCause(() => Effect.succeed(false)),
-        );
+          const started = yield* sendAndAwait(actor, event).pipe(
+            Effect.map(isRunning),
+            Effect.catchCause(() => Effect.succeed(false)),
+          );
 
-        if (!started) return yield* tellActivity({ type: "RUN_ENDED", run: runId }).pipe(Effect.as(false));
-        deps.background("wait for run", waitFor(activity, (a) => runOf(a) !== runId).pipe(Effect.asVoid));
+          if (!started)
+            return yield* tellActivity({ type: "RUN_ENDED", run: runId }).pipe(Effect.as(false));
+          deps.background(
+            "wait for run",
+            waitFor(activity, (a) => runOf(a) !== runId).pipe(Effect.asVoid),
+          );
 
-        return true;
-      }));
+          return true;
+        }),
+      );
 
     const queuedRun = (planId: string, title: string, changes: ReadonlyArray<Change>): Run => ({
       id: planId,
@@ -822,11 +1093,17 @@ export const makeAgent = (deps: AgentDeps) =>
       steps: changes.map((c) => ({ change: c.id, state: "queued", error: null })),
     });
 
-    const applyAll = (planId: string) => startRun(planId, (_, p) => ({ type: "APPLY", run: queuedRun(planId, p.record.plan.title, p.record.plan.changes) }));
+    const applyAll = (planId: string) =>
+      startRun(planId, (_, p) => ({
+        type: "APPLY",
+        run: queuedRun(planId, p.record.plan.title, p.record.plan.changes),
+      }));
 
     const apply = (planId: string, exclude: ReadonlyArray<string>) =>
       startRun(planId, (_, p) => {
-        const changes = p.record.plan.changes.filter((c) => !exclude.includes(c.id) && !exclude.includes(videoOf(c.id)));
+        const changes = p.record.plan.changes.filter(
+          (c) => !exclude.includes(c.id) && !exclude.includes(videoOf(c.id)),
+        );
 
         return { type: "APPLY", run: queuedRun(planId, p.record.plan.title, changes) };
       });
@@ -835,7 +1112,16 @@ export const makeAgent = (deps: AgentDeps) =>
       startRun(planId, (snapshot, p) => {
         const run = snapshot.context.run;
 
-        return run && { type: "UNDO", undo: queuedRun(planId, run.title, undoChanges(run).filter((c) => p.ids[c.id] !== undefined)) };
+        return (
+          run && {
+            type: "UNDO",
+            undo: queuedRun(
+              planId,
+              run.title,
+              undoChanges(run).filter((c) => p.ids[c.id] !== undefined),
+            ),
+          }
+        );
       });
 
     const discard = (planId: string) =>
@@ -849,27 +1135,50 @@ export const makeAgent = (deps: AgentDeps) =>
       [...plans.values()].flatMap((p) => {
         const { status } = p.record;
 
-        if (p.reported || status === "proposed" || status === "applying" || status === "undoing") return [];
+        if (p.reported || status === "proposed" || status === "applying" || status === "undoing")
+          return [];
         saveRecord({ ...p, reported: true });
 
-        if (status === "discarded") return p.rule ? [] : [`The user discarded plan "${p.record.plan.title}".`];
+        if (status === "discarded")
+          return p.rule ? [] : [`The user discarded plan "${p.record.plan.title}".`];
         const run = p.record.undo ?? p.record.run;
         const steps = run?.steps ?? [];
-        const freshness = run?.rescanned ? "The snapshot was rescanned." : "The snapshot may be stale. Scan again before relying on it.";
+
+        const freshness = run?.rescanned
+          ? "The snapshot was rescanned."
+          : "The snapshot may be stale. Scan again before relying on it.";
+
         const failed = steps.filter((s) => s.state === "failed");
         const verb = status === "undone" ? "undid" : "applied";
-        const who = p.rule ? `Standing-rule plan "${p.record.plan.title}" was ${status === "undone" ? "undone" : "applied"}` : `The user ${verb} plan "${p.record.plan.title}"`;
+
+        const who = p.rule
+          ? `Standing-rule plan "${p.record.plan.title}" was ${status === "undone" ? "undone" : "applied"}`
+          : `The user ${verb} plan "${p.record.plan.title}"`;
 
         return [
           `${who}: ${steps.length - failed.length} done, ${failed.length} failed${failed[0]?.error ? ` (${failed[0].error})` : ""}. ${freshness}`,
         ];
       });
 
-    const storePlan = (out: StoredPlan, rule?: Pick<RuleSnapshot["context"], "id" | "folder" | "guards">) => {
+    const storePlan = (
+      out: StoredPlan,
+      rule?: Pick<RuleSnapshot["context"], "id" | "folder" | "guards">,
+    ) => {
       const [snapshot] = initialTransition(planMachine, { plan: out.plan.id });
-      const base = { record: { plan: out.plan, status: "proposed" as const, run: null }, ids: out.ids, parents: out.parents, reported: true };
 
-      savePlan(rule ? { ...base, folder: rule.folder, rule: rule.id, guards: rule.guards } : { ...base, folder: state.folder }, snapshot);
+      const base = {
+        record: { plan: out.plan, status: "proposed" as const, run: null },
+        ids: out.ids,
+        parents: out.parents,
+        reported: true,
+      };
+
+      savePlan(
+        rule
+          ? { ...base, folder: rule.folder, rule: rule.id, guards: rule.guards }
+          : { ...base, folder: state.folder },
+        snapshot,
+      );
     };
 
     const ruleSnapshots = new Map<string, RuleSnapshot>();
@@ -878,7 +1187,9 @@ export const makeAgent = (deps: AgentDeps) =>
 
     const pauseRules = (why: string, except?: string) =>
       Effect.forEach(
-        [...ruleSnapshots].filter(([id, rule]) => id !== except && (rule.matches("active") || rule.matches("previewed"))),
+        [...ruleSnapshots].filter(
+          ([id, rule]) => id !== except && (rule.matches("active") || rule.matches("previewed")),
+        ),
         ([id]) => tellRule(id, { type: "PAUSE", why }),
         { discard: true },
       );
@@ -939,12 +1250,17 @@ export const makeAgent = (deps: AgentDeps) =>
           if (isApplying(rule) && latest !== undefined) {
             const failed = runFailed(latest);
 
-            if (failed !== null) yield* sendAndAwait(actor, { type: "RUN_SETTLED", plan: latest, failed });
+            if (failed !== null)
+              yield* sendAndAwait(actor, { type: "RUN_SETTLED", plan: latest, failed });
 
             return;
           }
 
-          if (planId !== undefined && rule.matches("active") && runFailed(planId) === true) yield* tellRule(id, { type: "PAUSE", why: "a run of it had failed steps; check the receipt" });
+          if (planId !== undefined && rule.matches("active") && runFailed(planId) === true)
+            yield* tellRule(id, {
+              type: "PAUSE",
+              why: "a run of it had failed steps; check the receipt",
+            });
         }),
       );
     }
@@ -953,7 +1269,12 @@ export const makeAgent = (deps: AgentDeps) =>
       const decoded = yield* ruleCodec.decode(raw).pipe(Effect.option);
 
       if (Option.isNone(decoded)) continue;
-      const snapshot = ruleMachine.resolveState({ value: decoded.value.value, context: decoded.value.context });
+
+      const snapshot = ruleMachine.resolveState({
+        value: decoded.value.value,
+        context: decoded.value.context,
+      });
+
       const settled = settleRuleAfterRestart(snapshot);
 
       if (settled === snapshot) ruleSnapshots.set(snapshot.context.id, snapshot);
@@ -969,7 +1290,9 @@ export const makeAgent = (deps: AgentDeps) =>
         if (!rule) return { kind: "none" } satisfies CheckOutcome;
         const { criteria, folder, preview } = rule.context;
         const now = yield* Clock.currentTimeMillis;
-        const later = (retryAt: number) => alarms.retry(id, retryAt).pipe(Effect.as<CheckOutcome>({ kind: "later", retryAt }));
+
+        const later = (retryAt: number) =>
+          alarms.retry(id, retryAt).pipe(Effect.as<CheckOutcome>({ kind: "later", retryAt }));
 
         const token = store.token();
 
@@ -984,19 +1307,32 @@ export const makeAgent = (deps: AgentDeps) =>
           return stopCheck("put.io signed you out; sign in again");
         };
 
-        if (Result.isFailure(listed)) return Predicate.isTagged(listed.failure, "PutioUnauthorized") ? signedOut() : yield* later(now + FAILED_LISTING_RETRY_MS);
+        if (Result.isFailure(listed))
+          return Predicate.isTagged(listed.failure, "PutioUnauthorized")
+            ? signedOut()
+            : yield* later(now + FAILED_LISTING_RETRY_MS);
         const trash = yield* Effect.result(trashEnabled);
 
-        if (Result.isFailure(trash)) return Predicate.isTagged(trash.failure, "PutioUnauthorized") ? signedOut() : yield* later(now + FAILED_LISTING_RETRY_MS);
+        if (Result.isFailure(trash))
+          return Predicate.isTagged(trash.failure, "PutioUnauthorized")
+            ? signedOut()
+            : yield* later(now + FAILED_LISTING_RETRY_MS);
 
-        if (!trash.success) return stopCheck("trash is off in your put.io settings, so a run would delete for good");
+        if (!trash.success)
+          return stopCheck("trash is off in your put.io settings, so a run would delete for good");
         const { guards } = rule.context;
-        const unbound = criteria.within.find((path) => path !== "/" && !guards.some((g) => g.path === path));
+
+        const unbound = criteria.within.find(
+          (path) => path !== "/" && !guards.some((g) => g.path === path),
+        );
 
         if (unbound) return stopCheck(`preview again to confirm the folder at ${unbound}`);
         const replaced = changedFolder(listed.success.files, guards);
 
-        if (replaced) return stopCheck(`${replaced} isn’t the folder you ${criteria.protect.includes(replaced) ? "protected" : "approved"} any more`);
+        if (replaced)
+          return stopCheck(
+            `${replaced} isn’t the folder you ${criteria.protect.includes(replaced) ? "protected" : "approved"} any more`,
+          );
         const check = checkRule(listed.success.files, criteria, now);
 
         if (check.kind === "stop") return stopCheck(check.why);
@@ -1006,7 +1342,11 @@ export const makeAgent = (deps: AgentDeps) =>
           const approved = new Map(preview.ids.map((fid, i) => [fid, preview.paths?.[i]]));
           const paths = new Map(listed.success.files.map((f) => [f.id, f.path]));
 
-          if (current.length !== approved.size || current.some((fid) => !approved.has(fid) || approved.get(fid) !== paths.get(fid))) return stopCheck("the library changed since you approved its preview");
+          if (
+            current.length !== approved.size ||
+            current.some((fid) => !approved.has(fid) || approved.get(fid) !== paths.get(fid))
+          )
+            return stopCheck("the library changed since you approved its preview");
         }
 
         if (check.kind === "none") return check;
@@ -1015,22 +1355,34 @@ export const makeAgent = (deps: AgentDeps) =>
         if ("error" in out) return stopCheck(out.error);
         const planned = new Set(Object.values(out.ids));
 
-        if (!check.ids.every((fid) => planned.has(fid)) || out.plan.changes.filter((c) => videoOf(c.id) === c.id).length !== check.ids.length) return stopCheck("its plan didn’t match the files it found");
+        if (
+          !check.ids.every((fid) => planned.has(fid)) ||
+          out.plan.changes.filter((c) => videoOf(c.id) === c.id).length !== check.ids.length
+        )
+          return stopCheck("its plan didn’t match the files it found");
 
-        return yield* frames.withPermits(1)(Effect.gen(function* () {
-          const actor = ruleActors.get(id);
+        return yield* frames.withPermits(1)(
+          Effect.gen(function* () {
+            const actor = ruleActors.get(id);
 
-          if (!actor?.getSnapshot().matches({ active: "checking" })) return { kind: "none" } satisfies CheckOutcome;
-          const marked = yield* sendAndAwait(actor, { type: "STARTING", plan: out.plan.id }).pipe(Effect.orDie);
+            if (!actor?.getSnapshot().matches({ active: "checking" }))
+              return { kind: "none" } satisfies CheckOutcome;
 
-          if (ruleSnapshots.get(id) !== marked || marked.context.starting !== out.plan.id) return yield* Effect.die(new Error(`rule ${id} start not saved`));
-          storePlan(out, rule.context);
+            const marked = yield* sendAndAwait(actor, { type: "STARTING", plan: out.plan.id }).pipe(
+              Effect.orDie,
+            );
 
-          if (yield* applyAll(out.plan.id)) return { kind: "started", plan: out.plan.id } satisfies CheckOutcome;
-          yield* discard(out.plan.id);
+            if (ruleSnapshots.get(id) !== marked || marked.context.starting !== out.plan.id)
+              return yield* Effect.die(new Error(`rule ${id} start not saved`));
+            storePlan(out, rule.context);
 
-          return yield* later(now + BUSY_RETRY_MS);
-        }));
+            if (yield* applyAll(out.plan.id))
+              return { kind: "started", plan: out.plan.id } satisfies CheckOutcome;
+            yield* discard(out.plan.id);
+
+            return yield* later(now + BUSY_RETRY_MS);
+          }),
+        );
       }).pipe(Effect.provide(putioLayer(store.token() ?? undefined, deps.putioFetch)));
 
     const ruleActor = (id: string) =>
@@ -1042,7 +1394,9 @@ export const makeAgent = (deps: AgentDeps) =>
 
         if (!snapshot) return null;
 
-        const actor = yield* createEffectActor(ruleMachine, { snapshot: ruleMachine.getPersistedSnapshot(snapshot) }).pipe(
+        const actor = yield* createEffectActor(ruleMachine, {
+          snapshot: ruleMachine.getPersistedSnapshot(snapshot),
+        }).pipe(
           Effect.provideService(RuleChecks, { check: checkDue }),
           Scope.provide(yield* ownScope(`rule:${id}`)),
         );
@@ -1062,10 +1416,15 @@ export const makeAgent = (deps: AgentDeps) =>
       Effect.gen(function* () {
         const actor = yield* ruleActor(id);
 
-        if (actor && ruleAccepts(actor.getSnapshot(), event)) yield* sendAndAwait(actor, event).pipe(Effect.orDie);
+        if (actor && ruleAccepts(actor.getSnapshot(), event))
+          yield* sendAndAwait(actor, event).pipe(Effect.orDie);
       });
 
-    const previewOf = (files: ReadonlyArray<WalkedFile>, check: ReturnType<typeof checkRule>, now: number) => {
+    const previewOf = (
+      files: ReadonlyArray<WalkedFile>,
+      check: ReturnType<typeof checkRule>,
+      now: number,
+    ) => {
       const matched = check.kind === "plan" ? check.ids : [];
       const byId = new Map(files.map((f) => [f.id, f]));
 
@@ -1094,15 +1453,31 @@ export const makeAgent = (deps: AgentDeps) =>
         if (Result.isFailure(listed) && Predicate.isTagged(listed.failure, "PutioUnauthorized")) {
           expireAuthorization(token, id);
 
-          return yield* tellRule(id, { type: "PAUSE", why: "put.io signed you out; sign in again" });
+          return yield* tellRule(id, {
+            type: "PAUSE",
+            why: "put.io signed you out; sign in again",
+          });
         }
 
-        if (Result.isFailure(listed)) return yield* tellRule(id, { type: "PAUSE", why: `couldn’t read put.io for a fresh preview (${stepMessage(listed.failure)}); try again` });
-        const now = Math.max(yield* Clock.currentTimeMillis, (Date.parse(rule.context.preview.at) || 0) + 1);
+        if (Result.isFailure(listed))
+          return yield* tellRule(id, {
+            type: "PAUSE",
+            why: `couldn’t read put.io for a fresh preview (${stepMessage(listed.failure)}); try again`,
+          });
+
+        const now = Math.max(
+          yield* Clock.currentTimeMillis,
+          (Date.parse(rule.context.preview.at) || 0) + 1,
+        );
+
         const check = checkRule(listed.success.files, rule.context.criteria, now);
 
         if (check.kind === "stop") return yield* tellRule(id, { type: "PAUSE", why: check.why });
-        yield* tellRule(id, { type: "PREVIEWED", guards: folderGuards(listed.success.files, rule.context.criteria), preview: previewOf(listed.success.files, check, now) });
+        yield* tellRule(id, {
+          type: "PREVIEWED",
+          guards: folderGuards(listed.success.files, rule.context.criteria),
+          preview: previewOf(listed.success.files, check, now),
+        });
       }).pipe(Effect.provide(putioLayer(store.token() ?? undefined, deps.putioFetch)));
 
     const lastRunRunning = (id: string) => {
@@ -1112,7 +1487,11 @@ export const makeAgent = (deps: AgentDeps) =>
       return run !== undefined && isRunning(run);
     };
 
-    const ruleFrame = (id: string, action: "approve" | "pause" | "resume" | "delete", preview: string) =>
+    const ruleFrame = (
+      id: string,
+      action: "approve" | "pause" | "resume" | "delete",
+      preview: string,
+    ) =>
       Match.value(action).pipe(
         Match.when("approve", () =>
           Effect.gen(function* () {
@@ -1124,7 +1503,9 @@ export const makeAgent = (deps: AgentDeps) =>
         ),
         Match.when("pause", () => tellRule(id, { type: "PAUSE", why: "paused by you" })),
         Match.when("resume", () => resumeRule(id)),
-        Match.when("delete", () => (lastRunRunning(id) ? Effect.void : tellRule(id, { type: "DELETE" }))),
+        Match.when("delete", () =>
+          lastRunRunning(id) ? Effect.void : tellRule(id, { type: "DELETE" }),
+        ),
         Match.exhaustive,
       );
 
@@ -1138,14 +1519,28 @@ export const makeAgent = (deps: AgentDeps) =>
     const proposeGenerated = (
       snapshot: ReadonlyArray<WalkedFile>,
       title: string,
-      result: { changes: ProposeInput["changes"]; skipped: ReadonlyArray<{ path: string; why: string }>; remaining: number },
+      result: {
+        changes: ProposeInput["changes"];
+        skipped: ReadonlyArray<{ path: string; why: string }>;
+        remaining: number;
+      },
       nothingToDo: string,
       showByPath?: ReadonlyMap<string, string>,
     ) => {
       const examples = result.skipped.slice(0, 5);
 
-      if (result.changes.length === 0) return JSON.stringify({ error: `${nothingToDo} ${result.skipped.length} left alone.`, examples });
-      const out = validatePlan(snapshot, { title, changes: result.changes }, newId(), showByPath ? "mediaRenames" : "standard");
+      if (result.changes.length === 0)
+        return JSON.stringify({
+          error: `${nothingToDo} ${result.skipped.length} left alone.`,
+          examples,
+        });
+
+      const out = validatePlan(
+        snapshot,
+        { title, changes: result.changes },
+        newId(),
+        showByPath ? "mediaRenames" : "standard",
+      );
 
       if ("error" in out) return JSON.stringify(out);
 
@@ -1167,11 +1562,22 @@ export const makeAgent = (deps: AgentDeps) =>
           return budget < 0;
         });
 
-        const media = { shows, skipped: end < 0 ? result.skipped : result.skipped.slice(0, end), totalSkipped: result.skipped.length };
+        const media = {
+          shows,
+          skipped: end < 0 ? result.skipped : result.skipped.slice(0, end),
+          totalSkipped: result.skipped.length,
+        };
+
         storePlan({ ...out, plan: { ...out.plan, media } });
       } else storePlan(out);
 
-      return JSON.stringify({ plan: out.plan.id, changes: out.plan.changes.length, skipped: result.skipped.length, remaining: result.remaining, examples } satisfies LayoutOutput);
+      return JSON.stringify({
+        plan: out.plan.id,
+        changes: out.plan.changes.length,
+        skipped: result.skipped.length,
+        remaining: result.remaining,
+        examples,
+      } satisfies LayoutOutput);
     };
 
     const tools = [
@@ -1193,26 +1599,39 @@ export const makeAgent = (deps: AgentDeps) =>
       }),
       effectTool({
         name: "list_folder",
-        description: "List the direct children of a folder from the last snapshot. Path is relative to the target folder, '' for its root.",
-        input: Schema.Struct({ path: Schema.String.annotate({ description: "e.g. '' or '/Movies'" }) }),
+        description:
+          "List the direct children of a folder from the last snapshot. Path is relative to the target folder, '' for its root.",
+        input: Schema.Struct({
+          path: Schema.String.annotate({ description: "e.g. '' or '/Movies'" }),
+        }),
         run: ({ path }) =>
-          once("list_folder", path, Effect.sync(() => {
-            const clean = path.replace(/\/+$/, "");
-            const all = snapshotHere();
+          once(
+            "list_folder",
+            path,
+            Effect.sync(() => {
+              const clean = path.replace(/\/+$/, "");
+              const all = snapshotHere();
 
-            if (Result.isFailure(all)) return all.failure;
-            const depth = clean ? clean.split("/").length : 1;
+              if (Result.isFailure(all)) return all.failure;
+              const depth = clean ? clean.split("/").length : 1;
 
-            const rows = all.success
-              .filter((f) => f.depth === depth && (clean ? f.path.startsWith(`${clean}/`) : true))
-              .sort((a, b) => a.name.localeCompare(b.name, "en") || a.id - b.id);
+              const rows = all.success
+                .filter((f) => f.depth === depth && (clean ? f.path.startsWith(`${clean}/`) : true))
+                .sort((a, b) => a.name.localeCompare(b.name, "en") || a.id - b.id);
 
-            return JSON.stringify({
-              path: clean || "/",
-              count: rows.length,
-              items: rows.slice(0, 200).map((f) => ({ name: f.name, type: f.file_type, mime: mimeOf(f), size: formatSize(f.size), played: !!f.first_accessed_at })),
-            } satisfies ListFolderOutput);
-          })),
+              return JSON.stringify({
+                path: clean || "/",
+                count: rows.length,
+                items: rows.slice(0, 200).map((f) => ({
+                  name: f.name,
+                  type: f.file_type,
+                  mime: mimeOf(f),
+                  size: formatSize(f.size),
+                  played: !!f.first_accessed_at,
+                })),
+              } satisfies ListFolderOutput);
+            }),
+          ),
       }),
       effectTool({
         name: "search_files",
@@ -1221,90 +1640,140 @@ export const makeAgent = (deps: AgentDeps) =>
         input: Schema.Struct({
           query: Schema.String,
           mime: Schema.String.annotate({ description: "e.g. 'matroska', 'video/mp4' or ''" }),
-          category: Schema.Literals(["any", "junk", "never_played", "messy_names", "large", "folders"]),
+          category: Schema.Literals([
+            "any",
+            "junk",
+            "never_played",
+            "messy_names",
+            "large",
+            "folders",
+          ]),
           limit: Schema.Finite.annotate({ description: "1 to 100" }),
           offset: Schema.Finite.annotate({ description: "0 for the first page, then nextOffset" }),
         }),
         run: ({ query, mime, category, limit, offset }) =>
-          once("search_files", { query, mime, category, limit, offset }, Effect.sync(() => {
-            if (!Number.isSafeInteger(offset) || offset < 0) return JSON.stringify({ error: "offset must be a nonnegative integer" });
-            const here = snapshotHere();
+          once(
+            "search_files",
+            { query, mime, category, limit, offset },
+            Effect.sync(() => {
+              if (!Number.isSafeInteger(offset) || offset < 0)
+                return JSON.stringify({ error: "offset must be a nonnegative integer" });
+              const here = snapshotHere();
 
-            if (Result.isFailure(here)) return here.failure;
-            let rows = here.success;
-            const junkReason = junkFinder(rows);
-            const q = query.trim().toLowerCase();
+              if (Result.isFailure(here)) return here.failure;
+              let rows = here.success;
+              const junkReason = junkFinder(rows);
+              const q = query.trim().toLowerCase();
 
-            if (q) rows = rows.filter((f) => f.path.toLowerCase().includes(q));
-            const m = mime.trim().toLowerCase();
+              if (q) rows = rows.filter((f) => f.path.toLowerCase().includes(q));
+              const m = mime.trim().toLowerCase();
 
-            if (m && !here.success.some((f) => mimeOf(f) !== null)) return JSON.stringify({ error: "This snapshot has no MIME types. Run scan_library first." });
+              if (m && !here.success.some((f) => mimeOf(f) !== null))
+                return JSON.stringify({
+                  error: "This snapshot has no MIME types. Run scan_library first.",
+                });
 
-            if (m) rows = rows.filter((f) => mimeOf(f)?.toLowerCase().includes(m));
+              if (m) rows = rows.filter((f) => mimeOf(f)?.toLowerCase().includes(m));
 
-            if (category === "junk") rows = rows.filter((f) => junkReason(f));
+              if (category === "junk") rows = rows.filter((f) => junkReason(f));
 
-            if (category === "never_played") rows = rows.filter((f) => f.file_type === "VIDEO" && !f.first_accessed_at);
+              if (category === "never_played")
+                rows = rows.filter((f) => f.file_type === "VIDEO" && !f.first_accessed_at);
 
-            if (category === "messy_names") rows = rows.filter((f) => f.file_type === "VIDEO" && isMessyName(f.name));
+              if (category === "messy_names")
+                rows = rows.filter((f) => f.file_type === "VIDEO" && isMessyName(f.name));
 
-            if (category === "folders") rows = rows.filter((f) => f.file_type === "FOLDER");
+              if (category === "folders") rows = rows.filter((f) => f.file_type === "FOLDER");
 
-            if (category === "large") rows = rows.filter((f) => f.file_type !== "FOLDER");
+              if (category === "large") rows = rows.filter((f) => f.file_type !== "FOLDER");
 
-            rows = rows.toSorted(category === "large" || category === "never_played" ? largestFirst : (a, b) => a.id - b.id);
-            const end = offset + Math.min(100, Math.max(1, Math.floor(limit)));
+              rows = rows.toSorted(
+                category === "large" || category === "never_played"
+                  ? largestFirst
+                  : (a, b) => a.id - b.id,
+              );
+              const end = offset + Math.min(100, Math.max(1, Math.floor(limit)));
 
-            return JSON.stringify({
-              total: rows.length,
-              bytes: formatSize(rows.reduce((a, f) => a + (f.file_type === "FOLDER" ? 0 : f.size), 0)),
-              byMime: byMime(rows),
-              nextOffset: end < rows.length ? end : null,
-              items: rows.slice(offset, end).map((f) => ({
-                path: f.path,
-                type: f.file_type,
-                mime: mimeOf(f),
-                size: formatSize(f.size),
-                added: f.created_at.slice(0, 10),
-                firstPlayed: f.first_accessed_at?.slice(0, 10) ?? null,
-                junk: junkReason(f),
-              })),
-            } satisfies SearchFilesOutput);
-          })),
+              return JSON.stringify({
+                total: rows.length,
+                bytes: formatSize(
+                  rows.reduce((a, f) => a + (f.file_type === "FOLDER" ? 0 : f.size), 0),
+                ),
+                byMime: byMime(rows),
+                nextOffset: end < rows.length ? end : null,
+                items: rows.slice(offset, end).map((f) => ({
+                  path: f.path,
+                  type: f.file_type,
+                  mime: mimeOf(f),
+                  size: formatSize(f.size),
+                  added: f.created_at.slice(0, 10),
+                  firstPlayed: f.first_accessed_at?.slice(0, 10) ?? null,
+                  junk: junkReason(f),
+                })),
+              } satisfies SearchFilesOutput);
+            }),
+          ),
       }),
       effectTool({
         name: "media_info",
         description:
           "Read put.io's media info for files from the snapshot: MIME type, container, duration, bitrate, video, audio and subtitle streams, and playback issues. One put.io request per file; prefer search_files' mime filter for MIME types alone.",
-        input: Schema.Struct({ paths: Schema.Array(Schema.String).annotate({ description: "1 to 20 file paths from the snapshot" }) }),
+        input: Schema.Struct({
+          paths: Schema.Array(Schema.String).annotate({
+            description: "1 to 20 file paths from the snapshot",
+          }),
+        }),
         run: ({ paths }) =>
-          once("media_info", paths, Effect.gen(function* () {
-            const here = snapshotHere();
+          once(
+            "media_info",
+            paths,
+            Effect.gen(function* () {
+              const here = snapshotHere();
 
-            if (Result.isFailure(here)) return here.failure;
+              if (Result.isFailure(here)) return here.failure;
 
-            if (!store.token()) return signedOut;
+              if (!store.token()) return signedOut;
 
-            if (paths.length === 0 || paths.length > 20) return JSON.stringify({ error: "Give 1 to 20 paths." });
-            const byPath = new Map(here.success.map((f) => [f.path, f]));
-            const clean = [...new Set(paths.map(cleanPath))];
-            const missing = clean.filter((p) => !byPath.has(p));
+              if (paths.length === 0 || paths.length > 20)
+                return JSON.stringify({ error: "Give 1 to 20 paths." });
+              const byPath = new Map(here.success.map((f) => [f.path, f]));
+              const clean = [...new Set(paths.map(cleanPath))];
+              const missing = clean.filter((p) => !byPath.has(p));
 
-            if (missing.length > 0) return JSON.stringify({ error: `Not in the snapshot: ${missing.slice(0, 5).join(", ")}` });
-            const folders = clean.filter((p) => byPath.get(p)?.file_type === "FOLDER");
+              if (missing.length > 0)
+                return JSON.stringify({
+                  error: `Not in the snapshot: ${missing.slice(0, 5).join(", ")}`,
+                });
+              const folders = clean.filter((p) => byPath.get(p)?.file_type === "FOLDER");
 
-            if (folders.length > 0) return JSON.stringify({ error: `Folders have no media info: ${folders.slice(0, 5).join(", ")}` });
-            const targets = clean.flatMap((p) => byPath.get(p) ?? []);
+              if (folders.length > 0)
+                return JSON.stringify({
+                  error: `Folders have no media info: ${folders.slice(0, 5).join(", ")}`,
+                });
+              const targets = clean.flatMap((p) => byPath.get(p) ?? []);
 
-            const files = yield* Effect.forEach(targets, (f) =>
-              mediaInfo(f.id).pipe(
-                Effect.map(({ content_type, media_info }) => ({ path: f.path, mime: media_info?.mime_type ?? content_type, info: media_info ? mediaSummary(media_info) : null, error: null })),
-                Effect.catchTag(["PutioFailed", "PutioRateLimited"], (e) => Effect.succeed({ path: f.path, mime: mimeOf(f), info: null, error: stepMessage(e) })),
-              ),
-            );
+              const files = yield* Effect.forEach(targets, (f) =>
+                mediaInfo(f.id).pipe(
+                  Effect.map(({ content_type, media_info }) => ({
+                    path: f.path,
+                    mime: media_info?.mime_type ?? content_type,
+                    info: media_info ? mediaSummary(media_info) : null,
+                    error: null,
+                  })),
+                  Effect.catchTag(["PutioFailed", "PutioRateLimited"], (e) =>
+                    Effect.succeed({
+                      path: f.path,
+                      mime: mimeOf(f),
+                      info: null,
+                      error: stepMessage(e),
+                    }),
+                  ),
+                ),
+              );
 
-            return JSON.stringify({ files } satisfies MediaInfoOutput);
-          })),
+              return JSON.stringify({ files } satisfies MediaInfoOutput);
+            }),
+          ),
       }),
       effectTool({
         name: "propose_changes",
@@ -1342,26 +1811,53 @@ export const makeAgent = (deps: AgentDeps) =>
             const gen = sessionGen();
             const trash = yield* Effect.result(trashEnabled);
 
-            if (Result.isFailure(trash)) return Predicate.isTagged(trash.failure, "PutioUnauthorized") ? signedOut : JSON.stringify({ error: `Couldn't read their put.io settings: ${stepMessage(trash.failure)}` });
+            if (Result.isFailure(trash))
+              return Predicate.isTagged(trash.failure, "PutioUnauthorized")
+                ? signedOut
+                : JSON.stringify({
+                    error: `Couldn't read their put.io settings: ${stepMessage(trash.failure)}`,
+                  });
 
-            if (!trash.success) return JSON.stringify({ error: "Trash is off in their put.io settings, so a rule would delete for good. Tell the user to turn trash on first, then stop." });
+            if (!trash.success)
+              return JSON.stringify({
+                error:
+                  "Trash is off in their put.io settings, so a rule would delete for good. Tell the user to turn trash on first, then stop.",
+              });
 
             if (gen !== sessionGen()) return signedOut;
             const now = yield* Clock.currentTimeMillis;
             const check = checkRule(all.success, criteria, now);
 
-            if (check.kind === "stop") return JSON.stringify({ error: `Its first run would stop: ${check.why}. Narrow it or raise the cap.` });
+            if (check.kind === "stop")
+              return JSON.stringify({
+                error: `Its first run would stop: ${check.why}. Narrow it or raise the cap.`,
+              });
             const preview = previewOf(all.success, check, now);
             const guards = folderGuards(all.success, criteria);
-            const [snapshot] = initialTransition(ruleMachine, { id: newId(), criteria, folder: state.folder, preview, guards });
+
+            const [snapshot] = initialTransition(ruleMachine, {
+              id: newId(),
+              criteria,
+              folder: state.folder,
+              preview,
+              guards,
+            });
+
             saveRule(snapshot);
 
-            return JSON.stringify({ rule: snapshot.context.id, count: preview.count, size: formatSize(preview.bytes), sample: preview.sample, next: "Proposed. Stop now; the user approves it from the card." });
+            return JSON.stringify({
+              rule: snapshot.context.id,
+              count: preview.count,
+              size: formatSize(preview.bytes),
+              sample: preview.sample,
+              next: "Proposed. Stop now; the user approves it from the card.",
+            });
           }),
       }),
       effectTool({
         name: "plan_media_renames",
-        description: "Preview one in-place rename plan from the snapshot. Movies: Title Year 1080p using the resolution in the filename. Episodes: Show s01e01, adding the year only for distinct shows sharing a title. Keeps extensions and matching subtitles. Skips uncertain names and collisions.",
+        description:
+          "Preview one in-place rename plan from the snapshot. Movies: Title Year 1080p using the resolution in the filename. Episodes: Show s01e01, adding the year only for distinct shows sharing a title. Keeps extensions and matching subtitles. Skips uncertain names and collisions.",
         input: Schema.Struct({
           within: Schema.String.annotate({ description: "folder path, '' for the whole snapshot" }),
           media: Schema.Literals(["movies", "episodes", "both"]),
@@ -1371,11 +1867,23 @@ export const makeAgent = (deps: AgentDeps) =>
             const all = snapshotHere();
 
             if (Result.isFailure(all)) return all.failure;
-            const result = planMediaRenames(all.success, within, media, yield* Clock.currentTimeMillis);
+
+            const result = planMediaRenames(
+              all.success,
+              within,
+              media,
+              yield* Clock.currentTimeMillis,
+            );
 
             if ("error" in result) return JSON.stringify(result);
 
-            return proposeGenerated(all.success, "rename media", result, "No matching files to rename.", result.shows);
+            return proposeGenerated(
+              all.success,
+              "rename media",
+              result,
+              "No matching files to rename.",
+              result.shows,
+            );
           }),
       }),
       effectTool({
@@ -1385,18 +1893,33 @@ export const makeAgent = (deps: AgentDeps) =>
         input: Schema.Struct({
           movies: Schema.String.annotate({ description: "folder for movies, e.g. '/Movies'" }),
           shows: Schema.String.annotate({ description: "folder for TV shows, e.g. '/TV Shows'" }),
-          within: Schema.String.annotate({ description: "only videos under this folder, e.g. '/Downloads'; '' for the whole snapshot" }),
+          within: Schema.String.annotate({
+            description:
+              "only videos under this folder, e.g. '/Downloads'; '' for the whole snapshot",
+          }),
         }),
         run: ({ movies, shows, within }) =>
           Effect.gen(function* () {
             const all = snapshotHere();
 
             if (Result.isFailure(all)) return all.failure;
-            const layout = planLayout(all.success, movies, shows, within, yield* Clock.currentTimeMillis);
+
+            const layout = planLayout(
+              all.success,
+              movies,
+              shows,
+              within,
+              yield* Clock.currentTimeMillis,
+            );
 
             if ("error" in layout) return JSON.stringify(layout);
 
-            return proposeGenerated(all.success, "media server layout", layout, "Nothing to move: every video it can name is already laid out.");
+            return proposeGenerated(
+              all.success,
+              "media server layout",
+              layout,
+              "Nothing to move: every video it can name is already laid out.",
+            );
           }),
       }),
       effectTool({
@@ -1404,15 +1927,26 @@ export const makeAgent = (deps: AgentDeps) =>
         description:
           "Propose translating the English subtitles of videos from the snapshot into one language: give videos, or folders to cover every video under them, skipping ones that already have that language; at most 30 videos in all. Each lands beside its video as '<video name>.<language>.srt', which put.io and media servers pick up. The user sees the plan and applies it; nothing is translated until they do. Each film uses a little of their monthly credits.",
         input: Schema.Struct({
-          paths: Schema.Array(Schema.String).annotate({ description: "video or folder paths from the snapshot" }),
-          language: LanguageCode.annotate({ description: "ISO 639-2 code of the language to translate into, e.g. 'tur'" }),
+          paths: Schema.Array(Schema.String).annotate({
+            description: "video or folder paths from the snapshot",
+          }),
+          language: LanguageCode.annotate({
+            description: "ISO 639-2 code of the language to translate into, e.g. 'tur'",
+          }),
         }),
         run: ({ paths, language }) =>
           Effect.gen(function* () {
             const all = snapshotHere();
 
             if (Result.isFailure(all)) return all.failure;
-            const out = validateTranslation(all.success, paths, language, `${LANGUAGES[language].toLowerCase()} subtitles`, newId());
+
+            const out = validateTranslation(
+              all.success,
+              paths,
+              language,
+              `${LANGUAGES[language].toLowerCase()} subtitles`,
+              newId(),
+            );
 
             if ("error" in out) return JSON.stringify(out);
             yield* checkCredits;
@@ -1420,19 +1954,41 @@ export const makeAgent = (deps: AgentDeps) =>
 
             const checks = yield* Effect.forEach(
               out.plan.changes,
-              (c) => checkSource(out.ids[c.id] ?? 0, c.path, spend, sources).pipe(Effect.as(null), Effect.catch((error) => Effect.succeed({ path: c.path, why: stepMessage(error) }))),
+              (c) =>
+                checkSource(out.ids[c.id] ?? 0, c.path, spend, sources).pipe(
+                  Effect.as(null),
+                  Effect.catch((error) =>
+                    Effect.succeed({ path: c.path, why: stepMessage(error) }),
+                  ),
+                ),
               { concurrency: SOURCE_CHECKS },
-            ).pipe(Effect.provide(Layer.merge(deps.modelClient, putioLayer(store.token() ?? undefined, deps.putioFetch))));
+            ).pipe(
+              Effect.provide(
+                Layer.merge(
+                  deps.modelClient,
+                  putioLayer(store.token() ?? undefined, deps.putioFetch),
+                ),
+              ),
+            );
 
             yield* refreshCredits;
             const cant = checks.filter(Predicate.isNotNull);
             const left = new Set(cant.map((c) => c.path));
             const changes = out.plan.changes.filter((c) => !left.has(c.path));
 
-            if (changes.length === 0) return JSON.stringify({ error: "None of these videos can be translated.", cant_translate: cant });
+            if (changes.length === 0)
+              return JSON.stringify({
+                error: "None of these videos can be translated.",
+                cant_translate: cant,
+              });
             storePlan({ ...out, plan: { ...out.plan, changes } });
 
-            return JSON.stringify({ ...out.plan, changes, already_translated: out.skipped, cant_translate: cant });
+            return JSON.stringify({
+              ...out.plan,
+              changes,
+              already_translated: out.skipped,
+              cant_translate: cant,
+            });
           }),
       }),
       effectTool({
@@ -1441,7 +1997,9 @@ export const makeAgent = (deps: AgentDeps) =>
           "List folders whose videos have no subtitle file in a language beside them ('<video name>.<language>.srt'), most missing first. Reads the last snapshot; subtitles put.io finds inside the video or online don't count.",
         input: Schema.Struct({
           language: LanguageCode.annotate({ description: "ISO 639-2 code, e.g. 'tur'" }),
-          within: Schema.String.annotate({ description: "only under this folder, e.g. '/TV Shows'; '' for the whole snapshot" }),
+          within: Schema.String.annotate({
+            description: "only under this folder, e.g. '/TV Shows'; '' for the whole snapshot",
+          }),
         }),
         run: ({ language, within }) =>
           Effect.sync(() => {
@@ -1457,8 +2015,13 @@ export const makeAgent = (deps: AgentDeps) =>
         description:
           "Tidy subtitles so put.io, Plex, Infuse, Jellyfin and Kodi show them. put.io lists a .srt only from the video's own folder, and matches by name when that folder holds several videos. Renames each stray .srt to its video's name, moving it out of a Subs folder if needed. Leaves alone videos with several stray subtitles or one already in place. With own_folders, also moves each video that shares a folder with other videos into its own folder named after it, subtitles included, so no episode shows another's subtitle.",
         input: Schema.Struct({
-          within: Schema.String.annotate({ description: "only under this folder, e.g. '/Movies'; '' for the whole snapshot" }),
-          own_folders: Schema.Boolean.annotate({ description: "true to give each video in a shared folder its own folder, e.g. '/Show/Season 01/Show - S01E02/Show - S01E02.mkv'" }),
+          within: Schema.String.annotate({
+            description: "only under this folder, e.g. '/Movies'; '' for the whole snapshot",
+          }),
+          own_folders: Schema.Boolean.annotate({
+            description:
+              "true to give each video in a shared folder its own folder, e.g. '/Show/Season 01/Show - S01E02/Show - S01E02.mkv'",
+          }),
         }),
         run: ({ within, own_folders }) =>
           Effect.sync(() => {
@@ -1469,42 +2032,85 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if ("error" in tidy) return JSON.stringify(tidy);
 
-            return proposeGenerated(all.success, "tidy subtitles", tidy, own_folders ? "Nothing to tidy: no stray subtitles or shared folders." : "No stray subtitles to fix.");
+            return proposeGenerated(
+              all.success,
+              "tidy subtitles",
+              tidy,
+              own_folders
+                ? "Nothing to tidy: no stray subtitles or shared folders."
+                : "No stray subtitles to fix.",
+            );
           }),
       }),
       effectTool({
         name: "plan_free_space",
         description:
           "Free up space: trash exact duplicate copies, then junk, biggest first, until the target is met. Returns the plan as a diff, the same titles kept in two versions for the user to choose between, and big never-played files as hints. Also reads put.io's disk use.",
-        input: Schema.Struct({ free_gb: Schema.Finite.annotate({ description: "GB the user wants back; 0 for everything safe" }) }),
+        input: Schema.Struct({
+          free_gb: Schema.Finite.annotate({
+            description: "GB the user wants back; 0 for everything safe",
+          }),
+        }),
         run: ({ free_gb }) =>
           Effect.gen(function* () {
             const all = snapshotHere();
 
             if (Result.isFailure(all)) return all.failure;
             const token = store.token();
-            const readDisk = diskUsage.pipe(Effect.timeout("3 seconds"), Effect.option, Effect.map(Option.getOrNull));
-            const disk = token ? yield* readDisk.pipe(Effect.provide(putioLayer(token, deps.putioFetch))) : null;
+
+            const readDisk = diskUsage.pipe(
+              Effect.timeout("3 seconds"),
+              Effect.option,
+              Effect.map(Option.getOrNull),
+            );
+
+            const disk = token
+              ? yield* readDisk.pipe(Effect.provide(putioLayer(token, deps.putioFetch)))
+              : null;
+
             const target = Math.max(0, free_gb) * 1e9;
-            const space = planFreeSpace(all.success, target, state.folder.id === 0 ? "" : state.folder.name);
+
+            const space = planFreeSpace(
+              all.success,
+              target,
+              state.folder.id === 0 ? "" : state.folder.name,
+            );
+
             let plan: string | null = null;
 
             if (space.changes.length > 0) {
-              const out = validatePlan(all.success, { title: "free up space", changes: space.changes }, newId());
+              const out = validatePlan(
+                all.success,
+                { title: "free up space", changes: space.changes },
+                newId(),
+              );
 
               if ("error" in out) return JSON.stringify(out);
               storePlan(out);
               plan = out.plan.id;
             }
 
-            return JSON.stringify({ plan, freed: space.freed, target, safe: space.safe, left: space.left, disk, choices: space.choices, hints: space.hints } satisfies FreeSpaceOutput);
+            return JSON.stringify({
+              plan,
+              freed: space.freed,
+              target,
+              safe: space.safe,
+              left: space.left,
+              disk,
+              choices: space.choices,
+              hints: space.hints,
+            } satisfies FreeSpaceOutput);
           }),
       }),
       effectTool({
         name: "make_download_links",
         description:
           "Ask put.io for direct download links to files or folders from the snapshot; a folder gives a link per file inside. The user gets the links in a card. You never see them, so don't write or guess any URL.",
-        input: Schema.Struct({ paths: Schema.Array(Schema.String).annotate({ description: "1 to 50 paths from the snapshot" }) }),
+        input: Schema.Struct({
+          paths: Schema.Array(Schema.String).annotate({
+            description: "1 to 50 paths from the snapshot",
+          }),
+        }),
         run: ({ paths }) =>
           Effect.gen(function* () {
             const here = snapshotHere();
@@ -1513,56 +2119,89 @@ export const makeAgent = (deps: AgentDeps) =>
 
             if (!store.token()) return signedOut;
 
-            if (paths.length === 0 || paths.length > 50) return JSON.stringify({ error: "Give 1 to 50 paths." });
+            if (paths.length === 0 || paths.length > 50)
+              return JSON.stringify({ error: "Give 1 to 50 paths." });
             const byPath = new Map(here.success.map((f) => [f.path, f.id]));
             const clean = paths.map(cleanPath);
             const missing = clean.filter((p) => !byPath.has(p));
 
-            if (missing.length > 0) return JSON.stringify({ error: `Not in the snapshot: ${missing.slice(0, 5).join(", ")}` });
-            const id = yield* createDownloadLinks([...new Set(clean.flatMap((p) => byPath.get(p) ?? []))]);
+            if (missing.length > 0)
+              return JSON.stringify({
+                error: `Not in the snapshot: ${missing.slice(0, 5).join(", ")}`,
+              });
+
+            const id = yield* createDownloadLinks([
+              ...new Set(clean.flatMap((p) => byPath.get(p) ?? [])),
+            ]);
 
             for (let i = 0; i < 10; i++) {
               const job = yield* downloadLinks(id);
 
-              if (job.status === "done") return JSON.stringify({ id, files: job.links.length } satisfies DownloadLinksOutput);
+              if (job.status === "done")
+                return JSON.stringify({
+                  id,
+                  files: job.links.length,
+                } satisfies DownloadLinksOutput);
 
               if (job.status === "error") return JSON.stringify({ error: job.message });
               yield* Effect.sleep(deps.linksPollMs ?? 1000);
             }
 
             return JSON.stringify({ id, files: null } satisfies DownloadLinksOutput);
-          }).pipe(Effect.catchTag(["PutioRateLimited", "PutioFailed"], (e) => Effect.succeed(JSON.stringify({ error: stepMessage(e) })))),
+          }).pipe(
+            Effect.catchTag(["PutioRateLimited", "PutioFailed"], (e) =>
+              Effect.succeed(JSON.stringify({ error: stepMessage(e) })),
+            ),
+          ),
       }),
       effectTool({
         name: "draft_feedback",
         description:
           "Draft a bug report or feature request to puterminator's maintainer. The app shows it in a card where the user sends it as is or edits it first. Nothing is sent until they do.",
         input: Schema.Struct({
-          kind: Feedback.fields.kind.annotate({ description: "bug: puterminator broke or misbehaved. idea: a feature request or suggestion." }),
-          text: Schema.String.annotate({ description: `The write-up, at most ${FEEDBACK_MAX_CHARS} characters. No put.io file names unless the user gave them for the report.` }),
+          kind: Feedback.fields.kind.annotate({
+            description:
+              "bug: puterminator broke or misbehaved. idea: a feature request or suggestion.",
+          }),
+          text: Schema.String.annotate({
+            description: `The write-up, at most ${FEEDBACK_MAX_CHARS} characters. No put.io file names unless the user gave them for the report.`,
+          }),
         }),
         run: ({ kind, text }) =>
           Effect.sync(() => {
             const draft = feedbackText(text);
 
-            if (draft === null) return JSON.stringify({ error: `Write 1 to ${FEEDBACK_MAX_CHARS} characters.` });
+            if (draft === null)
+              return JSON.stringify({ error: `Write 1 to ${FEEDBACK_MAX_CHARS} characters.` });
 
-            return JSON.stringify({ kind, text: draft, next: "Drafted. Stop now; the user reviews and sends it from the card." });
+            return JSON.stringify({
+              kind,
+              text: draft,
+              next: "Drafted. Stop now; the user reviews and sends it from the card.",
+            });
           }),
       }),
       effectTool({
         name: "ask_user",
-        description: "Ask the user to pick between 2 to 6 options when you can't decide alone. Then stop; the answer comes as the next message.",
+        description:
+          "Ask the user to pick between 2 to 6 options when you can't decide alone. Then stop; the answer comes as the next message.",
         input: AskInput,
         run: (input) =>
           Effect.sync(() => {
-            if (asked) return JSON.stringify({ error: "You already asked this turn. Stop now; the answer arrives as the next message." });
+            if (asked)
+              return JSON.stringify({
+                error:
+                  "You already asked this turn. Stop now; the answer arrives as the next message.",
+              });
             const q = validateQuestion(input, newId());
 
             if ("error" in q) return JSON.stringify(q);
             asked = true;
 
-            return JSON.stringify({ ...q, next: "Asked. End your turn now without repeating the question; the answer arrives as the user's next message." });
+            return JSON.stringify({
+              ...q,
+              next: "Asked. End your turn now without repeating the question; the answer arrives as the user's next message.",
+            });
           }),
       }),
     ];
@@ -1600,7 +2239,11 @@ export const makeAgent = (deps: AgentDeps) =>
         append(input);
         messages.push(input);
 
-        const refusal = unresolved ? USAGE_PENDING : credits.blocked ? blockedText(credits.blocked) : null;
+        const refusal = unresolved
+          ? USAGE_PENDING
+          : credits.blocked
+            ? blockedText(credits.blocked)
+            : null;
 
         if (refusal !== null) {
           append({ role: "assistant", content: [{ type: "text", text: refusal }] });
@@ -1637,7 +2280,8 @@ export const makeAgent = (deps: AgentDeps) =>
                 append({ role: "assistant", content: event.message.content });
                 broadcast({ type: "partial", content: null });
 
-                if (event.message.stop_reason === "refusal") broadcast({ type: "error", message: DECLINED });
+                if (event.message.stop_reason === "refusal")
+                  broadcast({ type: "error", message: DECLINED });
 
                 return;
               }
@@ -1654,8 +2298,14 @@ export const makeAgent = (deps: AgentDeps) =>
             }
           }),
         ).pipe(
-          Effect.provide(Layer.merge(deps.modelClient, putioLayer(token ?? undefined, deps.putioFetch))),
-          Effect.tapError((error) => Predicate.isTagged(error, "PutioUnauthorized") ? Effect.sync(() => expireAuthorization(token)) : Effect.void),
+          Effect.provide(
+            Layer.merge(deps.modelClient, putioLayer(token ?? undefined, deps.putioFetch)),
+          ),
+          Effect.tapError((error) =>
+            Predicate.isTagged(error, "PutioUnauthorized")
+              ? Effect.sync(() => expireAuthorization(token))
+              : Effect.void,
+          ),
         );
       });
 
@@ -1664,7 +2314,10 @@ export const makeAgent = (deps: AgentDeps) =>
         const history = store.history();
 
         if (!isReplayHistory(history)) {
-          broadcast({ type: "error", message: "i can’t read this conversation. open the account menu and choose new thread." });
+          broadcast({
+            type: "error",
+            message: "i can’t read this conversation. open the account menu and choose new thread.",
+          });
 
           return Effect.void;
         }
@@ -1675,16 +2328,21 @@ export const makeAgent = (deps: AgentDeps) =>
         if (folder.id !== state.folder.id) setState({ ...state, folder });
 
         return converse(text, history).pipe(
-          Effect.ensuring(Effect.sync(() => {
-            closeDanglingTools();
-            keepStreamedText();
-          })),
+          Effect.ensuring(
+            Effect.sync(() => {
+              closeDanglingTools();
+              keepStreamedText();
+            }),
+          ),
         );
       }).pipe(
         Effect.catch((error: TurnError) =>
           Effect.gen(function* () {
             if (!Predicate.isTagged(error, "PutioUnauthorized")) {
-              const reason = Predicate.isTagged(error, "AnthropicUnavailable") ? inferenceFailure(error.message) : error._tag;
+              const reason = Predicate.isTagged(error, "AnthropicUnavailable")
+                ? inferenceFailure(error.message)
+                : error._tag;
+
               yield* Effect.logError(`turn failed: ${reason}`);
             }
 
@@ -1700,11 +2358,17 @@ export const makeAgent = (deps: AgentDeps) =>
         Effect.ensuring(
           Effect.sync(() => {
             broadcast({ type: "partial", content: null });
-          }).pipe(Effect.andThen(refreshCredits), Effect.ensuring(tellActivity({ type: "TURN_SETTLED" }))),
+          }).pipe(
+            Effect.andThen(refreshCredits),
+            Effect.ensuring(tellActivity({ type: "TURN_SETTLED" })),
+          ),
         ),
       );
 
-    const activity = yield* createEffectActor(activityMachine).pipe(Effect.provideService(AgentWork, { turn, refresh }), Scope.provide(scope));
+    const activity = yield* createEffectActor(activityMachine).pipe(
+      Effect.provideService(AgentWork, { turn, refresh }),
+      Scope.provide(scope),
+    );
 
     const showBusy = (a: Activity) => {
       if (state.busy !== isBusy(a)) setState({ ...state, busy: isBusy(a) });
@@ -1732,56 +2396,70 @@ export const makeAgent = (deps: AgentDeps) =>
         ];
       },
       receive: (raw: string) =>
-        frames.withPermits(1)(Effect.gen(function* () {
-          const event = decodeFrame(raw);
+        frames.withPermits(1)(
+          Effect.gen(function* () {
+            const event = decodeFrame(raw);
 
-          if (Option.isNone(event)) return;
-          const e = event.value;
+            if (Option.isNone(event)) return;
+            const e = event.value;
 
-          switch (e.type) {
-            case "stop":
-              yield* tellActivity({ type: "STOP" });
-              yield* waitFor(activity, (a) => a.matches({ chat: "idle" })).pipe(Effect.ignore);
+            switch (e.type) {
+              case "stop":
+                yield* tellActivity({ type: "STOP" });
+                yield* waitFor(activity, (a) => a.matches({ chat: "idle" })).pipe(Effect.ignore);
 
-              return;
-            case "apply":
-              return yield* apply(e.plan, e.exclude);
-            case "retry":
-              return yield* startRun(e.plan, () => ({ type: "RETRY", operation: e.operation, revision: e.revision }));
-            case "undo":
-              return yield* undo(e.plan);
-            case "discard":
-              return yield* discard(e.plan);
-            case "rule":
-              return yield* ruleFrame(e.rule, e.action, e.preview);
-            case "newThread":
-              if (!isIdle(activity.getSnapshot())) return;
-              store.archiveHistory();
-              last = null;
+                return;
+              case "apply":
+                return yield* apply(e.plan, e.exclude);
+              case "retry":
+                return yield* startRun(e.plan, () => ({
+                  type: "RETRY",
+                  operation: e.operation,
+                  revision: e.revision,
+                }));
+              case "undo":
+                return yield* undo(e.plan);
+              case "discard":
+                return yield* discard(e.plan);
+              case "rule":
+                return yield* ruleFrame(e.rule, e.action, e.preview);
+              case "newThread":
+                if (!isIdle(activity.getSnapshot())) return;
+                store.archiveHistory();
+                last = null;
 
-              for (const p of plans.values()) if (!p.reported) saveRecord({ ...p, reported: true });
-              broadcast({ type: "history", messages: [] });
+                for (const p of plans.values())
+                  if (!p.reported) saveRecord({ ...p, reported: true });
+                broadcast({ type: "history", messages: [] });
 
-              return;
-            case "stopRun": {
-              const actor = planActors.get(e.plan);
+                return;
+              case "stopRun": {
+                const actor = planActors.get(e.plan);
 
-              if (actor) yield* tellPlan(e.plan, actor, { type: "STOP" });
+                if (actor) yield* tellPlan(e.plan, actor, { type: "STOP" });
 
-              return;
+                return;
+              }
+
+              case "send":
+                if (!activity.getSnapshot().matches({ chat: "idle" })) return;
+                yield* Effect.uninterruptible(
+                  tellActivity({ type: "SEND", text: e.text, folder: e.folder }).pipe(
+                    Effect.andThen(
+                      Effect.sync(() =>
+                        deps.background(
+                          "wait for turn",
+                          waitFor(activity, (a) => a.matches({ chat: "idle" })).pipe(Effect.asVoid),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+
+                return;
             }
-
-            case "send":
-              if (!activity.getSnapshot().matches({ chat: "idle" })) return;
-              yield* Effect.uninterruptible(
-                tellActivity({ type: "SEND", text: e.text, folder: e.folder }).pipe(
-                  Effect.andThen(Effect.sync(() => deps.background("wait for turn", waitFor(activity, (a) => a.matches({ chat: "idle" })).pipe(Effect.asVoid)))),
-                ),
-              );
-
-              return;
-          }
-        })),
+          }),
+        ),
       setAuth: (token: string, username: string, avatarUrl: string | null) =>
         store.sealToken(token).pipe(
           Effect.orDie,
@@ -1798,41 +2476,48 @@ export const makeAgent = (deps: AgentDeps) =>
         endSession();
         yield* pauseRules("you signed out");
       }),
-      deleteData: frames.withPermits(1)(Effect.gen(function* () {
-        if (!isIdle(activity.getSnapshot())) return false;
+      deleteData: frames.withPermits(1)(
+        Effect.gen(function* () {
+          if (!isIdle(activity.getSnapshot())) return false;
 
-        if (deps.inference) yield* deps.inference.scheduleRecovery;
+          if (deps.inference) yield* deps.inference.scheduleRecovery;
 
-        if (!isIdle(activity.getSnapshot())) return false;
-        const generation = sessionGen() + 1;
-        epoch++;
-        store.deleteUserData(month(yield* Clock.currentTimeMillis), deps.inference ? generation : undefined);
+          if (!isIdle(activity.getSnapshot())) return false;
+          const generation = sessionGen() + 1;
+          epoch++;
+          store.deleteUserData(
+            month(yield* Clock.currentTimeMillis),
+            deps.inference ? generation : undefined,
+          );
 
-        if (!deps.inference) store.setSecret("session_gen", String(generation));
+          if (!deps.inference) store.setSecret("session_gen", String(generation));
 
-        yield* Effect.forEach(actorScopes.values(), (own) => Scope.close(own, Exit.void), { discard: true });
-        actorScopes.clear();
-        planActors.clear();
-        const alarmIds = [...ruleSnapshots.keys()];
-        ruleActors.clear();
-        ruleSnapshots.clear();
-        snapshots.clear();
-        runIds.clear();
-        plans.clear();
-        thumbs.clear();
-        last = null;
-        state = { ...initialAgentState(state.credits.month), credits: state.credits };
-        deps.disconnect();
+          yield* Effect.forEach(actorScopes.values(), (own) => Scope.close(own, Exit.void), {
+            discard: true,
+          });
+          actorScopes.clear();
+          planActors.clear();
+          const alarmIds = [...ruleSnapshots.keys()];
+          ruleActors.clear();
+          ruleSnapshots.clear();
+          snapshots.clear();
+          runIds.clear();
+          plans.clear();
+          thumbs.clear();
+          last = null;
+          state = { ...initialAgentState(state.credits.month), credits: state.credits };
+          deps.disconnect();
 
-        for (const id of alarmIds) yield* Effect.exit(alarms.cancel(id));
+          for (const id of alarmIds) yield* Effect.exit(alarms.cancel(id));
 
-        if (deps.inference) {
-          yield* deps.inference.erase(generation);
-          store.finishErasure(generation);
-        }
+          if (deps.inference) {
+            yield* deps.inference.erase(generation);
+            store.finishErasure(generation);
+          }
 
-        return true;
-      })),
+          return true;
+        }),
+      ),
       sessionGen: Effect.sync(() => sessionGen()),
       contactEmail: Effect.suspend(() => {
         const token = store.token();
@@ -1897,4 +2582,3 @@ export const makeAgent = (deps: AgentDeps) =>
         }),
     };
   });
-

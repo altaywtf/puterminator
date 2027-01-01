@@ -6,7 +6,10 @@ const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Sch
 
 export const exclusionKey = (plan: string, id: string) => `plan.${plan}.off.${id}`;
 
-export const selectMedia = (expanded: ReadonlyArray<string>, change: { plan: string; ids: ReadonlyArray<string>; selected: boolean }) => {
+export const selectMedia = (
+  expanded: ReadonlyArray<string>,
+  change: { plan: string; ids: ReadonlyArray<string>; selected: boolean },
+) => {
   const keys = new Set(expanded);
 
   for (const id of change.ids) {
@@ -26,7 +29,7 @@ export const savedExclusions = (plan: Plan) => {
     if (!raw) return [];
     const excluded = new Set(Option.getOrElse(decode(raw), () => []));
 
-    return plan.changes.flatMap(({ id }) => excluded.has(id) ? [id] : []);
+    return plan.changes.flatMap(({ id }) => (excluded.has(id) ? [id] : []));
   } catch {
     return [];
   }

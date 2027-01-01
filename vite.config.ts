@@ -1,6 +1,9 @@
 import { correctness, strict } from "@effect/tsgo/oxlint-presets";
 import tailwindcss from "@tailwindcss/vite";
-import uinaf, { env, ignorePatterns as sharedIgnorePatterns } from "@uinaf/oxlint-config/effect/vite-plus";
+import uinaf, {
+  env,
+  ignorePatterns as sharedIgnorePatterns,
+} from "@uinaf/oxlint-config/effect/vite-plus";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
 const alchemyDevWorker = "http://localhost:1337";
@@ -8,7 +11,11 @@ const ignorePatterns = [...sharedIgnorePatterns, ".alchemy/**", "dist/**", "work
 
 export default defineConfig({
   plugins: lazyPlugins(() => [tailwindcss()]),
-  build: { outDir: "dist", emptyOutDir: true, rollupOptions: { input: ["index.html", "privacy.html"] } },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    rollupOptions: { input: ["index.html", "privacy.html"] },
+  },
   server: {
     proxy: {
       "/api": alchemyDevWorker,
@@ -29,8 +36,8 @@ export default defineConfig({
     jsPlugins: ["@xstate/effect/oxlint"],
     rules: {
       "@nkzw/no-instanceof": "off",
-      "curly": "off",
-      "eqeqeq": ["error", "always", { null: "ignore" }],
+      curly: "off",
+      eqeqeq: ["error", "always", { null: "ignore" }],
       "import/no-namespace": ["error", { ignore: ["alchemy", "@alchemy.run/*"] }],
       "typescript/unbound-method": "off",
       "unicorn/consistent-function-scoping": "off",
@@ -40,7 +47,10 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}", "**/__tests__/**/*.{ts,tsx,mts,cts}"],
+        files: [
+          "**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}",
+          "**/__tests__/**/*.{ts,tsx,mts,cts}",
+        ],
         rules: {
           "typescript/no-explicit-any": "error",
           "typescript/no-unsafe-argument": "error",
@@ -49,7 +59,12 @@ export default defineConfig({
         },
       },
       {
-        files: ["scripts/**", "src/server/testing/**", "src/server/evals/**", "src/client/agent/agent.ts"],
+        files: [
+          "scripts/**",
+          "src/server/testing/**",
+          "src/server/evals/**",
+          "src/client/agent/agent.ts",
+        ],
         rules: { "no-console": "off" },
       },
       {

@@ -1,7 +1,15 @@
 import { Effect, Schema } from "effect";
 import type { PutioSdkContext } from "@putdotio/sdk";
 import type { Change, Plan, Question, Run } from "../../shared/actions";
-import { createFolder, moveFile, PutioFailed, renameFile, restoreFile, stepMessage, trashFile } from "../library/putio";
+import {
+  createFolder,
+  moveFile,
+  PutioFailed,
+  renameFile,
+  restoreFile,
+  stepMessage,
+  trashFile,
+} from "../library/putio";
 import type { PutioError } from "../library/putio";
 import { stemOf } from "../library/audit";
 import type { WalkedFile } from "../library/tree";
@@ -14,8 +22,13 @@ export const ProposeInput = Schema.Struct({
   changes: Schema.Array(
     Schema.Struct({
       op: Schema.Literals(["trash", "rename", "move"]),
-      path: Schema.String.annotate({ description: "the file or folder, as scan and search return it, e.g. '/Downloads/x.nfo'" }),
-      to: Schema.NullOr(Schema.String).annotate({ description: "trash: null. rename: the new name. move: the new full path, e.g. '/Movies/Haze (1995)'" }),
+      path: Schema.String.annotate({
+        description: "the file or folder, as scan and search return it, e.g. '/Downloads/x.nfo'",
+      }),
+      to: Schema.NullOr(Schema.String).annotate({
+        description:
+          "trash: null. rename: the new name. move: the new full path, e.g. '/Movies/Haze (1995)'",
+      }),
     }),
   ),
 });
@@ -25,14 +38,20 @@ export type ProposeInput = typeof ProposeInput.Type;
 export const AskInput = Schema.Struct({
   prompt: Schema.String,
   multi: Schema.Boolean.annotate({ description: "true when several answers can apply" }),
-  options: Schema.Array(Schema.Struct({ label: Schema.String, detail: Schema.NullOr(Schema.String) })),
+  options: Schema.Array(
+    Schema.Struct({ label: Schema.String, detail: Schema.NullOr(Schema.String) }),
+  ),
 });
 
 export type AskInput = typeof AskInput.Type;
 
 /** A plan as the server keeps it: what the card shows, the put.io ids it acts on, and each file's folder id
     when it was proposed, so undo can put it back. */
-export type StoredPlan = { plan: Plan; ids: Record<string, number>; parents: Record<string, number> };
+export type StoredPlan = {
+  plan: Plan;
+  ids: Record<string, number>;
+  parents: Record<string, number>;
+};
 
 export const cleanPath = (path: string) => `/${path.trim().replaceAll(/^\/+|\/+$/g, "")}`;
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -41,24 +60,39 @@ export const joinPath = (folder: string, name: string) => `${folder.replace(/\/$
 export const videoOf = (changeId: string) => changeId.replace(/s\d+$/, "");
 export const pathKey = (path: string) => path.normalize("NFC").toLowerCase();
 
-export const resolveEntry = (snapshot: ReadonlyArray<WalkedFile>, path: string): { error: string } | { entry: WalkedFile | undefined } => {
+export const resolveEntry = (
+  snapshot: ReadonlyArray<WalkedFile>,
+  path: string,
+): { error: string } | { entry: WalkedFile | undefined } => {
   const exact = snapshot.filter((f) => f.path === path);
   const key = pathKey(path);
   const matches = exact.length ? exact : snapshot.filter((f) => pathKey(f.path) === key);
 
-  return matches.length > 1 ? { error: `${path} is ambiguous. Use the exact path from the snapshot.` } : { entry: matches[0] };
+  return matches.length > 1
+    ? { error: `${path} is ambiguous. Use the exact path from the snapshot.` }
+    : { entry: matches[0] };
 };
 
-const badName = (name: string) => name.trim() === "" || name.includes("/") || name.length > 255 || name === "." || name === "..";
+const badName = (name: string) =>
+  name.trim() === "" || name.includes("/") || name.length > 255 || name === "." || name === "..";
 
 /** Every change must name a file in the snapshot, once, and say something valid about it. Errors go back to the model. */
-export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: ProposeInput, id: string, source: "standard" | "mediaRenames" = "standard"): StoredPlan | { error: string } => {
+export const validatePlan = (
+  snapshot: ReadonlyArray<WalkedFile>,
+  input: ProposeInput,
+  id: string,
+  source: "standard" | "mediaRenames" = "standard",
+): StoredPlan | { error: string } => {
   if (input.changes.length === 0) return { error: "A plan needs at least one change." };
 
   const bulk = source === "mediaRenames" && input.changes.every((c) => c.op === "rename");
 
-  if (!bulk && input.changes.length > MAX_CHANGES) return { error: `At most ${MAX_CHANGES} changes per plan; split it.` };
-  const tooLarge = { error: "Too many renames for one receipt. Ask the user which folder to plan first." };
+  if (!bulk && input.changes.length > MAX_CHANGES)
+    return { error: `At most ${MAX_CHANGES} changes per plan; split it.` };
+
+  const tooLarge = {
+    error: "Too many renames for one receipt. Ask the user which folder to plan first.",
+  };
 
   if (bulk && input.changes.length > MAX_MEDIA_RENAMES) return tooLarge;
   const byPath = new Map(snapshot.map((f) => [f.path, f]));
@@ -85,7 +119,8 @@ export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: Propose
 
       if (name === f.name) return void problems.push(`${path}: already named that`);
 
-      if (taken(joinPath(parentOf(path), name), f.id)) return void problems.push(`${path}: ${name} already exists there`);
+      if (taken(joinPath(parentOf(path), name), f.id))
+        return void problems.push(`${path}: ${name} already exists there`);
       to = name;
     } else if (c.op === "move") {
       if (!c.to) return void problems.push(`${path}: move needs the new full path`);
@@ -93,9 +128,11 @@ export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: Propose
 
       if (target === path) return void problems.push(`${path}: already there`);
 
-      if (target.startsWith(`${path}/`)) return void problems.push(`${path}: can't move a folder into itself`);
+      if (target.startsWith(`${path}/`))
+        return void problems.push(`${path}: can't move a folder into itself`);
 
-      if (target.split("/").slice(1).some(badName)) return void problems.push(`${path}: bad target path`);
+      if (target.split("/").slice(1).some(badName))
+        return void problems.push(`${path}: bad target path`);
 
       if (taken(target, f.id)) return void problems.push(`${target}: already exists`);
       to = target;
@@ -106,20 +143,41 @@ export const validatePlan = (snapshot: ReadonlyArray<WalkedFile>, input: Propose
 
     if (f.parent_id != null) parents[changeId] = f.parent_id;
     const change = { id: changeId, op: c.op, path, to, bytes: c.op === "trash" ? f.size : 0 };
-    changes.push(f.file_type === "FOLDER" ? { ...change, items: snapshot.filter((g) => g.path.startsWith(`${path}/`)).length } : change);
+    changes.push(
+      f.file_type === "FOLDER"
+        ? { ...change, items: snapshot.filter((g) => g.path.startsWith(`${path}/`)).length }
+        : change,
+    );
   });
   problems.push(...conflicts(changes));
 
-  if (problems.length > 0) return { error: `Fix these and propose again: ${problems.slice(0, 10).join("; ")}` };
+  if (problems.length > 0)
+    return { error: `Fix these and propose again: ${problems.slice(0, 10).join("; ")}` };
   const sidecars = indexSidecars(snapshot);
-  const withSubtitles = changes.flatMap((c) => [c, ...subtitlesFor(sidecars, byPath, taken, c, seen, ids, parents)]);
 
-  if (bulk && (withSubtitles.length > MAX_MEDIA_RENAMES || new TextEncoder().encode(JSON.stringify(withSubtitles)).length > 160 * 1024)) return tooLarge;
+  const withSubtitles = changes.flatMap((c) => [
+    c,
+    ...subtitlesFor(sidecars, byPath, taken, c, seen, ids, parents),
+  ]);
+
+  if (
+    bulk &&
+    (withSubtitles.length > MAX_MEDIA_RENAMES ||
+      new TextEncoder().encode(JSON.stringify(withSubtitles)).length > 160 * 1024)
+  )
+    return tooLarge;
   const clashes = conflicts(withSubtitles);
 
-  if (clashes.length > 0) return { error: `Their subtitles would collide; fix these and propose again: ${clashes.slice(0, 10).join("; ")}` };
+  if (clashes.length > 0)
+    return {
+      error: `Their subtitles would collide; fix these and propose again: ${clashes.slice(0, 10).join("; ")}`,
+    };
 
-  return { plan: { id, title: input.title.trim().slice(0, 80) || "changes", changes: withSubtitles }, ids, parents };
+  return {
+    plan: { id, title: input.title.trim().slice(0, 80) || "changes", changes: withSubtitles },
+    ids,
+    parents,
+  };
 };
 
 const takenIn = (snapshot: ReadonlyArray<WalkedFile>) => {
@@ -128,7 +186,9 @@ const takenIn = (snapshot: ReadonlyArray<WalkedFile>) => {
   return (path: string, self: number) => (byPath.get(path.toLowerCase()) ?? self) !== self;
 };
 
-const finalPath = (c: Change) => (c.op === "rename" ? joinPath(parentOf(c.path), c.to ?? "") : (c.to ?? c.path));
+const finalPath = (c: Change) =>
+  c.op === "rename" ? joinPath(parentOf(c.path), c.to ?? "") : (c.to ?? c.path);
+
 const within = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
 const conflicts = (changes: ReadonlyArray<Change>): Array<string> => {
@@ -202,7 +262,15 @@ const subtitlesFor = (
 
       if (f.parent_id != null) parents[id] = f.parent_id;
 
-      return [{ id, op: c.op, path: f.path, to: c.op === "rename" ? name : joinPath(folder, name), bytes: 0 }];
+      return [
+        {
+          id,
+          op: c.op,
+          path: f.path,
+          to: c.op === "rename" ? name : joinPath(folder, name),
+          bytes: 0,
+        },
+      ];
     });
 };
 
@@ -213,10 +281,17 @@ const subtitlesFor = (
 export const sidecarsOf = (snapshot: ReadonlyArray<WalkedFile>, video: WalkedFile) => {
   const exact = stemOf(video.name);
   const stem = exact.toLowerCase();
-  const siblings = snapshot.flatMap((f) => (f.parent_id === video.parent_id && f.file_type === "VIDEO" && f.id !== video.id ? [stemOf(f.name)] : []));
+
+  const siblings = snapshot.flatMap((f) =>
+    f.parent_id === video.parent_id && f.file_type === "VIDEO" && f.id !== video.id
+      ? [stemOf(f.name)]
+      : [],
+  );
 
   const longer = siblings.flatMap((s) => {
-    const next = s.toLowerCase().startsWith(stem) ? s.slice(stem.length).match(/^[._ -]+[^._ -]+/)?.[0] : undefined;
+    const next = s.toLowerCase().startsWith(stem)
+      ? s.slice(stem.length).match(/^[._ -]+[^._ -]+/)?.[0]
+      : undefined;
 
     return next ? [`${stem}${next.toLowerCase()}`] : [];
   });
@@ -230,11 +305,18 @@ export const sidecarsOf = (snapshot: ReadonlyArray<WalkedFile>, video: WalkedFil
     const name = f.name.toLowerCase();
     const owned = caseRivals.length > 0 ? f.name.startsWith(exact) : name.startsWith(stem);
 
-    return f.parent_id === video.parent_id && f.id !== video.id && owned && SUBTITLE.test(f.name.slice(stem.length)) && !longer.some((l) => name.startsWith(l) && /^[._ -]/.test(name.slice(l.length)));
+    return (
+      f.parent_id === video.parent_id &&
+      f.id !== video.id &&
+      owned &&
+      SUBTITLE.test(f.name.slice(stem.length)) &&
+      !longer.some((l) => name.startsWith(l) && /^[._ -]/.test(name.slice(l.length)))
+    );
   });
 };
 
-const reroot = (path: string, from: string, to: string) => (path.startsWith(`${from}/`) ? [to + path.slice(from.length)] : []);
+const reroot = (path: string, from: string, to: string) =>
+  path.startsWith(`${from}/`) ? [to + path.slice(from.length)] : [];
 
 /** What would stop a stored plan from applying as proposed: a file no longer where the plan saw it, or
     a destination another file now holds. A file may also sit where a folder move or rename in `context`
@@ -251,8 +333,20 @@ export const staleChanges = (
   const byId = new Map(snapshot.map((f) => [f.id, f]));
   const byPath = new Map(snapshot.map((f) => [f.path.toLowerCase(), f]));
   const subtitles = new Set<string>();
-  const shifts = context.flatMap((m): Array<readonly [string, string]> => (m.op === "move" || m.op === "rename" ? [[m.path, finalPath(m)], [finalPath(m), m.path]] : []));
-  const places = (path: string) => [path, ...shifts.flatMap(([from, to]) => reroot(path, from, to))];
+
+  const shifts = context.flatMap((m): Array<readonly [string, string]> =>
+    m.op === "move" || m.op === "rename"
+      ? [
+          [m.path, finalPath(m)],
+          [finalPath(m), m.path],
+        ]
+      : [],
+  );
+
+  const places = (path: string) => [
+    path,
+    ...shifts.flatMap(([from, to]) => reroot(path, from, to)),
+  ];
 
   return changes.flatMap((c) => {
     const id = ids[c.id] ?? Number.NaN;
@@ -262,7 +356,8 @@ export const staleChanges = (
 
     if (c.op !== "restore" && !inPlace) return [`${c.path} moved or is gone`];
 
-    if (!undoing && videoOf(c.id) !== c.id && f?.file_type === "FOLDER") return [`${c.path} is a folder`];
+    if (!undoing && videoOf(c.id) !== c.id && f?.file_type === "FOLDER")
+      return [`${c.path} is a folder`];
 
     if (c.op === "translate") {
       const target = pathKey(finalPath(c));
@@ -285,11 +380,16 @@ export const staleChanges = (
 
 const MAX_TRANSLATIONS = 30;
 
-const subtitleTarget = (video: WalkedFile, language: string) => joinPath(parentOf(video.path), `${stemOf(video.name)}.${language}.srt`);
+const subtitleTarget = (video: WalkedFile, language: string) =>
+  joinPath(parentOf(video.path), `${stemOf(video.name)}.${language}.srt`);
 
 const MAX_FOLDERS = 30;
 
-export const untranslated = (snapshot: ReadonlyArray<WalkedFile>, language: string, within: string) => {
+export const untranslated = (
+  snapshot: ReadonlyArray<WalkedFile>,
+  language: string,
+  within: string,
+) => {
   const prefix = cleanPath(within) === "/" ? "/" : `${cleanPath(within).toLowerCase()}/`;
   const paths = new Set(snapshot.map((f) => f.path.toLowerCase()));
   const folders = new Map<string, { folder: string; videos: number; missing: number }>();
@@ -305,9 +405,15 @@ export const untranslated = (snapshot: ReadonlyArray<WalkedFile>, language: stri
     folders.set(folder, row);
   }
 
-  const missing = [...folders.values()].filter((r) => r.missing > 0).toSorted((a, b) => b.missing - a.missing || a.folder.localeCompare(b.folder));
+  const missing = [...folders.values()]
+    .filter((r) => r.missing > 0)
+    .toSorted((a, b) => b.missing - a.missing || a.folder.localeCompare(b.folder));
 
-  return { videos: missing.reduce((n, r) => n + r.missing, 0), folders: missing.length, top: missing.slice(0, MAX_FOLDERS) };
+  return {
+    videos: missing.reduce((n, r) => n + r.missing, 0),
+    folders: missing.length,
+    top: missing.slice(0, MAX_FOLDERS),
+  };
 };
 
 export const validateTranslation = (
@@ -351,7 +457,13 @@ export const validateTranslation = (
 
     if (entry?.file_type === "FOLDER" || raw === "/") {
       const prefix = raw === "/" ? "/" : `${entry?.path}/`;
-      const videos = snapshot.filter((f) => f.file_type === "VIDEO" && f.path.startsWith(prefix) && !seenVideos.has(f.id)).toSorted((x, y) => x.path.localeCompare(y.path));
+
+      const videos = snapshot
+        .filter(
+          (f) => f.file_type === "VIDEO" && f.path.startsWith(prefix) && !seenVideos.has(f.id),
+        )
+        .toSorted((x, y) => x.path.localeCompare(y.path));
+
       const counts = new Map<string, number>();
 
       for (const video of videos) {
@@ -382,20 +494,30 @@ export const validateTranslation = (
     if (seenVideos.has(entry.id)) continue;
 
     if (taken(targetOf(entry))) {
-      problems.push(`${entry.path}: ${nameOf(targetOf(entry))} already exists or another video in this plan gets it`);
+      problems.push(
+        `${entry.path}: ${nameOf(targetOf(entry))} already exists or another video in this plan gets it`,
+      );
       continue;
     }
 
     add(entry);
   }
 
-  if (problems.length > 0) return { error: `Fix these and propose again: ${problems.slice(0, 10).join("; ")}` };
+  if (problems.length > 0)
+    return { error: `Fix these and propose again: ${problems.slice(0, 10).join("; ")}` };
 
-  if (!changes.length && ambiguous) return { error: "Multiple videos would share one subtitle filename. Choose a specific video." };
+  if (!changes.length && ambiguous)
+    return { error: "Multiple videos would share one subtitle filename. Choose a specific video." };
 
-  if (changes.length === 0) return { error: `Every video there already has a ${title.replace(/ subtitles$/, "")} subtitle.` };
+  if (changes.length === 0)
+    return {
+      error: `Every video there already has a ${title.replace(/ subtitles$/, "")} subtitle.`,
+    };
 
-  if (changes.length > MAX_TRANSLATIONS) return { error: `That's ${changes.length} videos; propose at most ${MAX_TRANSLATIONS} at a time, e.g. one season.` };
+  if (changes.length > MAX_TRANSLATIONS)
+    return {
+      error: `That's ${changes.length} videos; propose at most ${MAX_TRANSLATIONS} at a time, e.g. one season.`,
+    };
 
   return { plan: { id, title, changes }, ids, parents, skipped };
 };
@@ -403,13 +525,18 @@ export const validateTranslation = (
 export const validateQuestion = (input: AskInput, id: string): Question | { error: string } => {
   if (!input.prompt.trim()) return { error: "The question is empty." };
 
-  if (input.options.length < 2 || input.options.length > 6) return { error: "Give 2 to 6 options." };
+  if (input.options.length < 2 || input.options.length > 6)
+    return { error: "Give 2 to 6 options." };
 
   return {
     id,
     prompt: input.prompt.trim(),
     multi: input.multi,
-    options: input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label.trim(), detail: o.detail?.trim() || null })),
+    options: input.options.map((o, i) => ({
+      id: `o${i + 1}`,
+      label: o.label.trim(),
+      detail: o.detail?.trim() || null,
+    })),
   };
 };
 
@@ -418,26 +545,41 @@ export const uploadedKey = (changeId: string) => `${changeId}u`;
 /** The reverse of every step that may have reached put.io, last first. Each keeps its change id, so it acts on the same file,
     except a translation, whose reverse trashes the uploaded subtitle under `uploadedKey`. */
 export const undoChanges = (run: Run): Array<Change> => {
-  const done = new Set(run.steps.filter((s) => s.state === "done" || (s.state === "failed" && s.maybeApplied)).map((s) => s.change));
+  const done = new Set(
+    run.steps
+      .filter((s) => s.state === "done" || (s.state === "failed" && s.maybeApplied))
+      .map((s) => s.change),
+  );
+
   const reversed = run.changes.filter((c) => done.has(c.id)).reverse();
-  const videosFirst = reversed.flatMap((c) => (videoOf(c.id) !== c.id && done.has(videoOf(c.id)) ? [] : [c, ...reversed.filter((s) => s.id !== c.id && videoOf(s.id) === c.id)]));
 
-  return videosFirst
-    .map((c): Change => {
-      if (c.op === "trash") return { ...c, op: "restore", to: null };
+  const videosFirst = reversed.flatMap((c) =>
+    videoOf(c.id) !== c.id && done.has(videoOf(c.id))
+      ? []
+      : [c, ...reversed.filter((s) => s.id !== c.id && videoOf(s.id) === c.id)],
+  );
 
-      if (c.op === "rename") return { ...c, path: joinPath(parentOf(c.path), c.to ?? ""), to: nameOf(c.path), bytes: 0 };
+  return videosFirst.map((c): Change => {
+    if (c.op === "trash") return { ...c, op: "restore", to: null };
 
-      if (c.op === "move") return { ...c, path: c.to ?? c.path, to: c.path, bytes: 0 };
+    if (c.op === "rename")
+      return { ...c, path: joinPath(parentOf(c.path), c.to ?? ""), to: nameOf(c.path), bytes: 0 };
 
-      if (c.op === "translate") return { ...c, id: uploadedKey(c.id), op: "trash", path: c.to ?? c.path, to: null };
+    if (c.op === "move") return { ...c, path: c.to ?? c.path, to: c.path, bytes: 0 };
 
-      return c;
-    });
+    if (c.op === "translate")
+      return { ...c, id: uploadedKey(c.id), op: "trash", path: c.to ?? c.path, to: null };
+
+    return c;
+  });
 };
 
 /** Folder ids by path for one run: the snapshot's folders, then `known` (undo's original folders), plus any the run creates. */
-export const folderIds = (snapshot: ReadonlyArray<WalkedFile>, rootId: number, known: ReadonlyArray<[string, number]> = []) => {
+export const folderIds = (
+  snapshot: ReadonlyArray<WalkedFile>,
+  rootId: number,
+  known: ReadonlyArray<[string, number]> = [],
+) => {
   const ids = new Map<string, number>([["/", rootId]]);
 
   for (const f of snapshot) if (f.file_type === "FOLDER") ids.set(f.path, f.id);
@@ -460,7 +602,10 @@ const repath = (folders: Map<string, number>, from: string, to: string) => {
   }
 };
 
-const ensureFolder = (folders: Map<string, number>, path: string): Effect.Effect<number, PutioError, PutioSdkContext> =>
+const ensureFolder = (
+  folders: Map<string, number>,
+  path: string,
+): Effect.Effect<number, PutioError, PutioSdkContext> =>
   Effect.suspend(() => {
     const known = folders.get(path);
 
@@ -473,17 +618,26 @@ const ensureFolder = (folders: Map<string, number>, path: string): Effect.Effect
   });
 
 /** One approved change as put.io calls. A move that also changes the name renames after moving. */
-export const applyChange = (change: Change, fileId: number, folders: Map<string, number>): Effect.Effect<void, PutioError, PutioSdkContext> => {
+export const applyChange = (
+  change: Change,
+  fileId: number,
+  folders: Map<string, number>,
+): Effect.Effect<void, PutioError, PutioSdkContext> => {
   if (change.op === "trash") return trashFile(fileId).pipe(Effect.asVoid);
 
   if (change.op === "restore") return restoreFile(fileId).pipe(Effect.asVoid);
 
-  if (change.op === "translate") return Effect.fail(new PutioFailed({ message: "translations run through translateSubtitle", refused: true }));
+  if (change.op === "translate")
+    return Effect.fail(
+      new PutioFailed({ message: "translations run through translateSubtitle", refused: true }),
+    );
   const from = currentPath(folders, fileId, change.path);
 
   if (change.op === "rename")
     return renameFile(fileId, change.to ?? "").pipe(
-      Effect.tap(() => Effect.sync(() => repath(folders, from, joinPath(parentOf(from), change.to ?? "")))),
+      Effect.tap(() =>
+        Effect.sync(() => repath(folders, from, joinPath(parentOf(from), change.to ?? ""))),
+      ),
       Effect.asVoid,
     );
   const to = change.to ?? "";
@@ -495,7 +649,11 @@ export const applyChange = (change: Change, fileId: number, folders: Map<string,
     repath(folders, from, moved);
 
     if (nameOf(to) !== nameOf(from))
-      yield* renameFile(fileId, nameOf(to)).pipe(Effect.mapError((e) => new PutioFailed({ message: `moved, but the rename failed: ${stepMessage(e)}` })));
+      yield* renameFile(fileId, nameOf(to)).pipe(
+        Effect.mapError(
+          (e) => new PutioFailed({ message: `moved, but the rename failed: ${stepMessage(e)}` }),
+        ),
+      );
     repath(folders, moved, to);
   });
 };

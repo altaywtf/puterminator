@@ -30,7 +30,16 @@ describe("library index", () => {
   });
 
   it("rolls folder sizes up from children when the listing reports 0", () => {
-    const zero = indexOf({ rootId: 0, rootName: "x", files: [[1, 0, "A", 0, folder], [2, 1, "a.mkv", 70, video], [3, 0, "b.mkv", 50, video]] });
+    const zero = indexOf({
+      rootId: 0,
+      rootName: "x",
+      files: [
+        [1, 0, "A", 0, folder],
+        [2, 1, "a.mkv", 70, video],
+        [3, 0, "b.mkv", 50, video],
+      ],
+    });
+
     expect(zero.nodes.get(1)?.size).toBe(70);
     expect(zero.top).toEqual([1, 3]);
   });
@@ -49,10 +58,24 @@ describe("library index", () => {
   });
 
   it("marks put.io's negative-id special folders as not regular", () => {
-    const special = indexOf({ rootId: 0, rootName: "x", files: [[-2, 0, "Items shared with you", 0, folder]] });
+    const special = indexOf({
+      rootId: 0,
+      rootName: "x",
+      files: [[-2, 0, "Items shared with you", 0, folder]],
+    });
+
     expect(isRegular(special.nodes.get(-2)!)).toBe(false);
     expect(isRegular(ix.nodes.get(1)!)).toBe(true);
-    const mixed = indexOf({ rootId: 0, rootName: "x", files: [[-2, 0, "shared", 9e15, folder], [1, 0, "a.mkv", 5, video]] });
+
+    const mixed = indexOf({
+      rootId: 0,
+      rootName: "x",
+      files: [
+        [-2, 0, "shared", 9e15, folder],
+        [1, 0, "a.mkv", 5, video],
+      ],
+    });
+
     expect(mixed.top).toEqual([1, -2]);
     expect(mixed.total).toBe(5);
   });

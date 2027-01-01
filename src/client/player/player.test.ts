@@ -14,13 +14,13 @@ describe("Player", () => {
           const s = yield* HtmlScene.make(Player, props);
 
           s.expectExact(FetchStream)
-        .expect(HtmlLocator.role("dialog", { name: `playing ${props.name}` }))
-        .toHaveText(/loading…/)
-        .resolve(FetchStream, PlayerMessage.FailedStream())
-        .expect(HtmlLocator.role("dialog"))
-        .toHaveText(/couldn’t load this stream/)
-        .childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
-        .emitted(PlayerEvents.Closed());
+            .expect(HtmlLocator.role("dialog", { name: `playing ${props.name}` }))
+            .toHaveText(/loading…/)
+            .resolve(FetchStream, PlayerMessage.FailedStream())
+            .expect(HtmlLocator.role("dialog"))
+            .toHaveText(/couldn’t load this stream/)
+            .childEmit(Dialog, DialogEvents.RequestedClose({ reason: "escape-key" }))
+            .emitted(PlayerEvents.Closed());
         }),
       ),
     ));

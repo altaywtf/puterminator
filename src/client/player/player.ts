@@ -30,7 +30,10 @@ const play = (video: HTMLVideoElement) => void video.play().catch(() => undefine
 const loadHls = (video: HTMLVideoElement, src: string) =>
   Effect.gen(function* () {
     const hasMediaSource = "MediaSource" in window || "ManagedMediaSource" in window;
-    const Hls = hasMediaSource ? (yield* Effect.tryPromise(() => import("hls.js/light"))).default : null;
+
+    const Hls = hasMediaSource
+      ? (yield* Effect.tryPromise(() => import("hls.js/light"))).default
+      : null;
 
     if (Hls?.isSupported()) {
       const player = yield* Effect.acquireRelease(
@@ -40,7 +43,9 @@ const loadHls = (video: HTMLVideoElement, src: string) =>
 
       return yield* Effect.callback<never, HlsFailed>((resume) => {
         player.on(Hls.Events.MANIFEST_PARSED, () => play(video));
-        player.on(Hls.Events.ERROR, (_event, data) => (data.fatal ? resume(Effect.fail(new HlsFailed({ message: data.details }))) : undefined));
+        player.on(Hls.Events.ERROR, (_event, data) =>
+          data.fatal ? resume(Effect.fail(new HlsFailed({ message: data.details }))) : undefined,
+        );
         player.loadSource(src);
         player.attachMedia(video);
       });
@@ -67,8 +72,10 @@ const loadHls = (video: HTMLVideoElement, src: string) =>
     return yield* new HlsFailed({ message: "no HLS support" });
   });
 
-const AttachHls = Mount.make("AttachHls", { args: { src: Schema.String } }, (video: HTMLVideoElement, { src }) =>
-  loadHls(video, src).pipe(Effect.orElseSucceed(() => false)),
+const AttachHls = Mount.make(
+  "AttachHls",
+  { args: { src: Schema.String } },
+  (video: HTMLVideoElement, { src }) => loadHls(video, src).pipe(Effect.orElseSucceed(() => false)),
 );
 
 const HEADER_ACTION = "hit text-fg-3 hover:text-fg";
@@ -90,14 +97,20 @@ export const Player = Html.component({
     const { id, name } = h.props;
 
     const screen = model.failed
-      ? h.p.class("absolute inset-0 m-0 grid place-items-center font-mono text-mono text-fg-2").children("couldn’t load this stream. open it on put.io")
+      ? h.p
+          .class("absolute inset-0 m-0 grid place-items-center font-mono text-mono text-fg-2")
+          .children("couldn’t load this stream. open it on put.io")
       : model.src === null
-        ? h.span.class("absolute inset-0 grid place-items-center font-mono text-mono text-fg-3").children("loading…")
+        ? h.span
+            .class("absolute inset-0 grid place-items-center font-mono text-mono text-fg-3")
+            .children("loading…")
         : h.video
             .attr("controls", "")
             .attr("playsinline", "")
             .class("absolute inset-0 size-full")
-            .onMount(AttachHls({ src: model.src }).pipe(Mount.map(() => PlayerMessage.FailedStream())));
+            .onMount(
+              AttachHls({ src: model.src }).pipe(Mount.map(() => PlayerMessage.FailedStream())),
+            );
 
     return Dialog(h, {
       props: { open: true },
@@ -109,26 +122,42 @@ export const Player = Html.component({
       view: (dialog) =>
         h.div(
           dialog.portal(h.div)?.children(
-          dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/80"),
-          dialog
-            .viewport(h.div)
-            .class("fixed inset-0 grid place-items-center p-4 max-[520px]:p-0")
-            .children(
-              dialog
-                .popup(h.div)
-                .attr("aria-label", `playing ${name}`)
-                .class("pop relative grid w-full max-w-[960px] overflow-hidden rounded-xl border border-line bg-bg")
-                .children(
-                  h.div
-                    .class("flex items-baseline gap-3 border-b border-line px-4 py-2.5 font-mono text-mono")
-                    .children(
-                      h.span.class("min-w-0 grow truncate text-fg-2").attr("title", name).children(`▶ ${name}`),
-                      h.a.attr("href", putioUrl(id)).attr("target", "_blank").attr("rel", "noopener noreferrer").class(HEADER_ACTION).children("put.io ↗"),
-                      dialog.initialFocus(dialog.close(h.button)).class(HEADER_ACTION).attr("aria-label", "close player").children("esc"),
-                    ),
-                  h.div.class("relative aspect-video bg-black").children(screen),
-                ),
-            ),
+            dialog.backdrop(h.div)?.class("fixed inset-0 bg-black/80"),
+            dialog
+              .viewport(h.div)
+              .class("fixed inset-0 grid place-items-center p-4 max-[520px]:p-0")
+              .children(
+                dialog
+                  .popup(h.div)
+                  .attr("aria-label", `playing ${name}`)
+                  .class(
+                    "pop relative grid w-full max-w-[960px] overflow-hidden rounded-xl border border-line bg-bg",
+                  )
+                  .children(
+                    h.div
+                      .class(
+                        "flex items-baseline gap-3 border-b border-line px-4 py-2.5 font-mono text-mono",
+                      )
+                      .children(
+                        h.span
+                          .class("min-w-0 grow truncate text-fg-2")
+                          .attr("title", name)
+                          .children(`▶ ${name}`),
+                        h.a
+                          .attr("href", putioUrl(id))
+                          .attr("target", "_blank")
+                          .attr("rel", "noopener noreferrer")
+                          .class(HEADER_ACTION)
+                          .children("put.io ↗"),
+                        dialog
+                          .initialFocus(dialog.close(h.button))
+                          .class(HEADER_ACTION)
+                          .attr("aria-label", "close player")
+                          .children("esc"),
+                      ),
+                    h.div.class("relative aspect-video bg-black").children(screen),
+                  ),
+              ),
           ),
         ),
     });

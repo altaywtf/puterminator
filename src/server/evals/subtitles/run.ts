@@ -10,7 +10,6 @@ import { file, makeFakePutio } from "../../testing/fake-putio";
 import { credential, measuredClient, subtitleModels as models } from "../models";
 import { cues, subtitleReport } from "./report";
 
-
 const lines = [
   "Captain, could you give us a minute?",
   "- You called me at three.\n- Three in the afternoon!",
@@ -39,7 +38,10 @@ const lines = [
 ];
 
 const stamp = (seconds: number) => new Date(seconds * 1000).toISOString().slice(11, 19) + ",000";
-const fixture = lines.map((line, i) => `${i + 1}\n${stamp(i * 4)} --> ${stamp(i * 4 + 4)}\n${line}`).join("\n\n");
+
+const fixture = lines
+  .map((line, i) => `${i + 1}\n${stamp(i * 4)} --> ${stamp(i * 4 + 4)}\n${line}`)
+  .join("\n\n");
 
 const { values } = parseArgs({
   options: {
@@ -68,7 +70,13 @@ if (values.list) {
 const runs = Number(values.runs ?? 1);
 const selected = values.model ?? models;
 
-if (!Number.isInteger(runs) || runs < 1 || runs > 3 || selected.some((m) => !models.includes(m)) || new Set(selected).size !== selected.length)
+if (
+  !Number.isInteger(runs) ||
+  runs < 1 ||
+  runs > 3 ||
+  selected.some((m) => !models.includes(m)) ||
+  new Set(selected).size !== selected.length
+)
   throw new Error("Use --runs 1 to 3 and distinct models from --list");
 
 const sources = values["only-input"] ? [] : [fixture, harbour];
@@ -115,7 +123,15 @@ const execute = async (model: string, srt: string, source: number, repeat: numbe
   const start = performance.now();
 
   const result = await Effect.runPromise(
-    translateSubtitle(2, "/Film.mkv", 0, "Film.tur.srt", "tur", { blocked: () => null, charge: undefined }, { online: null, tmdb: null }).pipe(
+    translateSubtitle(
+      2,
+      "/Film.mkv",
+      0,
+      "Film.tur.srt",
+      "tur",
+      { blocked: () => null, charge: undefined },
+      { online: null, tmdb: null },
+    ).pipe(
       Effect.provide(Layer.merge(putioLayer("fixture", putio.fetch), modelLayer(client))),
       Effect.provideService(References.MinimumLogLevel, "Error"),
       Effect.match({ onFailure: (e) => e.message, onSuccess: () => null }),
@@ -129,15 +145,19 @@ const execute = async (model: string, srt: string, source: number, repeat: numbe
   if (text) writeFileSync(`${dir}/${blind}.srt`, text);
   const row = { model, source, repeat, blind, ms, status, usd: await cost(), error: result };
   writeFileSync(`${dir}/results.jsonl`, `${JSON.stringify(row)}\n`, { flag: "a" });
-  process.stdout.write(`Source ${source}, repeat ${repeat + 1}: ${status.length} requests, ${result === null ? "translated" : "failed"}\n`);
+  process.stdout.write(
+    `Source ${source}, repeat ${repeat + 1}: ${status.length} requests, ${result === null ? "translated" : "failed"}\n`,
+  );
 
-  if (status.some((code) => [401, 402, 403, 429].includes(code))) throw new Error("Provider access or quota failure");
+  if (status.some((code) => [401, 402, 403, 429].includes(code)))
+    throw new Error("Provider access or quota failure");
 };
 
 for (const [source, srt] of sources.entries()) {
   writeFileSync(`${dir}/source-${source}.srt`, srt);
 
-  for (let repeat = 0; repeat < runs; repeat++) await Promise.all(selected.map((model) => execute(model, srt, source, repeat)));
+  for (let repeat = 0; repeat < runs; repeat++)
+    await Promise.all(selected.map((model) => execute(model, srt, source, repeat)));
 }
 
 subtitleReport(dir);

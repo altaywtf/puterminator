@@ -19,11 +19,13 @@ export const Plan = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   changes: Schema.Array(Change),
-  media: Schema.optionalKey(Schema.Struct({
-    shows: Schema.Record(Schema.String, Schema.String),
-    skipped: Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.String })),
-    totalSkipped: Schema.Int,
-  })),
+  media: Schema.optionalKey(
+    Schema.Struct({
+      shows: Schema.Record(Schema.String, Schema.String),
+      skipped: Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.String })),
+      totalSkipped: Schema.Int,
+    }),
+  ),
 });
 
 export type Plan = typeof Plan.Type;
@@ -33,7 +35,13 @@ export const Question = Schema.Struct({
   id: Schema.String,
   prompt: Schema.String,
   multi: Schema.Boolean,
-  options: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.NullOr(Schema.String) })),
+  options: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      detail: Schema.NullOr(Schema.String),
+    }),
+  ),
 });
 
 export type Question = typeof Question.Type;

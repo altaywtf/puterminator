@@ -39,7 +39,12 @@ const reservation = Schema.decodeUnknownSync(
 );
 
 const bodyOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
-const subtitleFormat = Schema.is(Schema.Struct({ format: Schema.Struct({ type: Schema.Literal("json_schema"), schema: Schema.JsonObject }) }));
+
+const subtitleFormat = Schema.is(
+  Schema.Struct({
+    format: Schema.Struct({ type: Schema.Literal("json_schema"), schema: Schema.JsonObject }),
+  }),
+);
 
 const start = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -92,13 +97,19 @@ const noProvider = Schema.is(
   Schema.Struct({
     error: Schema.Struct({
       code: Schema.Literal(503),
-      message: Schema.String.check(Schema.isPattern(/^no (?:available )?(?:providers|endpoints) (?:available|found)/i)),
+      message: Schema.String.check(
+        Schema.isPattern(/^no (?:available )?(?:providers|endpoints) (?:available|found)/i),
+      ),
     }),
   }),
 );
 
 export const rejected = async (response: Response) => {
-  if (response.headers.has("x-generation-id") || response.headers.get("content-type")?.includes("text/event-stream")) return false;
+  if (
+    response.headers.has("x-generation-id") ||
+    response.headers.get("content-type")?.includes("text/event-stream")
+  )
+    return false;
 
   if (response.status === 503)
     return noProvider(
@@ -112,7 +123,8 @@ export const rejected = async (response: Response) => {
 };
 
 export const fakeGateway = (base: string) => {
-  const call = (path: string, init: RequestInit) => fetch(`${base}/v1/${path}`, { ...init, redirect: "manual" });
+  const call = (path: string, init: RequestInit) =>
+    fetch(`${base}/v1/${path}`, { ...init, redirect: "manual" });
 
   return {
     messages: (body: string, signal: AbortSignal) =>
@@ -122,7 +134,10 @@ export const fakeGateway = (base: string) => {
         body,
         signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
       }),
-    lookup: (id: string, signal: AbortSignal) => call(`generation?id=${encodeURIComponent(id)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }),
+    lookup: (id: string, signal: AbortSignal) =>
+      call(`generation?id=${encodeURIComponent(id)}`, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+      }),
   };
 };
 
@@ -135,13 +150,25 @@ type Options = {
   readonly lookup?: (id: string, signal: AbortSignal) => Promise<Response>;
   readonly ollamaUsage?: (key: string) => Promise<number | null>;
   readonly receipt: (key: string, sequence?: number) => Promise<string | null>;
-  readonly send: (key: string, body: string, snapshot: Snapshot, sequence: number) => Promise<Response>;
+  readonly send: (
+    key: string,
+    body: string,
+    snapshot: Snapshot,
+    sequence: number,
+  ) => Promise<Response>;
   readonly cancel: (key: string) => Promise<void>;
 };
 
-class ReceiptPending extends Data.TaggedError("ReceiptPending")<{ message: string; cause?: unknown }> {}
+class ReceiptPending extends Data.TaggedError("ReceiptPending")<{
+  message: string;
+  cause?: unknown;
+}> {}
 
-const failed = (cause: unknown) => new InferenceFailed({ message: cause instanceof Error ? cause.message : "Inference failed", cause });
+const failed = (cause: unknown) =>
+  new InferenceFailed({
+    message: cause instanceof Error ? cause.message : "Inference failed",
+    cause,
+  });
 
 const delays = [150, 600, 1500, 3000, 5000];
 
@@ -149,10 +176,16 @@ const retryReceipt = Schedule.recurs(delays.length).pipe(
   Schedule.addDelay(({ attempt }) => Effect.succeed(delays[attempt - 1] ?? 0)),
 );
 
-export const finalCost = (id: string, lookup: Options["lookup"], key?: string, ollamaUsage?: Options["ollamaUsage"]) =>
+export const finalCost = (
+  id: string,
+  lookup: Options["lookup"],
+  key?: string,
+  ollamaUsage?: Options["ollamaUsage"],
+) =>
   Effect.gen(function* () {
     if (id.startsWith("gen-ollama-")) {
-      if (!key || id !== `gen-ollama-${key}` || !ollamaUsage) return yield* new InferenceFailed({ message: "Wrong Ollama grant" });
+      if (!key || id !== `gen-ollama-${key}` || !ollamaUsage)
+        return yield* new InferenceFailed({ message: "Wrong Ollama grant" });
 
       const units = yield* Effect.tryPromise({
         try: () => ollamaUsage(key),
@@ -161,19 +194,22 @@ export const finalCost = (id: string, lookup: Options["lookup"], key?: string, o
 
       if (units === null) return yield* new ReceiptPending({ message: "Missing Ollama usage" });
 
-      if (!Number.isSafeInteger(units) || units <= 0) return yield* new InferenceFailed({ message: "Invalid Ollama usage" });
+      if (!Number.isSafeInteger(units) || units <= 0)
+        return yield* new InferenceFailed({ message: "Invalid Ollama usage" });
 
       return units;
     }
 
-    if (!lookup) return yield* new InferenceFailed({ message: "Legacy generation requires receipt review" });
+    if (!lookup)
+      return yield* new InferenceFailed({ message: "Legacy generation requires receipt review" });
 
     const response = yield* Effect.tryPromise({
       try: (signal) => lookup(id, signal),
       catch: (cause) => new ReceiptPending({ message: "Unresolved usage", cause }),
     });
 
-    if ([404, 429, 502, 503, 504].includes(response.status)) return yield* new ReceiptPending({ message: "Unresolved usage" });
+    if ([404, 429, 502, 503, 504].includes(response.status))
+      return yield* new ReceiptPending({ message: "Unresolved usage" });
 
     if (!response.ok) {
       yield* Effect.logWarning(`inference receipt HTTP ${response.status}`);
@@ -185,10 +221,15 @@ export const finalCost = (id: string, lookup: Options["lookup"], key?: string, o
 
     if (data.id !== id) return yield* new InferenceFailed({ message: "Wrong generation" });
 
-    if ((!data.cancelled && !data.finish_reason) || data.upstream_inference_cost === null) return yield* new ReceiptPending({ message: "Unresolved usage" });
-    const tokens = Math.ceil((data.total_cost + data.upstream_inference_cost) * 100 * CREDIT_TOKENS);
+    if ((!data.cancelled && !data.finish_reason) || data.upstream_inference_cost === null)
+      return yield* new ReceiptPending({ message: "Unresolved usage" });
 
-    if (!Number.isSafeInteger(tokens)) return yield* new InferenceFailed({ message: "Invalid cost" });
+    const tokens = Math.ceil(
+      (data.total_cost + data.upstream_inference_cost) * 100 * CREDIT_TOKENS,
+    );
+
+    if (!Number.isSafeInteger(tokens))
+      return yield* new InferenceFailed({ message: "Invalid cost" });
 
     return tokens;
   }).pipe(
@@ -203,16 +244,22 @@ export const router = (options: Options) => {
   const release = (saved: string) => store.rejectInference(saved);
 
   const evidence = Effect.fnUntraced(function* (record: ReturnType<typeof reservation>) {
-    const id = record.generation ?? (yield* Effect.tryPromise(() => options.receipt(record.key, record.sequence)));
+    const id =
+      record.generation ??
+      (yield* Effect.tryPromise(() => options.receipt(record.key, record.sequence)));
 
     if (id === "unused") return null;
 
-    if (!Schema.is(generation)(id)) return yield* new InferenceFailed({ message: "Missing generation" });
+    if (!Schema.is(generation)(id))
+      return yield* new InferenceFailed({ message: "Missing generation" });
 
     return yield* finalCost(id, options.lookup, record.key, options.ollamaUsage);
   });
 
-  const reconcile = Effect.fnUntraced(function* (key?: string, stopped?: Effect.Effect<never, DOMException>) {
+  const reconcile = Effect.fnUntraced(function* (
+    key?: string,
+    stopped?: Effect.Effect<never, DOMException>,
+  ) {
     const saved = store.secret(pending);
 
     if (saved === null) return;
@@ -228,15 +275,21 @@ export const router = (options: Options) => {
     if (store.secret(pending) !== saved) return;
 
     if (Result.isFailure(result)) {
-      if (result.failure instanceof DOMException && result.failure.name === "AbortError") return yield* Effect.fail(result.failure);
+      if (result.failure instanceof DOMException && result.failure.name === "AbortError")
+        return yield* Effect.fail(result.failure);
 
       if (record.deadline === undefined) {
         if (options.scheduleRecovery) yield* Effect.tryPromise(options.scheduleRecovery);
 
-        if (store.secret(pending) === saved) store.setSecret(pending, JSON.stringify({ ...record, deadline: observed + RECEIPT_GRACE_MS }));
+        if (store.secret(pending) === saved)
+          store.setSecret(
+            pending,
+            JSON.stringify({ ...record, deadline: observed + RECEIPT_GRACE_MS }),
+          );
       }
 
-      if (record.deadline === undefined || observed < record.deadline) return yield* Effect.fail(result.failure);
+      if (record.deadline === undefined || observed < record.deadline)
+        return yield* Effect.fail(result.failure);
 
       if (!store.absorbInference(saved, record.key, observed)) return;
       yield* Effect.logWarning("inference usage absorbed after final receipt check");
@@ -251,13 +304,15 @@ export const router = (options: Options) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
 
-    if (request.method !== "POST" || url.href !== "https://ollama.com/v1/messages") throw new Error("Unexpected model request");
+    if (request.method !== "POST" || url.href !== "https://ollama.com/v1/messages")
+      throw new Error("Unexpected model request");
     const body = bodyOf(await request.text());
 
     const chat = Array.isArray(body.tools);
     const structured = subtitleFormat(body.output_config);
 
-    if (body.model !== OLLAMA_MODEL || chat === structured || body.stream !== true) throw new Error("Unexpected model request");
+    if (body.model !== OLLAMA_MODEL || chat === structured || body.stream !== true)
+      throw new Error("Unexpected model request");
     const { fallbacks: _fallbacks, ...params } = body;
 
     const payload = JSON.stringify(params);
@@ -323,11 +378,16 @@ export const router = (options: Options) => {
       }
 
       if (store.secret(pending) !== saved) throw new Error("Stale generation");
-      store.setSecret(pending, JSON.stringify({ key, month: m, generation: id, sequence, deadline }));
+      store.setSecret(
+        pending,
+        JSON.stringify({ key, month: m, generation: id, sequence, deadline }),
+      );
 
       if (!response.ok || !response.body) throw new Error("Inference failed");
       const reader = response.body.getReader();
-      signal.addEventListener("abort", () => void reader.cancel().catch(() => undefined), { once: true });
+      signal.addEventListener("abort", () => void reader.cancel().catch(() => undefined), {
+        once: true,
+      });
 
       reply.resolve(
         new Response(

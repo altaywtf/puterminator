@@ -44,7 +44,14 @@ const files: Array<File> = [];
 const trash: Array<File> = [];
 let nextId = 1000;
 
-const add = (parent: number, name: string, type: File["file_type"], size = 0, played = false, crc32: string | null = null): number => {
+const add = (
+  parent: number,
+  name: string,
+  type: File["file_type"],
+  size = 0,
+  played = false,
+  crc32: string | null = null,
+): number => {
   const id = nextId++;
   const extension = type === "FOLDER" ? null : (name.split(".").pop() ?? null);
   files.push({
@@ -57,7 +64,10 @@ const add = (parent: number, name: string, type: File["file_type"], size = 0, pl
     crc32: crc32 ?? (type === "VIDEO" ? id.toString(16).padStart(8, "0") : null),
     created_at: `2025-${String((id % 12) + 1).padStart(2, "0")}-14T10:00:00`,
     first_accessed_at: played ? "2026-02-01T21:00:00" : null,
-    content_type: type === "FOLDER" ? "application/x-directory" : (MIME.get(extension ?? "") ?? "application/octet-stream"),
+    content_type:
+      type === "FOLDER"
+        ? "application/x-directory"
+        : (MIME.get(extension ?? "") ?? "application/octet-stream"),
   });
 
   return id;
@@ -68,14 +78,26 @@ const series = add(0, "Series", "FOLDER");
 const downloads = add(0, "Downloads", "FOLDER");
 
 if (process.env.FAKE_LARGE_LIBRARY === "1") {
-  for (let i = 0; i < 500; i++) add(series, `Farlow.S${Math.floor(i / 25) + 1}E${i % 25 + 1}.1080p.WEB-DL.mkv`, "VIDEO", GB);
+  for (let i = 0; i < 500; i++)
+    add(series, `Farlow.S${Math.floor(i / 25) + 1}E${(i % 25) + 1}.1080p.WEB-DL.mkv`, "VIDEO", GB);
 }
 
 add(0, "Courses", "FOLDER");
 
 add(0, "Audiobooks", "FOLDER");
 
-const titles = ["Arrowmere", "Haze", "Alvex", "Dunmar", "Drovel", "Farlow", "Memora", "Zorvane", "Sicaron", "Pallisters"];
+const titles = [
+  "Arrowmere",
+  "Haze",
+  "Alvex",
+  "Dunmar",
+  "Drovel",
+  "Farlow",
+  "Memora",
+  "Zorvane",
+  "Sicaron",
+  "Pallisters",
+];
 
 titles.forEach((t, i) => {
   const year = 1979 + i * 4;
@@ -104,7 +126,9 @@ titles.slice(0, 6).forEach((t, i) => {
       const tag = String(ep).padStart(2, "0");
 
       const name =
-        s === 1 ? `${show}.S0${season}E${tag}.720p.WEB-DL.DDP5.1.H.264.mkv` : `${show} - S0${season}E${tag}.mkv`;
+        s === 1
+          ? `${show}.S0${season}E${tag}.720p.WEB-DL.DDP5.1.H.264.mkv`
+          : `${show} - S0${season}E${tag}.mkv`;
 
       add(seasonFolder, name, "VIDEO", 900 * MB + ep * 10 * MB, season === 1 && ep < 5);
     }
@@ -145,7 +169,11 @@ const page = (parent: number, offset: number, perPage: number) => {
   const size = Math.min(perPage, MAX_PAGE_FILES);
   const next = offset + size;
 
-  return { files: all.slice(offset, next), cursor: next < all.length ? `${parent}:${next}` : null, status: "OK" };
+  return {
+    files: all.slice(offset, next),
+    cursor: next < all.length ? `${parent}:${next}` : null,
+    status: "OK",
+  };
 };
 
 const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
@@ -167,7 +195,9 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     const ok = form.get("code") === CODE && form.get("grant_type") === "authorization_code";
     log(`access_token code=${form.get("code")} → ${ok ? 200 : 400}`);
 
-    return ok ? json(res, 200, { access_token: TOKEN }) : json(res, 400, { error: "invalid_grant", status: "ERROR" });
+    return ok
+      ? json(res, 200, { access_token: TOKEN })
+      : json(res, 400, { error: "invalid_grant", status: "ERROR" });
   }
 
   const shot = route.match(/^GET \/screenshot\/(\d+)\.svg$/);
@@ -181,41 +211,91 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     );
   }
 
-  if (!authorized(req)) return json(res, 401, { status: "ERROR", error_type: "invalid_grant", status_code: 401 });
+  if (!authorized(req))
+    return json(res, 401, { status: "ERROR", error_type: "invalid_grant", status_code: 401 });
 
   if (route === "GET /v2/account/info") {
-    const info = { user_id: 4242, username: "altay", mail: "dev@localhost", avatar_url: "https://www.gravatar.com/avatar/0?d=identicon&s=80", disk: { avail: 12 * GB, used: 988 * GB, size: 1000 * GB } };
+    const info = {
+      user_id: 4242,
+      username: "altay",
+      mail: "dev@localhost",
+      avatar_url: "https://www.gravatar.com/avatar/0?d=identicon&s=80",
+      disk: { avail: 12 * GB, used: 988 * GB, size: 1000 * GB },
+    };
 
-    return json(res, 200, { info: url.searchParams.get("download_token") === "1" ? { ...info, download_token: "fake-dl" } : info, status: "OK" });
+    return json(res, 200, {
+      info:
+        url.searchParams.get("download_token") === "1"
+          ? { ...info, download_token: "fake-dl" }
+          : info,
+      status: "OK",
+    });
   }
 
   const subs = route.match(/^GET \/v2\/files\/(\d+)\/subtitles(?:\/([^/]+))?$/);
   const video = subs && files.find((f) => f.id === Number(subs[1]) && f.file_type === "VIDEO");
 
   if (subs && !subs[2]) {
-    const list = video ? [{ key: `eng-${video.id}`, language: "English", language_code: "eng", name: "English", source: video.name.startsWith("Haze") ? "opensubtitles" : "mkv", format: "srt", url: "" }] : [];
+    const list = video
+      ? [
+          {
+            key: `eng-${video.id}`,
+            language: "English",
+            language_code: "eng",
+            name: "English",
+            source: video.name.startsWith("Haze") ? "opensubtitles" : "mkv",
+            format: "srt",
+            url: "",
+          },
+        ]
+      : [];
 
     return json(res, 200, { subtitles: list, default: null, status: "OK" });
   }
 
   if (subs && video) {
-    const cues = ["I'm not going back.", "Then where are you going?", "Somewhere they can't find me.", "<i>Everybody gets found.</i>", "- Not me.\n- Everybody."];
+    const cues = [
+      "I'm not going back.",
+      "Then where are you going?",
+      "Somewhere they can't find me.",
+      "<i>Everybody gets found.</i>",
+      "- Not me.\n- Everybody.",
+    ];
 
     res.writeHead(200, { "content-type": "text/plain" });
 
-    return res.end(cues.map((c, i) => `${i + 1}\n00:00:${String(i * 3 + 1).padStart(2, "0")},000 --> 00:00:${String(i * 3 + 3).padStart(2, "0")},500\n${c}`).join("\n\n"));
+    return res.end(
+      cues
+        .map(
+          (c, i) =>
+            `${i + 1}\n00:00:${String(i * 3 + 1).padStart(2, "0")},000 --> 00:00:${String(i * 3 + 3).padStart(2, "0")},500\n${c}`,
+        )
+        .join("\n\n"),
+    );
   }
 
   if (route === "POST /v2/files/upload") {
-    const form = await new Response(await readBytes(req), { headers: { "content-type": req.headers["content-type"] ?? "" } }).formData();
+    const form = await new Response(await readBytes(req), {
+      headers: { "content-type": req.headers["content-type"] ?? "" },
+    }).formData();
+
     const blob = form.get("file");
     const text = blob instanceof Blob ? await blob.text() : "";
-    const id = add(Number(form.get("parent_id")), String(form.get("filename") ?? "upload.srt"), "TEXT", text.length);
+
+    const id = add(
+      Number(form.get("parent_id")),
+      String(form.get("filename") ?? "upload.srt"),
+      "TEXT",
+      text.length,
+    );
+
     log(`uploaded ${form.get("filename")} (${text.length} bytes)`);
 
     const uploaded = files.find((f) => f.id === id);
 
-    return uploaded ? json(res, 200, { file: uploaded, status: "OK" }) : json(res, 500, { status: "ERROR" });
+    return uploaded
+      ? json(res, 200, { file: uploaded, status: "OK" })
+      : json(res, 500, { status: "ERROR" });
   }
 
   const one = route.match(/^GET \/v2\/files\/(\d+)$/);
@@ -228,7 +308,13 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
             mime_type: found.content_type,
             format: { name: "matroska,webm", duration: 6612.4, bit_rate: 8_215_000 },
             streams: [
-              { codec_type: "video", codec_name: "hevc", profile: "Main 10", width: 1920, height: 1080 },
+              {
+                codec_type: "video",
+                codec_name: "hevc",
+                profile: "Main 10",
+                width: 1920,
+                height: 1080,
+              },
               { codec_type: "audio", codec_name: "eac3", channels: 6 },
             ],
             playback_issues: [],
@@ -239,7 +325,8 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
   }
 
   if (found) {
-    const screenshot = found.file_type === "VIDEO" ? `${upstream}/screenshot/${found.id}.svg` : null;
+    const screenshot =
+      found.file_type === "VIDEO" ? `${upstream}/screenshot/${found.id}.svg` : null;
 
     return json(res, 200, { file: { ...found, screenshot }, status: "OK" });
   }
@@ -260,14 +347,25 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
     await sleep(500);
     log(`files/list/continue cursor=${form.get("cursor")} per_page=${perPage}`);
 
-    if (!Number.isFinite(perPage) || perPage <= 0) return json(res, 400, { status: "ERROR", error_type: "BAD_REQUEST" });
+    if (!Number.isFinite(perPage) || perPage <= 0)
+      return json(res, 400, { status: "ERROR", error_type: "BAD_REQUEST" });
 
     return json(res, 200, page(parent ?? 0, offset ?? 0, perPage));
   }
 
-  if (route === "GET /v2/account/settings") return json(res, 200, { settings: { trash_enabled: true }, status: "OK" });
+  if (route === "GET /v2/account/settings")
+    return json(res, 200, { settings: { trash_enabled: true }, status: "OK" });
 
-  if (method === "POST" && ["/v2/files/delete", "/v2/files/rename", "/v2/files/move", "/v2/files/create-folder", "/v2/trash/restore"].includes(url.pathname)) {
+  if (
+    method === "POST" &&
+    [
+      "/v2/files/delete",
+      "/v2/files/rename",
+      "/v2/files/move",
+      "/v2/files/create-folder",
+      "/v2/trash/restore",
+    ].includes(url.pathname)
+  ) {
     const form = new URLSearchParams(await readBody(req));
     const id = Number(form.get("file_ids") ?? form.get("file_id"));
 
@@ -296,7 +394,8 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
 
     if (!f) return json(res, 404, { status: "ERROR", error_type: "NOT_FOUND", status_code: 404 });
 
-    if (f.name.toLowerCase().includes("locked")) return json(res, 400, { status: "ERROR", error_type: "LOCKED", status_code: 400 });
+    if (f.name.toLowerCase().includes("locked"))
+      return json(res, 400, { status: "ERROR", error_type: "LOCKED", status_code: 400 });
 
     if (url.pathname === "/v2/files/delete") trash.push(...files.splice(files.indexOf(f), 1));
 
@@ -308,7 +407,10 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
   }
 
   if (route === "POST /v2/download_links/create") {
-    const ids = (new URLSearchParams(await readBody(req)).get("file_ids") ?? "").split(",").map(Number);
+    const ids = (new URLSearchParams(await readBody(req)).get("file_ids") ?? "")
+      .split(",")
+      .map(Number);
+
     linkJobs.set(linkJobs.size + 1, { ids, readyAt: Date.now() + LINK_JOB_MS });
     log(`${route} file_ids=${ids.join(",")}`);
 
@@ -322,11 +424,27 @@ const putio = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
 
     if (!j) return json(res, 404, { status: "ERROR", error_type: "NOT_FOUND", status_code: 404 });
 
-    if (Date.now() < j.readyAt) return json(res, 200, { links_status: "PROCESSING", links: null, status: "OK" });
-    const under = (id: number): typeof files => files.flatMap((f) => (f.id === id ? (f.file_type === "FOLDER" ? byParent(f.id).flatMap((c) => under(c.id)) : [f]) : []));
-    const links = j.ids.flatMap(under).map((f) => `https://dl.example.put.io/files/${f.id}/${encodeURIComponent(f.name)}`);
+    if (Date.now() < j.readyAt)
+      return json(res, 200, { links_status: "PROCESSING", links: null, status: "OK" });
 
-    return json(res, 200, { links_status: "DONE", links: { download_links: links, media_links: [], mp4_links: [] }, status: "OK" });
+    const under = (id: number): typeof files =>
+      files.flatMap((f) =>
+        f.id === id
+          ? f.file_type === "FOLDER"
+            ? byParent(f.id).flatMap((c) => under(c.id))
+            : [f]
+          : [],
+      );
+
+    const links = j.ids
+      .flatMap(under)
+      .map((f) => `https://dl.example.put.io/files/${f.id}/${encodeURIComponent(f.name)}`);
+
+    return json(res, 200, {
+      links_status: "DONE",
+      links: { download_links: links, media_links: [], mp4_links: [] },
+      status: "OK",
+    });
   }
 
   log(`UNEXPECTED put.io call: ${route}`);
@@ -341,7 +459,9 @@ type Message = { readonly role: string; readonly content: string | ReadonlyArray
 
 const JsonSchema = Schema.Json;
 
-const BlockSchema = Schema.StructWithRest(Schema.Struct({ type: Schema.String }), [Schema.Record(Schema.String, JsonSchema)]);
+const BlockSchema = Schema.StructWithRest(Schema.Struct({ type: Schema.String }), [
+  Schema.Record(Schema.String, JsonSchema),
+]);
 
 const MessageSchema = Schema.Struct({
   role: Schema.String,
@@ -376,7 +496,10 @@ const decodeScanAudit = Schema.decodeUnknownSync(
       score: Schema.Finite,
       scores: Schema.Struct({ naming: Schema.Finite }),
       naming: Schema.Struct({ messy: Schema.Finite, examples: Schema.Array(Schema.String) }),
-      junk: Schema.Struct({ count: Schema.Finite, examples: Schema.Array(Schema.Struct({ path: Schema.String })) }),
+      junk: Schema.Struct({
+        count: Schema.Finite,
+        examples: Schema.Array(Schema.Struct({ path: Schema.String })),
+      }),
       duplicates: Schema.Struct({ groups: Schema.Finite, wastedBytes: Schema.Finite }),
     }),
   ),
@@ -419,7 +542,16 @@ const decodeTranslateInput = Schema.decodeUnknownSync(
   ),
 );
 
-const STRICT_TOOL_FORBIDDEN_KEYWORDS = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern", "$ref"];
+const STRICT_TOOL_FORBIDDEN_KEYWORDS = [
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "$ref",
+];
 
 const schemaProblems = (node: Json, at: string): Array<string> => {
   if (node instanceof Array) return node.flatMap((v, i) => schemaProblems(v, `${at}/${i}`));
@@ -427,7 +559,8 @@ const schemaProblems = (node: Json, at: string): Array<string> => {
   if (!(node instanceof Object)) return [];
   const own = STRICT_TOOL_FORBIDDEN_KEYWORDS.flatMap((k) => (k in node ? [`${at}: ${k}`] : []));
 
-  if (node.type === "object" && node.additionalProperties !== false) own.push(`${at}: additionalProperties`);
+  if (node.type === "object" && node.additionalProperties !== false)
+    own.push(`${at}: additionalProperties`);
 
   return [...own, ...Object.entries(node).flatMap(([k, v]) => schemaProblems(v, `${at}/${k}`))];
 };
@@ -439,7 +572,8 @@ const requestProblems = (body: AnthropicBody): Array<string> => {
 
   if (body.tool_choice && body.tool_choice.type !== "auto") problems.push("forced tool_choice");
 
-  if (body.thinking?.type !== "adaptive" && body.thinking?.type !== "disabled") problems.push("invalid thinking mode");
+  if (body.thinking?.type !== "adaptive" && body.thinking?.type !== "disabled")
+    problems.push("invalid thinking mode");
 
   for (const t of body.tools ?? []) {
     if (t.strict !== true) problems.push(`${t.name}: strict is not true`);
@@ -465,7 +599,8 @@ const textOf = (m: Message | undefined) => {
   return Predicate.isString(text) ? text : "";
 };
 
-const blocksOf = (m: Message | undefined): ReadonlyArray<Block> => (m && !Predicate.isString(m.content) ? m.content : []);
+const blocksOf = (m: Message | undefined): ReadonlyArray<Block> =>
+  m && !Predicate.isString(m.content) ? m.content : [];
 
 const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
   const last = messages.at(-1);
@@ -482,7 +617,10 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
       const a = decodeScanAudit(raw);
 
       return [
-        { kind: "thinking", text: "Score is in. Naming and junk drag it down; pick real paths as examples." },
+        {
+          kind: "thinking",
+          text: "Score is in. Naming and junk drag it down; pick real paths as examples.",
+        },
         {
           kind: "text",
           delayMs: 45,
@@ -498,33 +636,70 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
     if (call?.name === "propose_changes") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't build that plan: ${p.error}` : "plan's up." }];
+      return [
+        {
+          kind: "text",
+          delayMs: 40,
+          text: p.error ? `couldn't build that plan: ${p.error}` : "plan's up.",
+        },
+      ];
     }
 
     if (call?.name === "propose_rule") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't set that rule: ${p.error}` : "rule's up. approve it and it runs now, then every week." }];
+      return [
+        {
+          kind: "text",
+          delayMs: 40,
+          text: p.error
+            ? `couldn't set that rule: ${p.error}`
+            : "rule's up. approve it and it runs now, then every week.",
+        },
+      ];
     }
 
     if (call?.name === "ask_user") return [{ kind: "text", delayMs: 40, text: "your call." }];
 
-    if (call?.name === "draft_feedback") return [{ kind: "text", delayMs: 40, text: "drafted. review it and send." }];
+    if (call?.name === "draft_feedback")
+      return [{ kind: "text", delayMs: 40, text: "drafted. review it and send." }];
 
-    if (call?.name === "media_info") return [{ kind: "text", delayMs: 40, text: "hevc 1080p in matroska, 5.1 eac3. browsers won't play hevc." }];
+    if (call?.name === "media_info")
+      return [
+        {
+          kind: "text",
+          delayMs: 40,
+          text: "hevc 1080p in matroska, 5.1 eac3. browsers won't play hevc.",
+        },
+      ];
 
-    if (call?.name === "make_download_links") return [{ kind: "text", delayMs: 40, text: "the links are in the card above." }];
+    if (call?.name === "make_download_links")
+      return [{ kind: "text", delayMs: 40, text: "the links are in the card above." }];
 
     if (call?.name === "propose_translation") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't plan that: ${p.error}` : "plan's up." }];
+      return [
+        {
+          kind: "text",
+          delayMs: 40,
+          text: p.error ? `couldn't plan that: ${p.error}` : "plan's up.",
+        },
+      ];
     }
 
     if (call?.name === "plan_subtitles") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `nothing to fix: ${p.error}` : `plan's up. ${p.skipped ?? 0} subtitles i couldn't place stay where they are.` }];
+      return [
+        {
+          kind: "text",
+          delayMs: 40,
+          text: p.error
+            ? `nothing to fix: ${p.error}`
+            : `plan's up. ${p.skipped ?? 0} subtitles i couldn't place stay where they are.`,
+        },
+      ];
     }
 
     if (call?.name === "plan_free_space") {
@@ -545,44 +720,86 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
     if (call?.name === "plan_layout" || call?.name === "plan_media_renames") {
       const p = decodePlanResult(raw);
 
-      return [{ kind: "text", delayMs: 40, text: p.error ? `couldn't lay it out: ${p.error}` : `plan's up. ${p.skipped ?? 0} files i couldn't name stay where they are.` }];
+      return [
+        {
+          kind: "text",
+          delayMs: 40,
+          text: p.error
+            ? `couldn't lay it out: ${p.error}`
+            : `plan's up. ${p.skipped ?? 0} files i couldn't name stay where they are.`,
+        },
+      ];
     }
 
     const r = decodeListing(raw);
 
-    if (call?.name === "search_files" && r.total === 0) return [{ kind: "text", delayMs: 40, text: "0" }];
+    if (call?.name === "search_files" && r.total === 0)
+      return [{ kind: "text", delayMs: 40, text: "0" }];
 
     const lines = (r.items ?? []).slice(0, 5).map((i) => `- \`${i.path ?? i.name}\` (${i.size})`);
 
-    return [{ kind: "text", delayMs: 40, text: [`${r.total ?? r.count} found, the biggest first; each one opens on put.io from its link.`, "", ...lines].join("\n") }];
+    return [
+      {
+        kind: "text",
+        delayMs: 40,
+        text: [
+          `${r.total ?? r.count} found, the biggest first; each one opens on put.io from its link.`,
+          "",
+          ...lines,
+        ].join("\n"),
+      },
+    ];
   }
 
   const ask = textOf(last).toLowerCase();
   const probe = ask.match(/pt-check-[a-f0-9-]{36}\.txt/)?.[0];
 
-  if (probe) return [{ kind: "tool", name: "search_files", input: { query: probe, mime: "", category: "any", limit: 1, offset: 0 } }];
+  if (probe)
+    return [
+      {
+        kind: "tool",
+        name: "search_files",
+        input: { query: probe, mime: "", category: "any", limit: 1, offset: 0 },
+      },
+    ];
 
-  if (ask.includes("rename my whole library")) return [{ kind: "tool", name: "plan_media_renames", input: { within: "", media: "both" } }];
+  if (ask.includes("rename my whole library"))
+    return [{ kind: "tool", name: "plan_media_renames", input: { within: "", media: "both" } }];
 
   if (/feedback|report a bug/.test(ask)) {
     return [
       {
         kind: "tool",
         name: "draft_feedback",
-        input: { kind: "bug", text: "undo after a cleanup said the library changed since the plan, and nothing was undone. expected the renames and trash to be reversed." },
+        input: {
+          kind: "bug",
+          text: "undo after a cleanup said the library changed since the plan, and nothing was undone. expected the renames and trash to be reversed.",
+        },
       },
     ];
   }
 
   if (/audit|scan/.test(ask)) {
     return [
-      { kind: "thinking", text: "No fresh snapshot for this folder. Scan first, then answer from the numbers." },
+      {
+        kind: "thinking",
+        text: "No fresh snapshot for this folder. Scan first, then answer from the numbers.",
+      },
       { kind: "tool", name: "scan_library", input: {} },
     ];
   }
 
   if (/translate|turkish/.test(ask)) {
-    return [{ kind: "tool", name: "propose_translation", input: { paths: ["/Movies/Haze (1983)/Haze (1983).mkv", "/Movies/Alvex (1987)/Alvex (1987).mkv"], language: "tur" } }];
+    return [
+      {
+        kind: "tool",
+        name: "propose_translation",
+        input: {
+          paths: ["/Movies/Haze (1983)/Haze (1983).mkv", "/Movies/Alvex (1987)/Alvex (1987).mkv"],
+          language: "tur",
+        },
+      },
+    ];
   }
 
   if (/subtitle|subs\b/.test(ask)) {
@@ -594,7 +811,14 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
       {
         kind: "tool",
         name: "propose_rule",
-        input: { title: "trash old films", within: ["/Movies"], openedDaysAgo: 30, protect: ["/Movies/Pallisters (2015)"], cap: 20, every: "week" },
+        input: {
+          title: "trash old films",
+          within: ["/Movies"],
+          openedDaysAgo: 30,
+          protect: ["/Movies/Pallisters (2015)"],
+          cap: 20,
+          every: "week",
+        },
       },
     ];
   }
@@ -604,7 +828,10 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
     const dir = (t: string, year: number) => `/Downloads/${t}.${year}.1080p.BluRay.x264-RIPGROVE`;
 
     return [
-      { kind: "thinking", text: "Junk out, release names cleaned, wrapper folders moved under Movies." },
+      {
+        kind: "thinking",
+        text: "Junk out, release names cleaned, wrapper folders moved under Movies.",
+      },
       {
         kind: "tool",
         name: "propose_changes",
@@ -616,8 +843,16 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
               { op: "trash", path: `${dir(t, year)}/${t}.${year}.nfo`, to: null },
               { op: "trash", path: `${dir(t, year)}/${t.toLowerCase()}-sample.mkv`, to: null },
             ]),
-            ...releases.map(({ t, year }) => ({ op: "rename", path: `${dir(t, year)}/${t}.${year}.1080p.BluRay.x264-RIPGROVE.mkv`, to: `${t} (${year}).mkv` })),
-            ...releases.map(({ t, year }) => ({ op: "move", path: dir(t, year), to: `/Movies/${t} (${year}) [release]` })),
+            ...releases.map(({ t, year }) => ({
+              op: "rename",
+              path: `${dir(t, year)}/${t}.${year}.1080p.BluRay.x264-RIPGROVE.mkv`,
+              to: `${t} (${year}).mkv`,
+            })),
+            ...releases.map(({ t, year }) => ({
+              op: "move",
+              path: dir(t, year),
+              to: `/Movies/${t} (${year}) [release]`,
+            })),
           ],
         },
       },
@@ -646,7 +881,13 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
   }
 
   if (/plex|jellyfin|infuse|kodi|layout/.test(ask)) {
-    return [{ kind: "tool", name: "plan_layout", input: { movies: "/Movies", shows: "/Series", within: "" } }];
+    return [
+      {
+        kind: "tool",
+        name: "plan_layout",
+        input: { movies: "/Movies", shows: "/Series", within: "" },
+      },
+    ];
   }
 
   if (/download|link/.test(ask)) {
@@ -654,23 +895,41 @@ const plan = (messages: ReadonlyArray<Message>): Array<Step> => {
       {
         kind: "tool",
         name: "make_download_links",
-        input: { paths: ["/Haze.1995.2160p.WEB-DL.mkv", "/Movies/Pallisters (2015)/Pallisters (2015).mkv", "/Movies/Sicaron (2011)/Sicaron (2011).mkv"] },
+        input: {
+          paths: [
+            "/Haze.1995.2160p.WEB-DL.mkv",
+            "/Movies/Pallisters (2015)/Pallisters (2015).mkv",
+            "/Movies/Sicaron (2011)/Sicaron (2011).mkv",
+          ],
+        },
       },
     ];
   }
 
   if (/media info|codec|mime/.test(ask)) {
-    return [{ kind: "tool", name: "media_info", input: { paths: ["/Haze.1995.2160p.WEB-DL.mkv"] } }];
+    return [
+      { kind: "tool", name: "media_info", input: { paths: ["/Haze.1995.2160p.WEB-DL.mkv"] } },
+    ];
   }
 
   if (/largest|biggest/.test(ask)) {
-    return [{ kind: "tool", name: "search_files", input: { query: "", mime: "", category: "large", limit: 3, offset: 0 } }];
+    return [
+      {
+        kind: "tool",
+        name: "search_files",
+        input: { query: "", mime: "", category: "large", limit: 3, offset: 0 },
+      },
+    ];
   }
 
   if (/junk/.test(ask)) {
     return [
       { kind: "thinking", text: "Search the snapshot for junk." },
-      { kind: "tool", name: "search_files", input: { query: "", mime: "", category: "junk", limit: 5, offset: 0 } },
+      {
+        kind: "tool",
+        name: "search_files",
+        input: { query: "", mime: "", category: "junk", limit: 5, offset: 0 },
+      },
     ];
   }
 
@@ -704,13 +963,39 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
   if (problems.length > 0) {
     log(`REJECTED messages request: ${problems.join("; ")}`);
 
-    return json(res, 400, { type: "error", error: { type: "invalid_request_error", message: problems.join("; ") } });
+    return json(res, 400, {
+      type: "error",
+      error: { type: "invalid_request_error", message: problems.join("; ") },
+    });
   }
 
-  const lines = Predicate.isString(body.system) && body.system.startsWith("Translate English") ? decodeTranslateInput(textOf(body.messages.at(-1))).sentences : null;
-  const verdict = Predicate.isString(body.system) && body.system.startsWith("Subtitle sites") ? [{ kind: "text" as const, text: JSON.stringify({ matches: true }), delayMs: 5 }] : null;
-  const steps: Array<Step> = verdict ?? (lines !== null ? [{ kind: "text", text: JSON.stringify({ sentences: lines.map((s) => ({ id: s.id, english: s.text, text: `[tr] ${s.text}` })) }), delayMs: 5 }] : plan(body.messages));
-  log(`messages model=${body.model} turns=${body.messages.length} → ${steps.map((s) => s.kind).join(",")}`);
+  const lines =
+    Predicate.isString(body.system) && body.system.startsWith("Translate English")
+      ? decodeTranslateInput(textOf(body.messages.at(-1))).sentences
+      : null;
+
+  const verdict =
+    Predicate.isString(body.system) && body.system.startsWith("Subtitle sites")
+      ? [{ kind: "text" as const, text: JSON.stringify({ matches: true }), delayMs: 5 }]
+      : null;
+
+  const steps: Array<Step> =
+    verdict ??
+    (lines !== null
+      ? [
+          {
+            kind: "text",
+            text: JSON.stringify({
+              sentences: lines.map((s) => ({ id: s.id, english: s.text, text: `[tr] ${s.text}` })),
+            }),
+            delayMs: 5,
+          },
+        ]
+      : plan(body.messages));
+
+  log(
+    `messages model=${body.model} turns=${body.messages.length} → ${steps.map((s) => s.kind).join(",")}`,
+  );
   let closed = false;
   res.on("close", () => {
     if (!res.writableFinished) {
@@ -728,7 +1013,11 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
   if (textOf(body.messages.at(-1)).includes("late receipt")) delayed.set(id, 6);
   generations.set(id, false);
   res.on("close", () => generations.set(id, true));
-  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-generation-id": id });
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    "x-generation-id": id,
+  });
   send({
     type: "message_start",
     message: {
@@ -739,7 +1028,12 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
       content: [],
       stop_reason: null,
       stop_sequence: null,
-      usage: { input_tokens: 2400, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 1800 },
+      usage: {
+        input_tokens: 2400,
+        output_tokens: 1,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 1800,
+      },
     },
   });
   let stop = "end_turn";
@@ -748,18 +1042,43 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
     if (closed) return;
 
     if (step.kind === "thinking") {
-      send({ type: "content_block_start", index, content_block: { type: "thinking", thinking: "", signature: "" } });
+      send({
+        type: "content_block_start",
+        index,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      });
 
       for (const word of step.text.split(/(?<= )/)) {
         await sleep(70);
-        send({ type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: word } });
+        send({
+          type: "content_block_delta",
+          index,
+          delta: { type: "thinking_delta", thinking: word },
+        });
       }
 
-      send({ type: "content_block_delta", index, delta: { type: "signature_delta", signature: "ZmFrZS1zaWc=" } });
+      send({
+        type: "content_block_delta",
+        index,
+        delta: { type: "signature_delta", signature: "ZmFrZS1zaWc=" },
+      });
     } else if (step.kind === "tool") {
       stop = "tool_use";
-      send({ type: "content_block_start", index, content_block: { type: "tool_use", id: `toolu_fake_${RESTART_NONCE}_${messageCount}`, name: step.name, input: {} } });
-      send({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(step.input) } });
+      send({
+        type: "content_block_start",
+        index,
+        content_block: {
+          type: "tool_use",
+          id: `toolu_fake_${RESTART_NONCE}_${messageCount}`,
+          name: step.name,
+          input: {},
+        },
+      });
+      send({
+        type: "content_block_delta",
+        index,
+        delta: { type: "input_json_delta", partial_json: JSON.stringify(step.input) },
+      });
     } else {
       send({ type: "content_block_start", index, content_block: { type: "text", text: "" } });
 
@@ -772,12 +1091,17 @@ const anthropic = async (req: IncomingMessage, res: ServerResponse) => {
     send({ type: "content_block_stop", index });
   }
 
-  send({ type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 420 } });
+  send({
+    type: "message_delta",
+    delta: { stop_reason: stop, stop_sequence: null },
+    usage: { output_tokens: 420 },
+  });
   send({ type: "message_stop" });
   res.end();
 };
 
-const portOf = (address: AddressInfo | string | null) => (address === null || Predicate.isString(address) ? 0 : address.port);
+const portOf = (address: AddressInfo | string | null) =>
+  address === null || Predicate.isString(address) ? 0 : address.port;
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", upstream);
@@ -798,10 +1122,22 @@ const server = createServer((req, res) => {
       delayed.delete(id);
     }
 
-    return json(res, 200, { data: { id, is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: generations.get(id) ? "stop" : null } });
+    return json(res, 200, {
+      data: {
+        id,
+        is_byok: true,
+        upstream_inference_cost: 0.002,
+        total_cost: 0,
+        cancelled: false,
+        finish_reason: generations.get(id) ? "stop" : null,
+      },
+    });
   }
 
-  const handle = url.pathname.startsWith("/v1/messages") ? anthropic(req, res) : putio(req, res, url);
+  const handle = url.pathname.startsWith("/v1/messages")
+    ? anthropic(req, res)
+    : putio(req, res, url);
+
   handle.catch((cause: unknown) => {
     log(`handler failed: ${cause instanceof Error ? cause.message : String(cause)}`);
 
@@ -827,10 +1163,14 @@ server.listen(0, "localhost", () => {
     ].join("\n"),
   );
 
-  const child = spawn("pnpm", ["exec", "alchemy", "dev", "--stage", "fake", "--env-file", ".alchemy/fake.env"], {
-    stdio: "inherit",
-    env: { ...process.env, DO_NOT_TRACK: "1" },
-  });
+  const child = spawn(
+    "pnpm",
+    ["exec", "alchemy", "dev", "--stage", "fake", "--env-file", ".alchemy/fake.env"],
+    {
+      stdio: "inherit",
+      env: { ...process.env, DO_NOT_TRACK: "1" },
+    },
+  );
 
   child.on("exit", (code) => process.exit(code ?? 0));
 

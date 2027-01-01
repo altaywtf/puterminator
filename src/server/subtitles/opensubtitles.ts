@@ -12,9 +12,17 @@ export type OpenSubtitlesCredentials = {
   readonly password: Redacted.Redacted<string>;
 };
 
-export type Release = { readonly title: string; readonly season: number; readonly episode: number } | { readonly title: string; readonly year: number };
+export type Release =
+  | { readonly title: string; readonly season: number; readonly episode: number }
+  | { readonly title: string; readonly year: number };
 
-export type Candidate = { readonly fileId: number; readonly release: string; readonly hearingImpaired: boolean; readonly downloads: number; readonly imdbId: string | null };
+export type Candidate = {
+  readonly fileId: number;
+  readonly release: string;
+  readonly hearingImpaired: boolean;
+  readonly downloads: number;
+  readonly imdbId: string | null;
+};
 
 export type OpenSubtitles = {
   readonly search: (release: Release) => Effect.Effect<ReadonlyArray<Candidate>, PutioFailed>;
@@ -29,7 +37,11 @@ const words = (text: string): ReadonlyArray<string> =>
     .replaceAll(/['’]/g, "")
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
-const titleOf = (raw: string) => raw.replaceAll(/[._]+/g, " ").replace(/[\s([-]+$/, "").trim();
+const titleOf = (raw: string) =>
+  raw
+    .replaceAll(/[._]+/g, " ")
+    .replace(/[\s([-]+$/, "")
+    .trim();
 
 const showOf = (raw: string) => {
   const title = titleOf(raw);
@@ -40,12 +52,17 @@ const showOf = (raw: string) => {
 
 export const parseRelease = (fileName: string): Release | null => {
   const stem = fileName.replace(/\.[^.]+$/, "");
-  const episode = stem.match(/^(.+?)[\s._-]+s(\d{1,2})[\s._-]?e(\d{1,3})(?!\d)/i) ?? stem.match(/^(.+?)[\s._-]+(\d{1,2})x(\d{2,3})(?!\d)/i);
 
-  if (episode?.[1] && episode[2] && episode[3] && showOf(episode[1])) return { title: showOf(episode[1]), season: Number(episode[2]), episode: Number(episode[3]) };
+  const episode =
+    stem.match(/^(.+?)[\s._-]+s(\d{1,2})[\s._-]?e(\d{1,3})(?!\d)/i) ??
+    stem.match(/^(.+?)[\s._-]+(\d{1,2})x(\d{2,3})(?!\d)/i);
+
+  if (episode?.[1] && episode[2] && episode[3] && showOf(episode[1]))
+    return { title: showOf(episode[1]), season: Number(episode[2]), episode: Number(episode[3]) };
   const movie = stem.match(/^(.+)[\s._([-]+((?:19|20)\d{2})(?!\d)/);
 
-  if (movie?.[1] && movie[2] && titleOf(movie[1])) return { title: titleOf(movie[1]), year: Number(movie[2]) };
+  if (movie?.[1] && movie[2] && titleOf(movie[1]))
+    return { title: titleOf(movie[1]), year: Number(movie[2]) };
 
   return null;
 };
@@ -70,13 +87,41 @@ const Attributes = Schema.Struct({
   foreign_parts_only: Schema.optional(Schema.NullOr(Schema.Boolean)),
   download_count: Schema.optional(Schema.NullOr(Schema.Finite)),
   feature_details: Schema.optional(Schema.NullOr(Feature)),
-  files: Schema.Array(Schema.Struct({ file_id: Schema.Finite, file_name: Schema.optional(Schema.NullOr(Schema.String)) })),
+  files: Schema.Array(
+    Schema.Struct({
+      file_id: Schema.Finite,
+      file_name: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
 });
 
-const decodeSearch = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ total_pages: Schema.optional(Schema.NullOr(Schema.Finite)), data: Schema.Array(Schema.Struct({ attributes: Attributes })) })));
-const decodeLogin = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ token: Schema.String, base_url: Schema.optional(Schema.NullOr(Schema.String)) })));
-const decodeLink = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ link: Schema.String })));
-const decodeQuota = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ reset_time: Schema.optional(Schema.NullOr(Schema.String)) })));
+const decodeSearch = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      total_pages: Schema.optional(Schema.NullOr(Schema.Finite)),
+      data: Schema.Array(Schema.Struct({ attributes: Attributes })),
+    }),
+  ),
+);
+
+const decodeLogin = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      token: Schema.String,
+      base_url: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+
+const decodeLink = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ link: Schema.String })),
+);
+
+const decodeQuota = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ reset_time: Schema.optional(Schema.NullOr(Schema.String)) }),
+  ),
+);
 
 const sameTitle = (ours: string, theirs: string | null | undefined) => {
   const a = words(ours).join("");
@@ -89,12 +134,21 @@ const isFor = (release: Release, feature: typeof Feature.Type | null | undefined
   if (!feature) return false;
 
   if ("season" in release) {
-    const named = sameTitle(release.title, feature.parent_title) || sameTitle(release.title.replace(/\s+(?:19|20)\d{2}$/, ""), feature.parent_title);
+    const named =
+      sameTitle(release.title, feature.parent_title) ||
+      sameTitle(release.title.replace(/\s+(?:19|20)\d{2}$/, ""), feature.parent_title);
 
-    return feature.season_number === release.season && feature.episode_number === release.episode && named;
+    return (
+      feature.season_number === release.season &&
+      feature.episode_number === release.episode &&
+      named
+    );
   }
 
-  return sameTitle(release.title, feature.title) && (feature.year == null || Math.abs(feature.year - release.year) <= 1);
+  return (
+    sameTitle(release.title, feature.title) &&
+    (feature.year == null || Math.abs(feature.year - release.year) <= 1)
+  );
 };
 
 const searchParams = (release: Release, page: number) =>
@@ -117,12 +171,37 @@ const searchParams = (release: Release, page: number) =>
     ].toSorted(([a = ""], [b = ""]) => a.localeCompare(b)),
   );
 
-const SOURCES: ReadonlyArray<ReadonlyArray<string>> = [["web", "webdl", "webrip"], ["bluray", "bdrip", "brrip"], ["hdtv"], ["dvdrip", "dvd"]];
-const SERVICES = new Set(["amzn", "nf", "hulu", "dsnp", "hmax", "atvp", "pcok", "pmtp", "itunes", "bbc", "iplayer"]);
+const SOURCES: ReadonlyArray<ReadonlyArray<string>> = [
+  ["web", "webdl", "webrip"],
+  ["bluray", "bdrip", "brrip"],
+  ["hdtv"],
+  ["dvdrip", "dvd"],
+];
+
+const SERVICES = new Set([
+  "amzn",
+  "nf",
+  "hulu",
+  "dsnp",
+  "hmax",
+  "atvp",
+  "pcok",
+  "pmtp",
+  "itunes",
+  "bbc",
+  "iplayer",
+]);
+
 const RESOLUTIONS = new Set(["2160p", "1080p", "720p", "480p"]);
 
-const sourceOf = (tokens: ReadonlyArray<string>) => SOURCES.findIndex((s) => tokens.some((t) => s.includes(t)));
-const groupOf = (name: string) => name.replace(/\.[a-z0-9]{2,4}$/i, "").match(/-([a-z0-9]+)(?:\[[^\]]*\])?$/i)?.[1]?.toLowerCase() ?? null;
+const sourceOf = (tokens: ReadonlyArray<string>) =>
+  SOURCES.findIndex((s) => tokens.some((t) => s.includes(t)));
+
+const groupOf = (name: string) =>
+  name
+    .replace(/\.[a-z0-9]{2,4}$/i, "")
+    .match(/-([a-z0-9]+)(?:\[[^\]]*\])?$/i)?.[1]
+    ?.toLowerCase() ?? null;
 
 const affinity = (videoName: string, release: string) => {
   const ours = words(videoName.replaceAll(/web[.\s-]?dl/gi, "webdl"));
@@ -151,48 +230,81 @@ export const rankCandidates = (videoName: string, candidates: ReadonlyArray<Cand
 
 const failed = (message: string) => new PutioFailed({ message, refused: true });
 
-export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchImpl: typeof fetch): OpenSubtitles => {
+export const makeOpenSubtitles = (
+  credentials: OpenSubtitlesCredentials,
+  fetchImpl: typeof fetch,
+): OpenSubtitles => {
   let session: { token: string; base: string; until: number } | null = null;
   const signingIn = Semaphore.makeUnsafe(1);
 
-  const call = (url: string, init: Omit<RequestInit, "headers"> & { readonly headers?: Readonly<Record<string, string>> }) =>
+  const call = (
+    url: string,
+    init: Omit<RequestInit, "headers"> & { readonly headers?: Readonly<Record<string, string>> },
+  ) =>
     Effect.tryPromise({
       try: async (signal) => {
-        const res = await fetchImpl(url, { ...init, signal, headers: { "Api-Key": Redacted.value(credentials.apiKey), "User-Agent": USER_AGENT, Accept: "application/json", ...init.headers } });
+        const res = await fetchImpl(url, {
+          ...init,
+          signal,
+          headers: {
+            "Api-Key": Redacted.value(credentials.apiKey),
+            "User-Agent": USER_AGENT,
+            Accept: "application/json",
+            ...init.headers,
+          },
+        });
 
         return { status: res.status, body: await res.text() };
       },
-      catch: (e) => failed(`OpenSubtitles didn’t answer: ${e instanceof Error ? e.message : String(e)}`),
+      catch: (e) =>
+        failed(`OpenSubtitles didn’t answer: ${e instanceof Error ? e.message : String(e)}`),
     });
 
-  const login = signingIn.withPermit(Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
+  const login = signingIn.withPermit(
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
 
-    if (session !== null && session.until > now) return session;
+      if (session !== null && session.until > now) return session;
 
-    const res = yield* call(`${OPENSUBTITLES_API}/api/v1/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: credentials.username, password: Redacted.value(credentials.password) }),
-    });
+      const res = yield* call(`${OPENSUBTITLES_API}/api/v1/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: credentials.username,
+          password: Redacted.value(credentials.password),
+        }),
+      });
 
-    const body = decodeLogin(res.body);
+      const body = decodeLogin(res.body);
 
-    if (res.status !== 200 || Option.isNone(body)) return yield* failed(`OpenSubtitles sign-in failed (${res.status})`);
-    session = { token: body.value.token, base: body.value.base_url ? `https://${body.value.base_url.replace(/^https?:\/\//, "")}` : OPENSUBTITLES_API, until: now + TOKEN_TTL_MS };
+      if (res.status !== 200 || Option.isNone(body))
+        return yield* failed(`OpenSubtitles sign-in failed (${res.status})`);
+      session = {
+        token: body.value.token,
+        base: body.value.base_url
+          ? `https://${body.value.base_url.replace(/^https?:\/\//, "")}`
+          : OPENSUBTITLES_API,
+        until: now + TOKEN_TTL_MS,
+      };
 
-    return session;
-  }));
+      return session;
+    }),
+  );
 
   const search = (release: Release) =>
     Effect.gen(function* () {
       const found: Array<typeof Attributes.Type> = [];
 
       for (let page = 1, pages = 1; page <= Math.min(pages, MAX_PAGES); page++) {
-        const res = yield* call(`${OPENSUBTITLES_API}/api/v1/subtitles?${searchParams(release, page).toString()}`, { method: "GET" });
+        const res = yield* call(
+          `${OPENSUBTITLES_API}/api/v1/subtitles?${searchParams(release, page).toString()}`,
+          { method: "GET" },
+        );
+
         const body = decodeSearch(res.body);
 
-        if (res.status !== 200 || Option.isNone(body)) return yield* failed(`OpenSubtitles search failed (${res.status})`);
+        if (res.status !== 200 || Option.isNone(body))
+          return yield* failed(`OpenSubtitles search failed (${res.status})`);
         found.push(...body.value.data.map((d) => d.attributes));
         pages = body.value.total_pages ?? 1;
       }
@@ -200,9 +312,24 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
       return found.flatMap((a): Array<Candidate> => {
         const only = a.files.length === 1 ? a.files[0] : undefined;
 
-        if (only === undefined || a.ai_translated || a.machine_translated || a.foreign_parts_only || !isFor(release, a.feature_details)) return [];
+        if (
+          only === undefined ||
+          a.ai_translated ||
+          a.machine_translated ||
+          a.foreign_parts_only ||
+          !isFor(release, a.feature_details)
+        )
+          return [];
 
-        return [{ fileId: only.file_id, release: a.release ?? only.file_name ?? "", hearingImpaired: a.hearing_impaired ?? false, downloads: a.download_count ?? 0, imdbId: imdbOf(a.feature_details?.parent_imdb_id ?? a.feature_details?.imdb_id) }];
+        return [
+          {
+            fileId: only.file_id,
+            release: a.release ?? only.file_name ?? "",
+            hearingImpaired: a.hearing_impaired ?? false,
+            downloads: a.download_count ?? 0,
+            imdbId: imdbOf(a.feature_details?.parent_imdb_id ?? a.feature_details?.imdb_id),
+          },
+        ];
       });
     });
 
@@ -221,20 +348,27 @@ export const makeOpenSubtitles = (credentials: OpenSubtitlesCredentials, fetchIm
       if (res.status === 406) {
         const reset = Option.flatMapNullishOr(decodeQuota(res.body), (q) => q.reset_time);
 
-        return yield* failed(`OpenSubtitles’ daily download limit is used up${Option.isSome(reset) ? `; it resets in ${reset.value}` : ""}`);
+        return yield* failed(
+          `OpenSubtitles’ daily download limit is used up${Option.isSome(reset) ? `; it resets in ${reset.value}` : ""}`,
+        );
       }
 
       const link = decodeLink(res.body);
 
-      if (res.status !== 200 || Option.isNone(link)) return yield* failed(`OpenSubtitles download failed (${res.status})`);
+      if (res.status !== 200 || Option.isNone(link))
+        return yield* failed(`OpenSubtitles download failed (${res.status})`);
 
       const file = yield* Effect.tryPromise({
         try: async (signal) => {
-          const got = await fetchImpl(link.value.link, { signal, headers: { "User-Agent": USER_AGENT } });
+          const got = await fetchImpl(link.value.link, {
+            signal,
+            headers: { "User-Agent": USER_AGENT },
+          });
 
           return { ok: got.ok, status: got.status, text: await got.text() };
         },
-        catch: (e) => failed(`OpenSubtitles download failed: ${e instanceof Error ? e.message : String(e)}`),
+        catch: (e) =>
+          failed(`OpenSubtitles download failed: ${e instanceof Error ? e.message : String(e)}`),
       });
 
       if (!file.ok) return yield* failed(`OpenSubtitles download failed (${file.status})`);

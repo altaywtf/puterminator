@@ -13,11 +13,17 @@ type FakeSubtitle = {
   readonly downloads?: number;
 };
 
-export type FakeOpenSubtitlesOptions = { readonly subtitles: ReadonlyArray<FakeSubtitle>; readonly quota?: number };
+export type FakeOpenSubtitlesOptions = {
+  readonly subtitles: ReadonlyArray<FakeSubtitle>;
+  readonly quota?: number;
+};
 
-const decodeDownload = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ file_id: Schema.Finite })));
+const decodeDownload = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ file_id: Schema.Finite })),
+);
 
-const json = (status: number, body: Json) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const json = (status: number, body: Json) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 export const makeFakeOpenSubtitles = (opts: FakeOpenSubtitlesOptions) => {
   const searches: Array<URLSearchParams> = [];
@@ -32,7 +38,11 @@ export const makeFakeOpenSubtitles = (opts: FakeOpenSubtitlesOptions) => {
     if (url.pathname === "/api/v1/login") {
       logins += 1;
 
-      return json(200, { token: "os-token", base_url: "api.opensubtitles.com", user: { allowed_downloads: 20 } });
+      return json(200, {
+        token: "os-token",
+        base_url: "api.opensubtitles.com",
+        user: { allowed_downloads: 20 },
+      });
     }
 
     if (url.pathname === "/api/v1/subtitles") {
@@ -40,7 +50,12 @@ export const makeFakeOpenSubtitles = (opts: FakeOpenSubtitlesOptions) => {
       const query = url.searchParams.get("query") ?? "";
       const season = Number(url.searchParams.get("season_number") ?? Number.NaN);
       const episode = Number(url.searchParams.get("episode_number") ?? Number.NaN);
-      const hits = opts.subtitles.filter((s) => s.title.toLowerCase().includes(query) && (s.season === undefined || (s.season === season && s.episode === episode)));
+
+      const hits = opts.subtitles.filter(
+        (s) =>
+          s.title.toLowerCase().includes(query) &&
+          (s.season === undefined || (s.season === season && s.episode === episode)),
+      );
 
       return json(200, {
         total_count: hits.length,
@@ -54,7 +69,12 @@ export const makeFakeOpenSubtitles = (opts: FakeOpenSubtitlesOptions) => {
             feature_details:
               s.season === undefined
                 ? { feature_type: "Movie", title: s.title, year: s.year ?? null }
-                : { feature_type: "Episode", parent_title: s.title, season_number: s.season, episode_number: s.episode ?? null },
+                : {
+                    feature_type: "Episode",
+                    parent_title: s.title,
+                    season_number: s.season,
+                    episode_number: s.episode ?? null,
+                  },
             files: [{ file_id: s.fileId, file_name: `${s.release}.srt` }],
           },
         })),
@@ -62,7 +82,8 @@ export const makeFakeOpenSubtitles = (opts: FakeOpenSubtitlesOptions) => {
     }
 
     if (url.pathname === "/api/v1/download") {
-      if (request.headers.get("authorization") !== "Bearer os-token") return json(401, { message: "token required" });
+      if (request.headers.get("authorization") !== "Bearer os-token")
+        return json(401, { message: "token required" });
 
       if (left <= 0) return json(406, { message: "quota", reset_time: "11 hours and 4 minutes" });
 
@@ -77,7 +98,9 @@ export const makeFakeOpenSubtitles = (opts: FakeOpenSubtitlesOptions) => {
     const file = url.pathname.match(/^\/file\/(\d+)$/);
     const found = file ? opts.subtitles.find((s) => s.fileId === Number(file[1])) : undefined;
 
-    return found ? new Response(found.srt, { status: 200 }) : new Response("not found", { status: 404 });
+    return found
+      ? new Response(found.srt, { status: 200 })
+      : new Response("not found", { status: 404 });
   };
 
   return {

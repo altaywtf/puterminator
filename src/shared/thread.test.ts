@@ -20,21 +20,46 @@ const call: MessageParam = {
 
 const result = (is_error: boolean): MessageParam => ({
   role: "user",
-  content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: '{"score":71}' }], is_error }],
+  content: [
+    {
+      type: "tool_result",
+      tool_use_id: "t1",
+      content: [{ type: "text", text: '{"score":71}' }],
+      is_error,
+    },
+  ],
 });
 
 const answer: MessageParam = { role: "assistant", content: [{ type: "text", text: "Score 71." }] };
 
 describe("toTurns", () => {
   it("keeps a tool call's usable arguments when one value isn't valid JSON", () => {
-    const odd: MessageParam = { role: "assistant", content: [{ type: "tool_use", id: "t9", name: "list_folder", input: { path: "/Movies", extra: Number.POSITIVE_INFINITY } }] };
-    const item = toTurns([ask, odd], null, false).flatMap((t) => t.items).find((i) => i.kind === "tool");
+    const odd: MessageParam = {
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "t9",
+          name: "list_folder",
+          input: { path: "/Movies", extra: Number.POSITIVE_INFINITY },
+        },
+      ],
+    };
+
+    const item = toTurns([ask, odd], null, false)
+      .flatMap((t) => t.items)
+      .find((i) => i.kind === "tool");
+
     expect(item?.kind === "tool" && item.input).toEqual({ path: "/Movies", extra: null });
   });
 
   it("shows the user's text, not the app's context block", () => {
     const [turn] = toTurns([ask], null, false);
-    expect(turn).toEqual({ key: "m0", role: "user", items: [{ kind: "user", key: "m0", text: "Audit my library" }] });
+    expect(turn).toEqual({
+      key: "m0",
+      role: "user",
+      items: [{ kind: "user", key: "m0", text: "Audit my library" }],
+    });
   });
 
   it("folds tool results into one assistant turn", () => {
@@ -42,7 +67,15 @@ describe("toTurns", () => {
     expect(turns.map((t) => t.role)).toEqual(["user", "assistant"]);
     expect(turns[1]!.items).toEqual([
       { kind: "thinking", key: "m1.0", text: "Scan first.", streaming: false },
-      { kind: "tool", key: "m1.1", id: "t1", name: "scan_library", input: {}, state: "done", output: '{"score":71}' },
+      {
+        kind: "tool",
+        key: "m1.1",
+        id: "t1",
+        name: "scan_library",
+        input: {},
+        state: "done",
+        output: '{"score":71}',
+      },
       { kind: "text", key: "m3.0", text: "Score 71." },
     ]);
   });
@@ -53,7 +86,10 @@ describe("toTurns", () => {
   });
 
   it("keeps a resultless tool running while busy and failed after", () => {
-    expect(toTurns([ask, call], null, true)[1]!.items[1]).toMatchObject({ state: "running", output: null });
+    expect(toTurns([ask, call], null, true)[1]!.items[1]).toMatchObject({
+      state: "running",
+      output: null,
+    });
     expect(toTurns([ask, call], null, false)[1]!.items[1]).toMatchObject({ state: "error" });
   });
 
@@ -69,11 +105,27 @@ describe("toTurns", () => {
 
   it("streams only the last thinking block of the partial", () => {
     const turns = toTurns([ask], [{ type: "thinking", thinking: "Hm" }], true);
-    expect(turns[1]!.items).toEqual([{ kind: "thinking", key: "live.0", text: "Hm", streaming: true }]);
+    expect(turns[1]!.items).toEqual([
+      { kind: "thinking", key: "live.0", text: "Hm", streaming: true },
+    ]);
   });
 
   it("drops empty text and blank thinking", () => {
-    const turns = toTurns([ask, { role: "assistant", content: [{ type: "text", text: "" }, { type: "thinking", thinking: "  " }] }], null, false);
+    const turns = toTurns(
+      [
+        ask,
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "" },
+            { type: "thinking", thinking: "  " },
+          ],
+        },
+      ],
+      null,
+      false,
+    );
+
     expect(turns[1]!.items).toEqual([]);
   });
 });

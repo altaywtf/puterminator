@@ -15,7 +15,9 @@ export default Alchemy.Stack(
     const devUpstream = yield* Config.option(Config.String("DEV_FAKE_UPSTREAM")).pipe(Effect.orDie);
 
     if ((yield* Alchemy.Stage) === "prod" && Option.isSome(devUpstream)) {
-      return yield* Effect.die("DEV_FAKE_UPSTREAM is set: it would send prod's put.io and Anthropic calls to a local fake");
+      return yield* Effect.die(
+        "DEV_FAKE_UPSTREAM is set: it would send prod's put.io and Anthropic calls to a local fake",
+      );
     }
 
     const worker = yield* Worker.pipe(Alchemy.AdoptPolicy.adopt(adoptLiveWorker));

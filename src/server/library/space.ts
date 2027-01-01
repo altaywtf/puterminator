@@ -25,7 +25,11 @@ const titleOf = (versions: ReadonlyArray<WalkedFile>) => {
   return name.replace(/\.[^.]+$/, "");
 };
 
-export function planFreeSpace(snapshot: ReadonlyArray<WalkedFile>, target: number, rootShow = ""): FreeSpace {
+export function planFreeSpace(
+  snapshot: ReadonlyArray<WalkedFile>,
+  target: number,
+  rootShow = "",
+): FreeSpace {
   const videos = snapshot.filter((f) => f.file_type === "VIDEO");
   const junkReason = junkFinder(snapshot);
   const isJunk = (f: WalkedFile) => junkReason(f) !== null;
@@ -35,7 +39,8 @@ export function planFreeSpace(snapshot: ReadonlyArray<WalkedFile>, target: numbe
   for (const group of duplicateGroups(videos, rootShow)) {
     const byContent = new Map<string, Array<WalkedFile>>();
 
-    for (const f of group.filter((v) => !isJunk(v))) byContent.set(contentOf(f), [...(byContent.get(contentOf(f)) ?? []), f]);
+    for (const f of group.filter((v) => !isJunk(v)))
+      byContent.set(contentOf(f), [...(byContent.get(contentOf(f)) ?? []), f]);
 
     const versions = [...byContent.values()].flatMap(([keep, ...rest]) => {
       if (!keep) return [];
@@ -48,7 +53,11 @@ export function planFreeSpace(snapshot: ReadonlyArray<WalkedFile>, target: numbe
   }
 
   const junk = snapshot.filter(isJunk);
-  const candidates = [...new Map([...copies.sort(bySize), ...junk.sort(bySize)].map((f) => [f.id, f])).values()];
+
+  const candidates = [
+    ...new Map([...copies.sort(bySize), ...junk.sort(bySize)].map((f) => [f.id, f])).values(),
+  ];
+
   const picked: Array<WalkedFile> = [];
   let freed = 0;
 
@@ -71,7 +80,11 @@ export function planFreeSpace(snapshot: ReadonlyArray<WalkedFile>, target: numbe
     .filter((f) => !f.first_accessed_at && !skip.has(f.id))
     .sort(bySize)
     .slice(0, MAX_HINTS)
-    .map((f) => ({ path: f.path, size: f.size, why: `never played, added ${f.created_at.slice(0, 10)}` }));
+    .map((f) => ({
+      path: f.path,
+      size: f.size,
+      why: `never played, added ${f.created_at.slice(0, 10)}`,
+    }));
 
   return {
     changes: picked.map((f) => ({ op: "trash" as const, path: f.path, to: null })),

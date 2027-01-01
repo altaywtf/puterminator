@@ -29,15 +29,27 @@ export const Audit = Schema.Struct({
     deepest: Schema.Finite,
     examples: Schema.Array(Schema.String),
   }),
-  junk: Schema.Struct({ count: Schema.Finite, bytes: Schema.Finite, examples: Schema.Array(Finding) }),
+  junk: Schema.Struct({
+    count: Schema.Finite,
+    bytes: Schema.Finite,
+    examples: Schema.Array(Finding),
+  }),
   duplicates: Schema.Struct({
     groups: Schema.Finite,
     wastedBytes: Schema.Finite,
     examples: Schema.Array(
-      Schema.Struct({ keep: Schema.String, drop: Schema.Array(Schema.String), size: Schema.Finite }),
+      Schema.Struct({
+        keep: Schema.String,
+        drop: Schema.Array(Schema.String),
+        size: Schema.Finite,
+      }),
     ),
   }),
-  neverPlayed: Schema.Struct({ count: Schema.Finite, bytes: Schema.Finite, examples: Schema.Array(Finding) }),
+  neverPlayed: Schema.Struct({
+    count: Schema.Finite,
+    bytes: Schema.Finite,
+    examples: Schema.Array(Finding),
+  }),
 });
 
 export type Audit = typeof Audit.Type;

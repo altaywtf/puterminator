@@ -13,9 +13,13 @@ export type AgentUpdate = Data.TaggedEnum<{
 
 export const AgentUpdate = Data.taggedEnum<AgentUpdate>();
 
-export class NotConnected extends Schema.TaggedError<NotConnected, { readonly brand: unique symbol }>()("NotConnected", {}) {}
+export class NotConnected extends Schema.TaggedError<
+  NotConnected,
+  { readonly brand: unique symbol }
+>()("NotConnected", {}) {}
 
-const backoff = (attempts: number) => Duration.millis(Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, attempts - 1)));
+const backoff = (attempts: number) =>
+  Duration.millis(Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, attempts - 1)));
 
 const agentUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/agent`;
 
@@ -41,7 +45,8 @@ const session = (live: Live) =>
         const onFrame = (event: MessageEvent) => {
           const exit = decodeServerFrame(event.data);
 
-          if (Exit.isSuccess(exit)) Queue.offerUnsafe(queue, AgentUpdate.Received({ event: exit.value, at: Date.now() }));
+          if (Exit.isSuccess(exit))
+            Queue.offerUnsafe(queue, AgentUpdate.Received({ event: exit.value, at: Date.now() }));
           else if (import.meta.env.DEV) console.warn("dropped a malformed agent frame", exit.cause);
         };
 
@@ -63,7 +68,11 @@ const session = (live: Live) =>
           socket.close();
         }),
     ).pipe(
-      Effect.flatMap(({ status, end }) => Effect.sleep(CONNECT_TIMEOUT).pipe(Effect.andThen(Effect.sync(() => (status.opened ? undefined : end()))))),
+      Effect.flatMap(({ status, end }) =>
+        Effect.sleep(CONNECT_TIMEOUT).pipe(
+          Effect.andThen(Effect.sync(() => (status.opened ? undefined : end()))),
+        ),
+      ),
       Effect.andThen(Effect.never),
     ),
   );
@@ -85,17 +94,27 @@ export class Agent extends Context.Service<
       const updates = Stream.unwrap(
         Effect.map(Ref.make(0), (attempts) => {
           const lost = Stream.unwrap(
-            Effect.map(Ref.updateAndGet(attempts, (n) => n + 1), (n) =>
-              Stream.concat(
-                Stream.make(AgentUpdate.Lost({ attempts: n })),
-                Stream.fromEffect(Queue.clear(wake).pipe(Effect.andThen(Effect.raceFirst(Effect.sleep(backoff(n)), Queue.take(wake))))).pipe(Stream.drain),
-              ),
+            Effect.map(
+              Ref.updateAndGet(attempts, (n) => n + 1),
+              (n) =>
+                Stream.concat(
+                  Stream.make(AgentUpdate.Lost({ attempts: n })),
+                  Stream.fromEffect(
+                    Queue.clear(wake).pipe(
+                      Effect.andThen(Effect.raceFirst(Effect.sleep(backoff(n)), Queue.take(wake))),
+                    ),
+                  ).pipe(Stream.drain),
+                ),
             ),
           );
 
           return Stream.forever(
             Stream.concat(
-              session(live).pipe(Stream.tap((update) => (AgentUpdate.$is("Connected")(update) ? Ref.set(attempts, 0) : Effect.void))),
+              session(live).pipe(
+                Stream.tap((update) =>
+                  AgentUpdate.$is("Connected")(update) ? Ref.set(attempts, 0) : Effect.void,
+                ),
+              ),
               lost,
             ),
           );
@@ -107,7 +126,10 @@ export class Agent extends Context.Service<
           const socket = live.socket;
 
           return socket?.readyState === WebSocket.OPEN
-            ? Effect.try({ try: () => socket.send(encodeClientFrame(event)), catch: () => new NotConnected() })
+            ? Effect.try({
+                try: () => socket.send(encodeClientFrame(event)),
+                catch: () => new NotConnected(),
+              })
             : Effect.fail(new NotConnected());
         });
 

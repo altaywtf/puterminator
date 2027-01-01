@@ -58,20 +58,37 @@ const walked = (spec: Spec): Array<WalkedFile> => [
     extension: f.name.split(".").pop() ?? null,
     crc32: null,
     created_at: "2025-01-01T00:00:00",
-    first_accessed_at: f.openedDaysAgo === null ? null : new Date(NOW - f.openedDaysAgo * DAY_MS).toISOString().slice(0, 19),
+    first_accessed_at:
+      f.openedDaysAgo === null
+        ? null
+        : new Date(NOW - f.openedDaysAgo * DAY_MS).toISOString().slice(0, 19),
   })),
 ];
 
-const ruleOf = (spec: Spec): Criteria => ({ title: "old", within: WITHIN[spec.within] ?? [], protect: PROTECT[spec.protect] ?? [], openedDaysAgo: spec.openedDaysAgo, cap: spec.cap, every: "day" });
+const ruleOf = (spec: Spec): Criteria => ({
+  title: "old",
+  within: WITHIN[spec.within] ?? [],
+  protect: PROTECT[spec.protect] ?? [],
+  openedDaysAgo: spec.openedDaysAgo,
+  cap: spec.cap,
+  every: "day",
+});
 
-const rotate = <A>(xs: ReadonlyArray<A>, n: number) => (xs.length === 0 ? [...xs] : [...xs.slice(n % xs.length), ...xs.slice(0, n % xs.length)].reverse());
+const rotate = <A>(xs: ReadonlyArray<A>, n: number) =>
+  xs.length === 0 ? [...xs] : [...xs.slice(n % xs.length), ...xs.slice(0, n % xs.length)].reverse();
 
 const holds = (property: (spec: Spec) => boolean) =>
-  Effect.runPromise(Arbitrary.checkEffect(Arbitrary.schema(Spec), property, { runs: 300 })).then((r) => expect(r._tag).toBe("Passed"));
+  Effect.runPromise(Arbitrary.checkEffect(Arbitrary.schema(Spec), property, { runs: 300 })).then(
+    (r) => expect(r._tag).toBe("Passed"),
+  );
 
 describe("rules", () => {
   it("never matches a file under a protected folder", () =>
-    holds((spec) => matchRule(walked(spec), ruleOf(spec), NOW).every((f) => !ruleOf(spec).protect.some((p) => f.path.startsWith(`${p}/`)))));
+    holds((spec) =>
+      matchRule(walked(spec), ruleOf(spec), NOW).every(
+        (f) => !ruleOf(spec).protect.some((p) => f.path.startsWith(`${p}/`)),
+      ),
+    ));
 
   it("matches only videos inside its folders, first opened at least the given days ago", () =>
     holds((spec) => {
@@ -80,7 +97,10 @@ describe("rules", () => {
       const matched = new Set(matchRule(files, rule, NOW).map((f) => f.id));
 
       return spec.files.every((f, i) => {
-        const inside = rule.within.some((w) => w === "/" || f.dir === w || f.dir.startsWith(`${w}/`));
+        const inside = rule.within.some(
+          (w) => w === "/" || f.dir === w || f.dir.startsWith(`${w}/`),
+        );
+
         const guarded = rule.protect.some((p) => f.dir === p || f.dir.startsWith(`${p}/`));
         const due = f.openedDaysAgo !== null && f.openedDaysAgo >= rule.openedDaysAgo;
 
@@ -92,19 +112,31 @@ describe("rules", () => {
     holds((spec) => {
       const check = checkRule(walked(spec), ruleOf(spec), NOW);
 
-      return check.kind !== "plan" || (check.input.changes.length <= spec.cap && check.input.changes.every((c) => c.op === "trash"));
+      return (
+        check.kind !== "plan" ||
+        (check.input.changes.length <= spec.cap &&
+          check.input.changes.every((c) => c.op === "trash"))
+      );
     }));
 
   it("gives the same answer whatever order put.io lists files in", () =>
     holds((spec) => {
       const files = walked(spec);
 
-      return JSON.stringify(checkRule(files, ruleOf(spec), NOW)) === JSON.stringify(checkRule(rotate(files, spec.shuffle), ruleOf(spec), NOW));
+      return (
+        JSON.stringify(checkRule(files, ruleOf(spec), NOW)) ===
+        JSON.stringify(checkRule(rotate(files, spec.shuffle), ruleOf(spec), NOW))
+      );
     }));
 
   it("stops when a run would trash most of what it looks at", () => {
     const files = walked({
-      files: Array.from({ length: 12 }, () => ({ dir: "/Movies" as const, name: "a.mkv" as const, openedDaysAgo: 400 as const, size: 700 as const })),
+      files: Array.from({ length: 12 }, () => ({
+        dir: "/Movies" as const,
+        name: "a.mkv" as const,
+        openedDaysAgo: 400 as const,
+        size: 700 as const,
+      })),
       within: 0,
       protect: 0,
       openedDaysAgo: 30,
@@ -112,28 +144,97 @@ describe("rules", () => {
       shuffle: 0,
     });
 
-    expect(checkRule(files, { title: "old", within: ["/"], protect: [], openedDaysAgo: 30, cap: 50, every: "week" }, NOW)).toEqual({ kind: "stop", why: "it matched 12 of the 12 videos it looks at" });
+    expect(
+      checkRule(
+        files,
+        { title: "old", within: ["/"], protect: [], openedDaysAgo: 30, cap: 50, every: "week" },
+        NOW,
+      ),
+    ).toEqual({ kind: "stop", why: "it matched 12 of the 12 videos it looks at" });
   });
 
   it("stops when a folder it looks in or protects is gone or renamed", () => {
-    const files = walked({ files: [{ dir: "/Movies", name: "a.mkv", openedDaysAgo: 400, size: 700 }], within: 0, protect: 0, openedDaysAgo: 30, cap: 50, shuffle: 0 }).filter((f) => f.path !== "/Movies/Keep");
+    const files = walked({
+      files: [{ dir: "/Movies", name: "a.mkv", openedDaysAgo: 400, size: 700 }],
+      within: 0,
+      protect: 0,
+      openedDaysAgo: 30,
+      cap: 50,
+      shuffle: 0,
+    }).filter((f) => f.path !== "/Movies/Keep");
 
-    expect(checkRule(files, { title: "old", within: ["/Movies"], protect: ["/Movies/Keep"], openedDaysAgo: 30, cap: 50, every: "week" }, NOW)).toEqual({ kind: "stop", why: "/Movies/Keep is gone or was renamed" });
+    expect(
+      checkRule(
+        files,
+        {
+          title: "old",
+          within: ["/Movies"],
+          protect: ["/Movies/Keep"],
+          openedDaysAgo: 30,
+          cap: 50,
+          every: "week",
+        },
+        NOW,
+      ),
+    ).toEqual({ kind: "stop", why: "/Movies/Keep is gone or was renamed" });
   });
 
   it("plans trash inside its folders and stops over its cap", () => {
     const old = { openedDaysAgo: 400, size: 700 } as const;
-    const files = walked({ files: [{ dir: "/Movies", name: "a.mkv", ...old }, { dir: "/Movies/Keep", name: "b.mkv", ...old }, { dir: "/Shows", name: "c.mp4", ...old }], within: 1, protect: 1, openedDaysAgo: 30, cap: 1, shuffle: 0 });
-    const rule: Criteria = { title: "old", within: ["/Movies"], protect: ["/Movies/Keep"], openedDaysAgo: 30, cap: 1, every: "day" };
 
-    expect(checkRule(files, rule, NOW)).toMatchObject({ kind: "plan", ids: [1], input: { changes: [{ op: "trash", path: "/Movies/0-a.mkv", to: null }] } });
-    expect(checkRule(files, { ...rule, within: ["/"], protect: [] }, NOW)).toEqual({ kind: "stop", why: "it matched 3 files, over its cap of 1" });
+    const files = walked({
+      files: [
+        { dir: "/Movies", name: "a.mkv", ...old },
+        { dir: "/Movies/Keep", name: "b.mkv", ...old },
+        { dir: "/Shows", name: "c.mp4", ...old },
+      ],
+      within: 1,
+      protect: 1,
+      openedDaysAgo: 30,
+      cap: 1,
+      shuffle: 0,
+    });
+
+    const rule: Criteria = {
+      title: "old",
+      within: ["/Movies"],
+      protect: ["/Movies/Keep"],
+      openedDaysAgo: 30,
+      cap: 1,
+      every: "day",
+    };
+
+    expect(checkRule(files, rule, NOW)).toMatchObject({
+      kind: "plan",
+      ids: [1],
+      input: { changes: [{ op: "trash", path: "/Movies/0-a.mkv", to: null }] },
+    });
+    expect(checkRule(files, { ...rule, within: ["/"], protect: [] }, NOW)).toEqual({
+      kind: "stop",
+      why: "it matched 3 files, over its cap of 1",
+    });
   });
 
   it("refuses folders the snapshot lacks and out-of-range numbers", () => {
-    const snapshot = walked({ files: [], within: 0, protect: 0, openedDaysAgo: 30, cap: 50, shuffle: 0 });
+    const snapshot = walked({
+      files: [],
+      within: 0,
+      protect: 0,
+      openedDaysAgo: 30,
+      cap: 50,
+      shuffle: 0,
+    });
 
-    expect(validateRule(snapshot, { title: "x", within: ["/Nope"], openedDaysAgo: 0.5, protect: ["/"], cap: 500, every: "day" })).toEqual({
+    expect(
+      validateRule(snapshot, {
+        title: "x",
+        within: ["/Nope"],
+        openedDaysAgo: 0.5,
+        protect: ["/"],
+        cap: 500,
+        every: "day",
+      }),
+    ).toEqual({
       error:
         "Fix these and propose again: /Nope: not a folder in the snapshot; protect can't cover the whole target folder; openedDaysAgo must be a whole number from 1 to 3650; cap must be a whole number from 1 to 200",
     });

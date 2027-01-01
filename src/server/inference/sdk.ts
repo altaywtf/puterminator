@@ -22,12 +22,19 @@ export type Snapshot = {
 
 class SdkFailure extends Data.TaggedError("SdkFailure")<{ operation: string; cause: unknown }> {}
 
-export const sdkCall = <A>(operation: keyof ReturnType<typeof inferenceHost>, run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (cause) => new SdkFailure({ operation, cause }) });
+export const sdkCall = <A>(
+  operation: keyof ReturnType<typeof inferenceHost>,
+  run: () => Promise<A>,
+) => Effect.tryPromise({ try: run, catch: (cause) => new SdkFailure({ operation, cause }) });
 
-type Provider = { kind: "ollama"; key: Redacted.Redacted<string> } | { kind: "fake"; messages: (body: string, signal: AbortSignal) => Promise<Response> };
+type Provider =
+  | { kind: "ollama"; key: Redacted.Redacted<string> }
+  | { kind: "fake"; messages: (body: string, signal: AbortSignal) => Promise<Response> };
 
-export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["raw"], provider: Provider) => {
+export const inferenceHost = (
+  state: Cloudflare.DurableObjectState["Service"]["raw"],
+  provider: Provider,
+) => {
   const storage = state.storage;
   let host: Promise<OpenCodeWorkerd.Interface> | undefined;
 
@@ -45,7 +52,12 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
   const route = async (request: Request) => {
     const url = new URL(request.url);
 
-    if (url.origin !== "https://api.anthropic.com" || url.pathname !== "/v1/messages" || request.method !== "POST") return new Response(null, { status: 403 });
+    if (
+      url.origin !== "https://api.anthropic.com" ||
+      url.pathname !== "/v1/messages" ||
+      request.method !== "POST"
+    )
+      return new Response(null, { status: 403 });
     const body = decode(await request.text());
     const last: unknown = Array.isArray(body.messages) ? body.messages.at(-1) : null;
 
@@ -63,21 +75,29 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
       await storage.put("receipt", { key, generation: null });
       const ollama = provider.kind === "ollama";
 
-      let response = ollama ? await ollamaMessages(provider.key, grant.body, OLLAMA_MODEL) : await provider.messages(grant.body, grant.abort.signal);
+      let response = ollama
+        ? await ollamaMessages(provider.key, grant.body, OLLAMA_MODEL)
+        : await provider.messages(grant.body, grant.abort.signal);
 
       if (ollama && response.ok) {
-        response = new Response(response.body, { headers: { "content-type": "text/event-stream", "x-generation-id": `gen-ollama-${key}` } });
+        response = new Response(response.body, {
+          headers: { "content-type": "text/event-stream", "x-generation-id": `gen-ollama-${key}` },
+        });
       }
 
       const generation = (await rejected(response)) ? "unused" : await generationID(response);
       await storage.put("receipt", { key, generation });
 
       if (ollama && response.ok) {
-        state.waitUntil(ollamaCharge(response.clone()).then((units) => state.blockConcurrencyWhile(async () => {
-          const last = await storage.get<{ key: string }>("receipt");
+        state.waitUntil(
+          ollamaCharge(response.clone()).then((units) =>
+            state.blockConcurrencyWhile(async () => {
+              const last = await storage.get<{ key: string }>("receipt");
 
-          if (last?.key === key) await storage.put("receipt", { key, generation, units });
-        })));
+              if (last?.key === key) await storage.put("receipt", { key, generation, units });
+            }),
+          ),
+        );
       }
 
       grant.reply(response.clone());
@@ -100,7 +120,10 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
           id: "application-only",
           async setup(ctx) {
             await ctx.session.hook("http.request", async (event) => {
-              event.response = event.kind === "generate" ? await route(event.request) : new Response(null, { status: 403 });
+              event.response =
+                event.kind === "generate"
+                  ? await route(event.request)
+                  : new Response(null, { status: 403 });
             });
             await ctx.session.hook("retry", (event) => {
               event.decision = { retry: false };
@@ -124,8 +147,12 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
       if (snapshot.generation < floor) return new Error("Expired history");
 
       if (grant) {
-        if (grant.sequence <= ((await storage.get<number>("sequence")) ?? 0)) return new Error("Duplicate dispatch");
-        await storage.put({ sequence: grant.sequence, receipt: { key: grant.key, generation: "unused" } });
+        if (grant.sequence <= ((await storage.get<number>("sequence")) ?? 0))
+          return new Error("Duplicate dispatch");
+        await storage.put({
+          sequence: grant.sequence,
+          receipt: { key: grant.key, generation: "unused" },
+        });
       }
 
       const sdk = await start();
@@ -139,9 +166,16 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
 
         const text = Predicate.isString(message.content)
           ? message.content
-          : message.content.flatMap((block) => (block.type === "text" && Predicate.isString(block.text) ? [block.text] : [])).join("\n");
+          : message.content
+              .flatMap((block) =>
+                block.type === "text" && Predicate.isString(block.text) ? [block.text] : [],
+              )
+              .join("\n");
 
-        const common = { id: `msg_puterminator${snapshot.first}_${index}`, time: { created: time.created } };
+        const common = {
+          id: `msg_puterminator${snapshot.first}_${index}`,
+          time: { created: time.created },
+        };
 
         if (message.role === "user") return { ...common, type: "user", text };
 
@@ -158,7 +192,17 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
 
       try {
         await sdk.experimental.session.import({
-          info: { id, title: "puterminator", location, projectID: "global", permissions, time, model, cost: 0, tokens },
+          info: {
+            id,
+            title: "puterminator",
+            location,
+            projectID: "global",
+            permissions,
+            time,
+            model,
+            cost: 0,
+            tokens,
+          },
           messages,
           location,
         });
@@ -183,7 +227,15 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
 
     return new Promise<Response>((resolve, reject) => {
       if (active.has(key)) throw new Error("Duplicate dispatch");
-      const grant = { abort, body, reply: resolve, identified: Promise.withResolvers<void>(), dispatched: false };
+
+      const grant = {
+        abort,
+        body,
+        reply: resolve,
+        identified: Promise.withResolvers<void>(),
+        dispatched: false,
+      };
+
       active.set(key, grant);
 
       const run = async () => {
@@ -257,16 +309,17 @@ export const inferenceHost = (state: Cloudflare.DurableObjectState["Service"]["r
     grant.abort.abort();
   };
 
-  const forgetReceipt = (key: string) => state.blockConcurrencyWhile(async () => {
-    const last = await storage.get<{ key: string }>("receipt");
+  const forgetReceipt = (key: string) =>
+    state.blockConcurrencyWhile(async () => {
+      const last = await storage.get<{ key: string }>("receipt");
 
-    if (last?.key === key) await storage.delete("receipt");
-  });
+      if (last?.key === key) await storage.delete("receipt");
+    });
 
   const ollamaUsage = async (key: string) => {
     const last = await storage.get<{ key: string; units?: number }>("receipt");
 
-    return last?.key === key ? last.units ?? null : null;
+    return last?.key === key ? (last.units ?? null) : null;
   };
 
   return { migrate, erase, send, receipt, cancel, forgetReceipt, ollamaUsage };

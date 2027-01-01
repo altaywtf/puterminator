@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Schema } from "effect";
 
-const stamp = /^(?<start>\d{2}:[0-5]\d:[0-5]\d[,.]\d{3})\s+-->\s+(?<end>\d{2}:[0-5]\d:[0-5]\d[,.]\d{3})(?:\s.*)?$/;
+const stamp =
+  /^(?<start>\d{2}:[0-5]\d:[0-5]\d[,.]\d{3})\s+-->\s+(?<end>\d{2}:[0-5]\d:[0-5]\d[,.]\d{3})(?:\s.*)?$/;
 
 const seconds = (value: string) => {
   const [hour = 0, minute = 0, second = 0] = value.replace(",", ".").split(":").map(Number);
@@ -22,7 +23,8 @@ export const cues = (srt: string) =>
       const duration = seconds(match?.end ?? "0") - seconds(match?.start ?? "0");
       const text = lines.join("\n").trim();
 
-      if (!id || !/^\d+$/.test(id) || !match || duration <= 0 || !text || text.includes("-->")) throw new Error(`Invalid SRT cue ${i + 1}`);
+      if (!id || !/^\d+$/.test(id) || !match || duration <= 0 || !text || text.includes("-->"))
+        throw new Error(`Invalid SRT cue ${i + 1}`);
 
       return { head: `${id}\n${time}`, duration, text };
     });
@@ -40,7 +42,11 @@ export const inspectSubtitle = (source: string, output: string) => {
   const original = cues(source);
   const translated = cues(output);
 
-  if (original.length !== translated.length || original.some((c, i) => c.head !== translated[i]?.head)) throw new Error("Cue count, index or time changed");
+  if (
+    original.length !== translated.length ||
+    original.some((c, i) => c.head !== translated[i]?.head)
+  )
+    throw new Error("Cue count, index or time changed");
 
   const warnings = {
     unchanged: Array<number>(),
@@ -132,7 +138,8 @@ export const subtitleReport = (dir: string) => {
     .map((line) => {
       const r = row(line);
 
-      if (!selected.includes(r.model) || r.source >= sources || r.repeat >= runs) throw new Error("Unexpected trial");
+      if (!selected.includes(r.model) || r.source >= sources || r.repeat >= runs)
+        throw new Error("Unexpected trial");
 
       const trial = JSON.stringify([r.model, r.source, r.repeat]);
 
@@ -147,7 +154,11 @@ export const subtitleReport = (dir: string) => {
       try {
         return { ...r, check: inspectSubtitle(input, output) };
       } catch (error) {
-        return { ...r, check: null, error: error instanceof Error ? error.message : "invalid output" };
+        return {
+          ...r,
+          check: null,
+          error: error instanceof Error ? error.message : "invalid output",
+        };
       }
     });
 
@@ -160,16 +171,21 @@ export const subtitleReport = (dir: string) => {
       const digest = check.digest;
       const existing = saved.find((s) => s.blind === blind);
 
-      if (existing && (existing.source !== source || existing.digest !== digest)) throw new Error("Mismatched review");
+      if (existing && (existing.source !== source || existing.digest !== digest))
+        throw new Error("Mismatched review");
 
       return [existing ?? { blind, source, digest, meaning: null, naturalness: null, notes: "" }];
     })
     .sort((a, b) => a.blind.localeCompare(b.blind));
 
-  if (new Set(saved.map((s) => s.blind)).size !== saved.length || saved.some((s) => !items.some((i) => i.blind === s.blind && i.source === s.source)))
+  if (
+    new Set(saved.map((s) => s.blind)).size !== saved.length ||
+    saved.some((s) => !items.some((i) => i.blind === s.blind && i.source === s.source))
+  )
     throw new Error("Mismatched review");
 
-  if (!existsSync(sheet) || saved.length !== items.length) writeFileSync(sheet, JSON.stringify(items, null, 2));
+  if (!existsSync(sheet) || saved.length !== items.length)
+    writeFileSync(sheet, JSON.stringify(items, null, 2));
 
   const lines = [
     "# English → Turkish subtitles",
@@ -184,16 +200,32 @@ export const subtitleReport = (dir: string) => {
   for (const model of selected) {
     const group = rows.filter((r) => r.model === model);
     const sum = (f: (r: (typeof group)[number]) => number) => group.reduce((n, r) => n + f(r), 0);
-    const marks = items.filter((i) => i.meaning && i.naturalness && group.some((r) => r.blind === i.blind));
-    const mean = (k: "meaning" | "naturalness") => (marks.length ? (marks.reduce((n, r) => n + (r[k] ?? 0), 0) / marks.length).toFixed(2) : "—");
-    const usd = !group.length || group.some((r) => r.usd === null) ? "unknown" : sum((r) => r.usd ?? 0).toFixed(6);
-    const warnings = (key: keyof ReturnType<typeof inspectSubtitle>["warnings"]) => sum((r) => r.check?.warnings[key].length ?? 0);
+
+    const marks = items.filter(
+      (i) => i.meaning && i.naturalness && group.some((r) => r.blind === i.blind),
+    );
+
+    const mean = (k: "meaning" | "naturalness") =>
+      marks.length ? (marks.reduce((n, r) => n + (r[k] ?? 0), 0) / marks.length).toFixed(2) : "—";
+
+    const usd =
+      !group.length || group.some((r) => r.usd === null)
+        ? "unknown"
+        : sum((r) => r.usd ?? 0).toFixed(6);
+
+    const warnings = (key: keyof ReturnType<typeof inspectSubtitle>["warnings"]) =>
+      sum((r) => r.check?.warnings[key].length ?? 0);
+
     lines.push(
       `| ${model} | ${group.filter((r) => r.check).length}/${group.length} | ${sum((r) => r.check?.count ?? 0)} | ${sum((r) => r.status.length)} | ${(sum((r) => r.ms) / 1000).toFixed(2)} | ${usd} | ${warnings("unchanged")} | ${warnings("speakers")} / ${warnings("italics")} / ${warnings("breaks")} | ${warnings("fast")} | ${warnings("wide")} | ${mean("meaning")} / ${mean("naturalness")} (${marks.length}) |`,
     );
   }
 
-  lines.push("", "Timed files have identical cue numbers and timestamps. Warnings need review: names can stay unchanged and line breaks can move.", "");
+  lines.push(
+    "",
+    "Timed files have identical cue numbers and timestamps. Warnings need review: names can stay unchanged and line breaks can move.",
+    "",
+  );
   writeFileSync(`${dir}/checks.json`, JSON.stringify(rows, null, 2));
   writeFileSync(`${dir}/report.md`, lines.join("\n"));
 

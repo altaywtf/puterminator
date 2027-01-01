@@ -22,17 +22,23 @@ await assert.rejects(frames.greeting(deadline.signal), { name: "AbortError" });
 
 await frames.until(() => true);
 
-const { outputFiles: [bundle] } = await build({
+const {
+  outputFiles: [bundle],
+} = await build({
   absWorkingDir: import.meta.dirname,
   entryPoints: ["worker.mjs"],
   bundle: true,
   format: "esm",
   define: { "import.meta.url": JSON.stringify("file:///worker.mjs") },
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire("/worker.mjs");' },
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire("/worker.mjs");',
+  },
   conditions: ["workerd", "worker", "browser"],
   external: ["cloudflare:*", "node:*"],
   alias: {
-    ...Object.fromEntries(builtinModules.filter(id => !id.includes(":")).map(id => [id, `node:${id}`])),
+    ...Object.fromEntries(
+      builtinModules.filter((id) => !id.includes(":")).map((id) => [id, `node:${id}`]),
+    ),
   },
   target: "es2024",
   minify: true,
@@ -72,15 +78,38 @@ const options = convertV4MiniflareOptions({
       } else dispatched++;
 
       const frames = [
-        { type: "message_start", message: { id: "gen-workerd", type: "message", role: "assistant", model: "deepseek-v4.1-flash:1214", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 4, output_tokens: 1 } } },
+        {
+          type: "message_start",
+          message: {
+            id: "gen-workerd",
+            type: "message",
+            role: "assistant",
+            model: "deepseek-v4.1-flash:1214",
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 4, output_tokens: 1 },
+          },
+        },
         { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "synthetic-translation" } },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "synthetic-translation" },
+        },
         { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { input_tokens: 4, output_tokens: 5 } },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn", stop_sequence: null },
+          usage: { input_tokens: 4, output_tokens: 5 },
+        },
         { type: "message_stop" },
       ];
 
-      return new Response(frames.map((frame) => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream", "x-generation-id": "gen-workerd" } });
+      return new Response(
+        frames.map((frame) => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""),
+        { headers: { "content-type": "text/event-stream", "x-generation-id": "gen-workerd" } },
+      );
     }
 
     blocked++;
@@ -95,7 +124,8 @@ let mf = start();
 
 async function run(path) {
   const response = await mf.dispatchFetch(`https://proof.invalid/${path}`, {
-    method: path.endsWith("/apply") ? "POST" : "GET", signal: AbortSignal.timeout(15_000),
+    method: path.endsWith("/apply") ? "POST" : "GET",
+    signal: AbortSignal.timeout(15_000),
   });
 
   const result = await response.text();
@@ -116,14 +146,20 @@ async function run(path) {
 
 try {
   for (const action of ["logout", "delete"]) {
-    const response = await mf.dispatchFetch(`https://proof.invalid/${action}`, { signal: AbortSignal.timeout(10_000) });
+    const response = await mf.dispatchFetch(`https://proof.invalid/${action}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+
     const body = await response.text();
     assert.equal(response.status, 200, body.slice(0, 500));
     assert.deepEqual(JSON.parse(body), { greeting: null, broadcasts: 0, frame: false });
   }
 
   const runtime = async (path) => {
-    const response = await mf.dispatchFetch(`https://proof.invalid/runtime/${path}`, { signal: AbortSignal.timeout(10_000) });
+    const response = await mf.dispatchFetch(`https://proof.invalid/runtime/${path}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+
     const text = await response.text();
     assert.equal(response.status, 200, text.slice(0, 500));
 
@@ -131,7 +167,10 @@ try {
   };
 
   const expected = JSON.stringify([{ id: "msg_puterminator1_0" }, { id: "msg_puterminator1_1" }]);
-  assert.deepEqual(await Promise.all([runtime("a/import"), runtime("a/import")]), [expected, expected]);
+  assert.deepEqual(await Promise.all([runtime("a/import"), runtime("a/import")]), [
+    expected,
+    expected,
+  ]);
   assert.equal(await runtime("a/forget"), expected);
   assert.equal(await runtime("late/recover"), "unused");
   await assert.rejects(runtime("late/send"), /Duplicate dispatch/);
@@ -141,7 +180,11 @@ try {
   assert.equal(await runtime("a/erase"), "[]");
   assert.equal(await runtime("a/receipt"), "gen-workerd");
   assert.deepEqual(JSON.parse(await runtime("a/cleanup")), ["gen-workerd", null]);
-  assert.deepEqual(JSON.parse(await runtime("a/expired")), { tag: "SdkFailure", operation: "migrate", expired: true });
+  assert.deepEqual(JSON.parse(await runtime("a/expired")), {
+    tag: "SdkFailure",
+    operation: "migrate",
+    expired: true,
+  });
   await assert.rejects(runtime("a/import"), /Expired history/);
   assert.equal(await runtime("b/import"), expected);
   assert.match(await runtime("b/send"), /message_stop/);
@@ -155,18 +198,33 @@ try {
   assert.equal(existing.status, 500);
   assert.match(await existing.text(), /Database is not empty and has no session table/);
   const standard = await run("d/standard");
-  assert.deepEqual(standard.steps, [["tool-calls", 0.001], ["stop", 0.001]]);
+  assert.deepEqual(standard.steps, [
+    ["tool-calls", 0.001],
+    ["stop", 0.001],
+  ]);
   assert.equal(standard.cost, 0.002);
   const a = await run("a/count");
   const b = await run("b/count");
   assert.notEqual(a.sessionID, b.sessionID);
 
-  for (const [user, proof] of [["a", a], ["b", b]]) {
-    assert.deepEqual(proof.calls.map(call => call.last), [`${user}:count`, `${user}:fixture-count=2`]);
+  for (const [user, proof] of [
+    ["a", a],
+    ["b", b],
+  ]) {
+    assert.deepEqual(
+      proof.calls.map((call) => call.last),
+      [`${user}:count`, `${user}:fixture-count=2`],
+    );
     assert.deepEqual(proof.checks, ["allow", "allow"]);
-    assert.deepEqual(proof.steps, [["tool-calls", 0], ["stop", 0]]);
+    assert.deepEqual(proof.steps, [
+      ["tool-calls", 0],
+      ["stop", 0],
+    ]);
     assert.equal(proof.cost, 0);
-    assert.deepEqual(proof.ledger.map(row => row.charged), [0.001, 0.001]);
+    assert.deepEqual(
+      proof.ledger.map((row) => row.charged),
+      [0.001, 0.001],
+    );
     assert.equal(proof.reply, "Two files.");
     assert.equal(proof.tokens.input, 24);
     assert.equal(proof.tokens.output, 6);
@@ -213,7 +271,10 @@ try {
   assert.deepEqual(retry.calls, []);
   assert.equal(retry.attempts, 1);
 
-  for (const [user, before] of [["a", a], ["b", b]]) {
+  for (const [user, before] of [
+    ["a", a],
+    ["b", b],
+  ]) {
     const after = await run(`${user}/inspect`);
     assert.notEqual(after.boot, before.boot);
     assert.equal(after.sessionID, before.sessionID);
@@ -232,7 +293,11 @@ try {
     assert.equal(stop.aborted, true);
     assert.equal(stop.outcome, "interrupted");
     assert.equal(stop.cost, 0);
-    assert.deepEqual(stop.ledger[2], { id: 3, observed: user === "a" ? 0.003 : null, charged: null });
+    assert.deepEqual(stop.ledger[2], {
+      id: 3,
+      observed: user === "a" ? 0.003 : null,
+      charged: null,
+    });
   }
 
   await mf.dispose();
@@ -247,11 +312,18 @@ try {
     const denied = await run(`${user}/retry`);
     assert.deepEqual(denied.checks, ["unresolved"]);
     assert.equal(denied.calls.length, 0);
-    assert.deepEqual(denied.ledger[2], { id: 3, observed: user === "a" ? 0.003 : null, charged: null });
+    assert.deepEqual(denied.ledger[2], {
+      id: 3,
+      observed: user === "a" ? 0.003 : null,
+      charged: null,
+    });
   }
 
   const settled = await run("a/reconcile");
-  assert.deepEqual(settled.ledger.map(row => row.charged), [0.001, 0.001, 0.004]);
+  assert.deepEqual(
+    settled.ledger.map((row) => row.charged),
+    [0.001, 0.001, 0.004],
+  );
   assert.deepEqual((await run("a/reconcile")).ledger, settled.ledger);
   assert.equal((await run("a/resume")).calls.length, 1);
   assert.deepEqual((await run("b/retry")).checks, ["unresolved"]);

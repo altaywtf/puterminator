@@ -19,7 +19,13 @@ describe("thinking clock", () => {
     const history: Array<MessageParam> = [{ role: "user", content: "Audit my library" }];
     let c = onPartial(emptyClock, [thinking("Scan first.")], 1000);
     c = onMessage(c, history.length, 3000);
-    const landed = toTurns([...history, { role: "assistant", content: [thinking("Scan first."), tool] }], null, true);
+
+    const landed = toTurns(
+      [...history, { role: "assistant", content: [thinking("Scan first."), tool] }],
+      null,
+      true,
+    );
+
     const item = landed[1]!.items[0]!;
     expect(item.kind).toBe("thinking");
     expect(thoughtSeconds(c, item.key)).toBe(2);

@@ -6,14 +6,25 @@ const FileType = Schema.String;
 export const ListFolderOutput = Schema.Struct({
   path: Schema.String,
   count: Schema.Finite,
-  items: Schema.Array(Schema.Struct({ name: Schema.String, type: FileType, mime: Schema.NullOr(Schema.String), size: Schema.String, played: Schema.Boolean })),
+  items: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      type: FileType,
+      mime: Schema.NullOr(Schema.String),
+      size: Schema.String,
+      played: Schema.Boolean,
+    }),
+  ),
 });
 
 export type ListFolderOutput = typeof ListFolderOutput.Type;
 
 /** `make_download_links`: put.io's job id, and how many files it linked once done. The links themselves
     never reach the model; the card fetches them. */
-export const DownloadLinksOutput = Schema.Struct({ id: Schema.Finite, files: Schema.NullOr(Schema.Finite) });
+export const DownloadLinksOutput = Schema.Struct({
+  id: Schema.Finite,
+  files: Schema.NullOr(Schema.Finite),
+});
 
 export type DownloadLinksOutput = typeof DownloadLinksOutput.Type;
 
@@ -46,7 +57,9 @@ export const SearchFilesOutput = Schema.Struct({
   nextOffset: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   total: Schema.Finite,
   bytes: Schema.String,
-  byMime: Schema.Array(Schema.Struct({ mime: Schema.String, count: Schema.Finite, bytes: Schema.String })),
+  byMime: Schema.Array(
+    Schema.Struct({ mime: Schema.String, count: Schema.Finite, bytes: Schema.String }),
+  ),
   items: Schema.Array(
     Schema.Struct({
       path: Schema.String,
@@ -69,8 +82,15 @@ export const FreeSpaceOutput = Schema.Struct({
   safe: Schema.Finite,
   left: Schema.Finite,
   disk: Schema.NullOr(Schema.Struct({ avail: Schema.Finite, size: Schema.Finite })),
-  choices: Schema.Array(Schema.Struct({ title: Schema.String, options: Schema.Array(Schema.Struct({ path: Schema.String, size: Schema.Finite })) })),
-  hints: Schema.Array(Schema.Struct({ path: Schema.String, size: Schema.Finite, why: Schema.String })),
+  choices: Schema.Array(
+    Schema.Struct({
+      title: Schema.String,
+      options: Schema.Array(Schema.Struct({ path: Schema.String, size: Schema.Finite })),
+    }),
+  ),
+  hints: Schema.Array(
+    Schema.Struct({ path: Schema.String, size: Schema.Finite, why: Schema.String }),
+  ),
 });
 
 export type FreeSpaceOutput = typeof FreeSpaceOutput.Type;
@@ -85,8 +105,20 @@ export const MediaInfoOutput = Schema.Struct({
           container: Schema.NullOr(Schema.String),
           minutes: Schema.NullOr(Schema.Finite),
           kbps: Schema.NullOr(Schema.Finite),
-          video: Schema.Array(Schema.Struct({ codec: Schema.NullOr(Schema.String), profile: Schema.NullOr(Schema.String), width: Schema.NullOr(Schema.Finite), height: Schema.NullOr(Schema.Finite) })),
-          audio: Schema.Array(Schema.Struct({ codec: Schema.NullOr(Schema.String), channels: Schema.NullOr(Schema.Finite) })),
+          video: Schema.Array(
+            Schema.Struct({
+              codec: Schema.NullOr(Schema.String),
+              profile: Schema.NullOr(Schema.String),
+              width: Schema.NullOr(Schema.Finite),
+              height: Schema.NullOr(Schema.Finite),
+            }),
+          ),
+          audio: Schema.Array(
+            Schema.Struct({
+              codec: Schema.NullOr(Schema.String),
+              channels: Schema.NullOr(Schema.Finite),
+            }),
+          ),
           subtitles: Schema.Array(Schema.NullOr(Schema.String)),
           issues: Schema.Array(Schema.String),
         }),

@@ -38,7 +38,15 @@ export const backgroundRunner = Effect.gen(function* () {
   const run = Effect.runPromiseExitWith(yield* Effect.context<never>());
 
   return <E>(operation: string, effect: Effect.Effect<void, E>) =>
-    run(effect.pipe(Effect.tapCause((cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`background ${operation} failed`, cause))));
+    run(
+      effect.pipe(
+        Effect.tapCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.void
+            : Effect.logError(`background ${operation} failed`, cause),
+        ),
+      ),
+    );
 });
 
 export class Inference extends Cloudflare.DurableObject<Inference>()(
@@ -47,20 +55,27 @@ export class Inference extends Cloudflare.DurableObject<Inference>()(
     Effect.gen(function* () {
       const config = yield* readRouter.pipe(Effect.orDie);
 
-      const runtime = inferenceHost(state.raw, config.devUpstream !== null
-        ? { kind: "fake", messages: fakeGateway(config.devUpstream).messages }
-        : { kind: "ollama", key: config.ollamaKey });
+      const runtime = inferenceHost(
+        state.raw,
+        config.devUpstream !== null
+          ? { kind: "fake", messages: fakeGateway(config.devUpstream).messages }
+          : { kind: "ollama", key: config.ollamaKey },
+      );
 
       return {
         migrate: (snapshot: Snapshot) => sdkCall("migrate", () => runtime.migrate(snapshot)),
-        erase: (generation: number, keepReceipt: boolean) => sdkCall("erase", () => runtime.erase(generation, keepReceipt)),
-        receipt: (key: string, sequence?: number) => sdkCall("receipt", () => runtime.receipt(key, sequence)),
+        erase: (generation: number, keepReceipt: boolean) =>
+          sdkCall("erase", () => runtime.erase(generation, keepReceipt)),
+        receipt: (key: string, sequence?: number) =>
+          sdkCall("receipt", () => runtime.receipt(key, sequence)),
         ollamaUsage: (key: string) => sdkCall("ollamaUsage", () => runtime.ollamaUsage(key)),
         forgetReceipt: (key: string) => sdkCall("forgetReceipt", () => runtime.forgetReceipt(key)),
-        send: (key: string, body: string, snapshot: Snapshot, sequence: number) => sdkCall("send", () => runtime.send(key, body, snapshot, sequence)),
+        send: (key: string, body: string, snapshot: Snapshot, sequence: number) =>
+          sdkCall("send", () => runtime.send(key, body, snapshot, sequence)),
         cancel: (key: string) => sdkCall("cancel", () => runtime.cancel(key)),
       };
-    })),
+    }),
+  ),
 ) {}
 
 export default class Puterminator extends Cloudflare.DurableObject<Puterminator>()(
@@ -71,7 +86,11 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
 
     return Effect.gen(function* () {
       const config = yield* readConfig.pipe(Effect.orDie);
-      const dev = config.devUpstream ? { fetch: upstreamFetch(config.devUpstream), base: config.devUpstream } : null;
+
+      const dev = config.devUpstream
+        ? { fetch: upstreamFetch(config.devUpstream), base: config.devUpstream }
+        : null;
+
       const raw = state.raw;
 
       const sql: Sql = {
@@ -80,24 +99,42 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
       };
 
       const store = makeStore(sql, tokenCipher(config.tokenKey, raw.id.toString()));
-      const tokenStorage = yield* store.unlockToken.pipe(Effect.tapError((error) => Effect.logError(error.message)), Effect.orDie);
+
+      const tokenStorage = yield* store.unlockToken.pipe(
+        Effect.tapError((error) => Effect.logError(error.message)),
+        Effect.orDie,
+      );
+
       yield* Effect.logInfo(`put.io token storage: ${tokenStorage}`);
       const sockets = socketSessions(store);
       const sdk = inference.getByName(raw.id.toString());
       const runtime = yield* RuntimeContext;
       const runBackground = yield* backgroundRunner;
       let ruleDue: (rule: string, due: number) => Effect.Effect<void> = () => Effect.void;
-      const dueRule = yield* Alchemy.makeCallback(RULE_CALLBACK, (job: { readonly rule: string; readonly due: number }) => ruleDue(job.rule, job.due));
-      const scheduled = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) => effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie, Effect.asVoid);
+
+      const dueRule = yield* Alchemy.makeCallback(
+        RULE_CALLBACK,
+        (job: { readonly rule: string; readonly due: number }) => ruleDue(job.rule, job.due),
+      );
+
+      const scheduled = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>) =>
+        effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie, Effect.asVoid);
 
       const run = Effect.runPromiseWith(yield* Effect.context<never>());
 
-      const erase = (generation: number) => Effect.suspend(() => sdk.erase(generation, store.secret("inference_pending") !== null)).pipe(Effect.retry({ times: 1 }));
+      const erase = (generation: number) =>
+        Effect.suspend(() =>
+          sdk.erase(generation, store.secret("inference_pending") !== null),
+        ).pipe(Effect.retry({ times: 1 }));
 
       const recover = Effect.suspend(() => {
         const generation = store.secret("inference_erase");
 
-        return generation === null ? Effect.void : erase(Number(generation)).pipe(Effect.tap(() => Effect.sync(() => store.finishErasure(Number(generation)))));
+        return generation === null
+          ? Effect.void
+          : erase(Number(generation)).pipe(
+              Effect.tap(() => Effect.sync(() => store.finishErasure(Number(generation)))),
+            );
       });
 
       let refreshCredits = Effect.void;
@@ -106,7 +143,9 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         const now = yield* Clock.currentTimeMillis;
 
         for (const minutes of [1, 5, RECEIPT_GRACE_MS / 60_000]) {
-          yield* scheduled(recovery.schedule(String(minutes), { at: now + minutes * 60_000, payload: null }));
+          yield* scheduled(
+            recovery.schedule(String(minutes), { at: now + minutes * 60_000, payload: null }),
+          );
         }
       });
 
@@ -126,14 +165,20 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         scheduleRecovery: () => run(scheduleRecovery),
         cap: config.monthlyCredits * CREDIT_TOKENS,
         background: (task) => raw.waitUntil(task),
-        settled: () => run(cleanup.pipe(Effect.andThen(() => store.token() ? refreshCredits : Effect.void))),
+        settled: () =>
+          run(cleanup.pipe(Effect.andThen(() => (store.token() ? refreshCredits : Effect.void)))),
         ...(dev && { lookup: fakeGateway(dev.base).lookup }),
         ollamaUsage: (key) => run(sdk.ollamaUsage(key)),
         receipt: (key, sequence) => run(sdk.receipt(key, sequence)),
-        send: (key, body, snapshot, sequence) => run(sdk.send(key, body, snapshot, sequence).pipe(
-          Effect.tapError(() => Effect.logWarning("inference dispatch RPC failed")),
-          Effect.tap((response) => response.ok ? Effect.void : Effect.logWarning(`inference HTTP ${response.status}`)),
-        )),
+        send: (key, body, snapshot, sequence) =>
+          run(
+            sdk.send(key, body, snapshot, sequence).pipe(
+              Effect.tapError(() => Effect.logWarning("inference dispatch RPC failed")),
+              Effect.tap((response) =>
+                response.ok ? Effect.void : Effect.logWarning(`inference HTTP ${response.status}`),
+              ),
+            ),
+          ),
         cancel: (key) => run(sdk.cancel(key)),
       });
 
@@ -141,10 +186,14 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         yield* recover.pipe(Effect.catch(() => Effect.logWarning("inference erasure pending")));
 
         if (store.secret("inference_pending")) {
-          yield* transport.recoverIdle.pipe(Effect.catch(() => Effect.logWarning("inference usage unresolved")));
+          yield* transport.recoverIdle.pipe(
+            Effect.catch(() => Effect.logWarning("inference usage unresolved")),
+          );
         }
 
-        yield* Effect.logInfo(store.secret("inference_pending") ? "inference hold pending" : "inference hold clear");
+        yield* Effect.logInfo(
+          store.secret("inference_pending") ? "inference hold pending" : "inference hold clear",
+        );
 
         yield* cleanup;
       });
@@ -156,10 +205,20 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         store,
         model: config.model,
         monthlyCredits: config.monthlyCredits,
-        openSubtitles: config.openSubtitles ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init)) : null,
-        tmdb: config.tmdbToken ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init)) : null,
-        modelClient: modelLayer(!config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled"))),
-        inference: { erase: (generation) => erase(generation).pipe(Effect.orDie), reconcile: transport.reconcile, scheduleRecovery },
+        openSubtitles: config.openSubtitles
+          ? makeOpenSubtitles(config.openSubtitles, (input, init) => fetch(input, init))
+          : null,
+        tmdb: config.tmdbToken
+          ? makeTmdb(config.tmdbToken, (input, init) => fetch(input, init))
+          : null,
+        modelClient: modelLayer(
+          !config.paused ? transport.fetch : () => Promise.reject(new Error("Inference disabled")),
+        ),
+        inference: {
+          erase: (generation) => erase(generation).pipe(Effect.orDie),
+          reconcile: transport.reconcile,
+          scheduleRecovery,
+        },
         broadcast: (event: ServerEvent) => {
           const frame = encodeEvent(event);
 
@@ -178,12 +237,23 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
         },
         background: (operation, effect) => raw.waitUntil(runBackground(operation, effect)),
         schedule: {
-          set: (rule, at, due, progress) => scheduled(dueRule.schedule(rule, progress === undefined ? { at, payload: { rule, due } } : { at, payload: { rule, due }, progress })),
+          set: (rule, at, due, progress) =>
+            scheduled(
+              dueRule.schedule(
+                rule,
+                progress === undefined
+                  ? { at, payload: { rule, due } }
+                  : { at, payload: { rule, due }, progress },
+              ),
+            ),
           cancel: (rule) => scheduled(dueRule.cancel(rule)),
         },
       };
 
-      const agent = yield* makeAgent(dev ? { ...deps, putioFetch: dev.fetch, putioBase: dev.base } : deps);
+      const agent = yield* makeAgent(
+        dev ? { ...deps, putioFetch: dev.fetch, putioBase: dev.base } : deps,
+      );
+
       refreshCredits = agent.refreshCredits;
       ruleDue = agent.ruleDue;
 
@@ -194,11 +264,17 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
           if (!config.paused) {
             const thread = store.thread();
 
-            if (thread.first) yield* sdk.migrate(thread).pipe(Effect.catch(() => Effect.logWarning("inference import deferred")));
+            if (thread.first)
+              yield* sdk
+                .migrate(thread)
+                .pipe(Effect.catch(() => Effect.logWarning("inference import deferred")));
           }
 
           const request = yield* HttpServerRequest;
-          const session = config.auth ? yield* verifySession(config.auth.sessionSecret, request.cookies[SESSION_COOKIE]) : Option.none();
+
+          const session = config.auth
+            ? yield* verifySession(config.auth.sessionSecret, request.cookies[SESSION_COOKIE])
+            : Option.none();
 
           const tag = sockets.authorize(session);
 
@@ -217,16 +293,25 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
 
           return response;
         }).pipe(Effect.orDie),
-        webSocketMessage: Effect.fn(function* (socket: Cloudflare.WebSocket, message: string | ArrayBuffer) {
-          if (!sockets.accepts(raw.getTags(socket.ws))) return yield* socket.close(4001, "signed out");
+        webSocketMessage: Effect.fn(function* (
+          socket: Cloudflare.WebSocket,
+          message: string | ArrayBuffer,
+        ) {
+          if (!sockets.accepts(raw.getTags(socket.ws)))
+            return yield* socket.close(4001, "signed out");
 
           if (!Predicate.isString(message)) return;
           yield* agent.receive(message);
         }),
-        webSocketClose: Effect.fn(function* (socket: Cloudflare.WebSocket, code: number, reason: string) {
+        webSocketClose: Effect.fn(function* (
+          socket: Cloudflare.WebSocket,
+          code: number,
+          reason: string,
+        ) {
           yield* socket.close(code, reason);
         }),
-        setAuth: (token: string, username: string, avatarUrl: string | null) => agent.setAuth(token, username, avatarUrl),
+        setAuth: (token: string, username: string, avatarUrl: string | null) =>
+          agent.setAuth(token, username, avatarUrl),
         signOut: () => agent.signOut,
         deleteData: () => agent.deleteData,
         sessionGen: () => agent.sessionGen,
@@ -237,7 +322,10 @@ export default class Puterminator extends Cloudflare.DurableObject<Puterminator>
           Effect.gen(function* () {
             if (!store.takeFeedbackSlot(today(), FEEDBACK_PER_DAY)) return null;
 
-            return { username: store.loadState(Date.now()).username ?? "unknown", email: yield* agent.contactEmail };
+            return {
+              username: store.loadState(Date.now()).username ?? "unknown",
+              email: yield* agent.contactEmail,
+            };
           }),
         returnFeedbackSlot: () => Effect.sync(() => store.returnFeedbackSlot(today())),
       };

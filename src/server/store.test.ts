@@ -1,7 +1,13 @@
 import { Cause, Effect, Exit, Logger } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { activityMachine } from "./chat/activity-machine";
-import Puterminator, { backgroundRunner, DO_CLASS_NAME, POOL_NAME, RECOVERY_CALLBACK, RULE_CALLBACK } from "./agent";
+import Puterminator, {
+  backgroundRunner,
+  DO_CLASS_NAME,
+  POOL_NAME,
+  RECOVERY_CALLBACK,
+  RULE_CALLBACK,
+} from "./agent";
 import { planMachine } from "./plans/plan-machine";
 import { ruleMachine } from "./rules/rule-machine";
 import { makeStore } from "./store";
@@ -38,8 +44,15 @@ const afterStates = (node: MachineStateNode): Array<string> => [
 
 it("reports background failures once through the captured logger and keeps the original exits", async () => {
   const reports: Array<unknown> = [];
-  const logger = Logger.make(({ logLevel, message, cause }) => reports.push([logLevel, message, Cause.squash(cause)]));
-  const run = await Effect.runPromise(backgroundRunner.pipe(Effect.provide(Logger.layer([logger]))));
+
+  const logger = Logger.make(({ logLevel, message, cause }) =>
+    reports.push([logLevel, message, Cause.squash(cause)]),
+  );
+
+  const run = await Effect.runPromise(
+    backgroundRunner.pipe(Effect.provide(Logger.layer([logger]))),
+  );
+
   const crash = new Error("storage failed");
 
   expect(Exit.isFailure(await run("cancel rule", Effect.die(crash)))).toBe(true);
@@ -59,16 +72,22 @@ describe("store", () => {
     sql.exec(`CREATE TABLE files (
     id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL, path TEXT NOT NULL, depth INTEGER NOT NULL,
     size INTEGER NOT NULL, file_type TEXT NOT NULL, extension TEXT, crc32 TEXT, created_at TEXT NOT NULL, first_accessed_at TEXT)`);
-    sql.exec("INSERT INTO files VALUES (4, 0, 'Alvex.mkv', '/Alvex.mkv', 1, 1, 'VIDEO', 'mkv', NULL, '2026-01-01', NULL)");
+    sql.exec(
+      "INSERT INTO files VALUES (4, 0, 'Alvex.mkv', '/Alvex.mkv', 1, 1, 'VIDEO', 'mkv', NULL, '2026-01-01', NULL)",
+    );
 
     const store = makeStore(sql, testCipher());
     expect(store.snapshot()).toMatchObject([{ id: 4, path: "/Alvex.mkv", content_type: null }]);
 
     store.saveSnapshot([{ ...store.snapshot()[0]!, content_type: "video/x-matroska" }], 0);
-    expect(makeStore(sql, testCipher()).snapshot()).toMatchObject([{ id: 4, content_type: "video/x-matroska" }]);
+    expect(makeStore(sql, testCipher()).snapshot()).toMatchObject([
+      { id: 4, content_type: "video/x-matroska" },
+    ]);
 
     sql.exec("DELETE FROM files");
-    sql.exec("INSERT INTO files VALUES (5, 0, 'Haze.mkv', '/Haze.mkv', 1, 1, 'VIDEO', 'mkv', NULL, '2026-01-01', NULL)");
+    sql.exec(
+      "INSERT INTO files VALUES (5, 0, 'Haze.mkv', '/Haze.mkv', 1, 1, 'VIDEO', 'mkv', NULL, '2026-01-01', NULL)",
+    );
     expect(store.snapshot()).toMatchObject([{ id: 5, content_type: null }]);
   });
 
@@ -77,11 +96,19 @@ describe("store", () => {
     makeStore(sql, testCipher());
 
     const tables = sql
-      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
       .map((row) => row.name);
 
     expect(tables).toEqual(V1_TABLES);
-    expect({ className: DO_CLASS_NAME, ctorName: Puterminator.name, pool: POOL_NAME, ruleCallback: RULE_CALLBACK, recovery: RECOVERY_CALLBACK }).toEqual({
+    expect({
+      className: DO_CLASS_NAME,
+      ctorName: Puterminator.name,
+      pool: POOL_NAME,
+      ruleCallback: RULE_CALLBACK,
+      recovery: RECOVERY_CALLBACK,
+    }).toEqual({
       className: "Puterminator",
       ctorName: "Puterminator",
       pool: "pool",
@@ -103,8 +130,12 @@ describe("store", () => {
 
 describe("put.io token at rest", () => {
   const TOKEN = "PUTIOTOKENFIXTURE";
-  const storedIn = (sql: Sql) => String(sql.exec("SELECT value FROM secrets WHERE key = 'putio_token'")[0]?.value);
-  const write = (sql: Sql, value: string) => sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('putio_token', ?)", value);
+
+  const storedIn = (sql: Sql) =>
+    String(sql.exec("SELECT value FROM secrets WHERE key = 'putio_token'")[0]?.value);
+
+  const write = (sql: Sql, value: string) =>
+    sql.exec("INSERT OR REPLACE INTO secrets (key, value) VALUES ('putio_token', ?)", value);
 
   const saved = async () => {
     const sql = memorySql();
@@ -127,7 +158,8 @@ describe("put.io token at rest", () => {
     expect(store.token()).toBe(TOKEN);
     expect(value).toMatch(/^enc:v1:[0-9a-f]{8}:[^:]{16}:[^:]+$/);
 
-    for (const leaked of [TOKEN, btoa(TOKEN).replace(/=+$/, "")]) expect(value).not.toContain(leaked);
+    for (const leaked of [TOKEN, btoa(TOKEN).replace(/=+$/, "")])
+      expect(value).not.toContain(leaked);
 
     for (const part of value.split(":").slice(3)) expect(atob(part)).not.toContain(TOKEN);
     expect((await saved()).value).not.toBe(value);
@@ -147,7 +179,9 @@ describe("put.io token at rest", () => {
 
     expect(await Effect.runPromise(store.unlockToken)).toBe("upgraded");
     expect(store.token()).toBe(TOKEN);
-    expect(JSON.stringify(sql.exec("SELECT * FROM secrets"))).not.toMatch(/PUTIOTOKENFIXTURE|OLDDOWNLOAD/);
+    expect(JSON.stringify(sql.exec("SELECT * FROM secrets"))).not.toMatch(
+      /PUTIOTOKENFIXTURE|OLDDOWNLOAD/,
+    );
 
     const restarted = makeStore(sql, testCipher());
     expect(await Effect.runPromise(restarted.unlockToken)).toBe("encrypted");

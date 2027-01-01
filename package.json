@@ -3,7 +3,6 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "prepare": "vp config --no-agent",
     "dev": "vp build && DO_NOT_TRACK=1 alchemy dev --stage dev",
@@ -59,5 +58,6 @@
     "typescript": "7.1.2",
     "vite-plus": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "packageManager": "pnpm@12.31.0"
 }

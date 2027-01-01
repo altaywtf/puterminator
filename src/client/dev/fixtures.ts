@@ -9,29 +9,25 @@ export const audit: Audit = {
     files: 3122,
     folders: 566,
     videos: 1910,
-    bytes: 1_841_896_724_889.6
+    bytes: 1_841_896_724_889.6,
   },
   score: 64,
   scores: {
     naming: 38,
     structure: 71,
     junk: 82,
-    duplicates: 91
+    duplicates: 91,
   },
   naming: {
     messy: 1442,
-    examples: [
-      "The.Cubicle.S02E01.720p.HDTV.x264.mkv"
-    ]
+    examples: ["The.Cubicle.S02E01.720p.HDTV.x264.mkv"],
   },
   structure: {
     rootFiles: 14,
     wrapperFolders: 318,
     emptyFolders: 9,
     deepest: 6,
-    examples: [
-      "movies/Haze.1995.1080p.BluRay/Haze.1995.1080p.BluRay.mkv"
-    ]
+    examples: ["movies/Haze.1995.1080p.BluRay/Haze.1995.1080p.BluRay.mkv"],
   },
   junk: {
     count: 351,
@@ -40,9 +36,9 @@ export const audit: Audit = {
       {
         path: "movies/Haze.1995/www.Ripgrove.to.txt",
         size: 31,
-        why: "tracker filler"
-      }
-    ]
+        why: "tracker filler",
+      },
+    ],
   },
   duplicates: {
     groups: 12,
@@ -50,12 +46,10 @@ export const audit: Audit = {
     examples: [
       {
         keep: "movies/Haze (1995)/Haze.mkv",
-        drop: [
-          "movies/Haze.1995.720p.mkv"
-        ],
-        size: 4_724_464_025.6
-      }
-    ]
+        drop: ["movies/Haze.1995.720p.mkv"],
+        size: 4_724_464_025.6,
+      },
+    ],
   },
   neverPlayed: {
     count: 214,
@@ -64,32 +58,32 @@ export const audit: Audit = {
       {
         path: "movies/Stallwart (1979)/Stallwart.mkv",
         size: 6_549_825_126.4,
-        why: "never played"
-      }
-    ]
-  }
+        why: "never played",
+      },
+    ],
+  },
 };
 
 export const search = {
   total: 351,
   items: [
     {
-      path: "movies/Haze.1995/www.Ripgrove.to.txt"
+      path: "movies/Haze.1995/www.Ripgrove.to.txt",
     },
     {
-      path: "movies/Haze.1995/Sample/haze-sample.mkv"
+      path: "movies/Haze.1995/Sample/haze-sample.mkv",
     },
     {
-      path: "series/The.Cubicle.S02/www.nosuchtracker.com.url"
+      path: "series/The.Cubicle.S02/www.nosuchtracker.com.url",
     },
     {
-      path: "series/The.Cubicle.S02/www.Ripgrove.to.exe"
+      path: "series/The.Cubicle.S02/www.Ripgrove.to.exe",
     },
     {
-      path: "documentaries/Starlore/cover.jpg"
+      path: "documentaries/Starlore/cover.jpg",
     },
     {
-      path: "courses/Rust/readme.nfo"
-    }
-  ]
+      path: "courses/Rust/readme.nfo",
+    },
+  ],
 };
