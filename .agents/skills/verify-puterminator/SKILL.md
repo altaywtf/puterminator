@@ -16,7 +16,7 @@ Synced at `89c1a7e` for the chat path: [worker](../../../src/server/worker.ts), 
 - The driver sends one marker, checks `search_files`, its matching empty result, the reply `0`, two credit increases, persisted history and an enabled next send. It leaves that draft unsent. Credit changes are indirect evidence of settlement; provider itemization and a second paid turn are outside scope. The live check requires the [default monthly cap](../../../src/shared/credits.ts) and less than 50 credits used. A turn can cross that threshold.
 - On failure retain the CI step output. Treat a missing or expired session as blocked. Renew through the dedicated account's normal OAuth flow and pipe only the host session to `gh secret set PUTERMINATOR_SMOKE_SESSION --env production`. Never print a cookie, prompt history, library contents or a browser trace. Check the hold and provider record before authorizing another turn. Do not rerun paid work automatically.
 
-`verify.ts` (beside this file, Node 26) runs one isolated instance per checkout and drives it headless with `@playwright/cli`. Every command below runs from the repository root.
+`verify.ts` (beside this file, using the Node version in [.node-version](../../../.node-version)) runs one isolated instance per checkout and drives it headless with `@playwright/cli`. Every command below runs from the repository root.
 
 ```bash
 V=.agents/skills/verify-puterminator/verify.ts
