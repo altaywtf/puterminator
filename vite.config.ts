@@ -24,7 +24,12 @@ export default defineConfig({
     },
   },
   test: { include: ["src/**/*.test.ts"], silent: "passed-only" },
-  staged: { "*.{js,ts,tsx,mjs,cjs,mts,cts,css,json,yml,yaml}": "effect-tsgo vp check --fix" },
+  staged: { "*": "effect-tsgo vp check --fix" },
+  run: {
+    tasks: {
+      ready: { command: [], dependsOn: ["typecheck", "check", "knip", "test", "test:opencode"] },
+    },
+  },
   fmt: {
     embeddedLanguageFormatting: "off",
     ignorePatterns: [...ignorePatterns, "**/*.html", "**/*.md", "public/**"],
