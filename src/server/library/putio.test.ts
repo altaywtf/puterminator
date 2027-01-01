@@ -1,7 +1,14 @@
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { describe, expect, it } from "vitest";
-import { listAll, PutioRateLimited, PutioUnauthorized, putioLayer, stepMessage, trashFile } from "./putio";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  listAll,
+  PutioRateLimited,
+  PutioUnauthorized,
+  putioLayer,
+  stepMessage,
+  trashFile,
+} from "./putio";
 import { file, makeFakePutio } from "../testing/fake-putio";
 
 const T0 = Date.UTC(2026, 9, 29);
@@ -18,7 +25,11 @@ const scan = (fake: ReturnType<typeof makeFakePutio>, advance: number) =>
   Effect.runPromiseExit(
     Effect.gen(function* () {
       yield* TestClock.setTime(T0);
-      const fiber = yield* Effect.forkChild(listAll.pipe(Effect.provide(putioLayer("tok", fake.fetch))));
+
+      const fiber = yield* Effect.forkChild(
+        listAll.pipe(Effect.provide(putioLayer("tok", fake.fetch))),
+      );
+
       yield* waitForFakeFetch;
       yield* TestClock.adjust(advance);
 
@@ -33,7 +44,11 @@ describe("put.io scan", () => {
     expect(Exit.isSuccess(exit) && exit.value.map((f) => f.id)).toEqual([1, 2, 3, 4, 5]);
     const [first, ...rest] = fake.log;
     expect(first?.url.pathname).toBe("/v2/files/list");
-    expect(Object.fromEntries(first?.url.searchParams ?? [])).toEqual({ parent_id: "-1", per_page: "2000", hidden: "1" });
+    expect(Object.fromEntries(first?.url.searchParams ?? [])).toEqual({
+      parent_id: "-1",
+      per_page: "2000",
+      hidden: "1",
+    });
     expect(first?.method).toBe("GET");
     expect(rest.map((r) => [r.method, r.url.pathname, r.body.get("cursor")])).toEqual([
       ["POST", "/v2/files/list/continue", "c2"],
@@ -44,19 +59,32 @@ describe("put.io scan", () => {
 
 describe("put.io 429", () => {
   it("waits until x-ratelimit-reset when it is near, then goes on", async () => {
-    const fake = makeFakePutio({ files: library, pageSize: 2, rateLimitContinue: { times: 1, resetAt: T0 / 1000 + 3 } });
+    const fake = makeFakePutio({
+      files: library,
+      pageSize: 2,
+      rateLimitContinue: { times: 1, resetAt: T0 / 1000 + 3 },
+    });
+
     const exit = await scan(fake, 3000);
     expect(Exit.isSuccess(exit) && exit.value.length).toBe(5);
     expect(fake.log.filter((r) => r.url.pathname === "/v2/files/list/continue")).toHaveLength(3);
   });
 
   it("does not sleep before the reset time", async () => {
-    const fake = makeFakePutio({ files: library, pageSize: 2, rateLimitContinue: { times: 1, resetAt: T0 / 1000 + 3 } });
+    const fake = makeFakePutio({
+      files: library,
+      pageSize: 2,
+      rateLimitContinue: { times: 1, resetAt: T0 / 1000 + 3 },
+    });
 
     const exit = await Effect.runPromise(
       Effect.gen(function* () {
         yield* TestClock.setTime(T0);
-        const fiber = yield* Effect.forkChild(listAll.pipe(Effect.provide(putioLayer("tok", fake.fetch))));
+
+        const fiber = yield* Effect.forkChild(
+          listAll.pipe(Effect.provide(putioLayer("tok", fake.fetch))),
+        );
+
         yield* waitForFakeFetch;
         yield* TestClock.adjust(2000);
         yield* waitForFakeFetch;
@@ -71,7 +99,12 @@ describe("put.io 429", () => {
   });
 
   it("fails with PutioRateLimited when the reset is far away, without waiting", async () => {
-    const fake = makeFakePutio({ files: library, pageSize: 2, rateLimitContinue: { times: 1, resetAt: T0 / 1000 + 600 } });
+    const fake = makeFakePutio({
+      files: library,
+      pageSize: 2,
+      rateLimitContinue: { times: 1, resetAt: T0 / 1000 + 600 },
+    });
+
     const exit = await scan(fake, 0);
     expect(exit).toEqual(Exit.fail(new PutioRateLimited({ retryAfterMs: 600_000 })));
     expect(fake.log.filter((r) => r.url.pathname === "/v2/files/list/continue")).toHaveLength(1);
@@ -83,10 +116,18 @@ describe("put.io 429", () => {
     const limited: typeof fetch = async () => {
       calls++;
 
-      return new Response(JSON.stringify({ status: "ERROR", error_type: "RATE_LIMITED", status_code: 429 }), {
-        status: 429,
-        headers: { "content-type": "application/json", "x-ratelimit-reset": String(T0 / 1000 + 600), "x-ratelimit-limit": "1000", "x-ratelimit-remaining": "0" },
-      });
+      return new Response(
+        JSON.stringify({ status: "ERROR", error_type: "RATE_LIMITED", status_code: 429 }),
+        {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-reset": String(T0 / 1000 + 600),
+            "x-ratelimit-limit": "1000",
+            "x-ratelimit-remaining": "0",
+          },
+        },
+      );
     };
 
     const exit = await Effect.runPromiseExit(
@@ -98,7 +139,9 @@ describe("put.io 429", () => {
     );
 
     expect(exit).toEqual(Exit.fail(new PutioRateLimited({ retryAfterMs: 600_000 })));
-    expect(stepMessage(new PutioRateLimited({ retryAfterMs: 600_000 }))).toBe("put.io rate limit; retry in about 10 minutes");
+    expect(stepMessage(new PutioRateLimited({ retryAfterMs: 600_000 }))).toBe(
+      "put.io rate limit; retry in about 10 minutes",
+    );
     expect(calls).toBe(1);
   });
 

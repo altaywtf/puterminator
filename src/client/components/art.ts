@@ -2,7 +2,16 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Audit } from "../../shared/audit";
 
-export type Mood = "asleep" | "unplugged" | "idle" | "shades" | "dust" | "mop" | "wading" | "flood" | "jar";
+export type Mood =
+  | "asleep"
+  | "unplugged"
+  | "idle"
+  | "shades"
+  | "dust"
+  | "mop"
+  | "wading"
+  | "flood"
+  | "jar";
 
 const FILL = {
   "#": "var(--accent)",
@@ -45,7 +54,10 @@ const compose = (puts: Array<Put>): Array<string> => {
   const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
 
   return Array.from({ length: Math.max(...ys) - y0 + 1 }, (_, y) =>
-    Array.from({ length: Math.max(...xs) - x0 + 1 }, (_, x) => cells.get(`${x + x0},${y + y0}`) ?? ".").join(""),
+    Array.from(
+      { length: Math.max(...xs) - x0 + 1 },
+      (_, x) => cells.get(`${x + x0},${y + y0}`) ?? ".",
+    ).join(""),
   );
 };
 
@@ -64,13 +76,40 @@ const slimeFrom = (top: number): Array<Put> => [
 
 const SPRITES: Record<Mood, Array<string>> = {
   idle: compose([]),
-  asleep: compose([[4, 3, "##"], [10, 3, "##"], [4, 4, "kk"], [10, 4, "kk"], [15, -4, "www"], [16, -3, "w"], [15, -2, "www"]]),
-  unplugged: compose([...screenOff, [4, 6, "wwwwwwww"], [14, 10, "#"], [15, 11, "#"], [16, 12, "##"], [17, 13, "##"]]),
+  asleep: compose([
+    [4, 3, "##"],
+    [10, 3, "##"],
+    [4, 4, "kk"],
+    [10, 4, "kk"],
+    [15, -4, "www"],
+    [16, -3, "w"],
+    [15, -2, "www"],
+  ]),
+  unplugged: compose([
+    ...screenOff,
+    [4, 6, "wwwwwwww"],
+    [14, 10, "#"],
+    [15, 11, "#"],
+    [16, 12, "##"],
+    [17, 13, "##"],
+  ]),
   shades: compose(shades),
-  dust: compose([[16, -5, "w w"], [16, -4, "www"], [15, -3, "#"], [14, -2, "#"]]),
-  mop: compose([...Array.from({ length: 17 }, (_, i): Put => [17, -3 + i, "#"]), [15, 14, "wwwww"], [15, 15, "w w w"]]),
+  dust: compose([
+    [16, -5, "w w"],
+    [16, -4, "www"],
+    [15, -3, "#"],
+    [14, -2, "#"],
+  ]),
+  mop: compose([
+    ...Array.from({ length: 17 }, (_, i): Put => [17, -3 + i, "#"]),
+    [15, 14, "wwwww"],
+    [15, 15, "w w w"],
+  ]),
   wading: compose(slimeFrom(11)),
-  flood: compose([...shades.map(([x, y, r]): Put => [x, y - 6, r.replaceAll("k", "#")]), ...slimeFrom(5)]),
+  flood: compose([
+    ...shades.map(([x, y, r]): Put => [x, y - 6, r.replaceAll("k", "#")]),
+    ...slimeFrom(5),
+  ]),
   jar: compose([...shades, [15, 9, "# #"], [15, 10, "#s#"], [15, 11, "###"]]),
 };
 
@@ -90,27 +129,49 @@ export const moodOf = (a: Audit): Mood =>
               ? "wading"
               : "flood";
 
-const pixels = <M>(h: Html.H<M>, rows: ReadonlyArray<string>, fills: Record<string, string>, height: number, cls: string): View.Content<M> => {
+const pixels = <M>(
+  h: Html.H<M>,
+  rows: ReadonlyArray<string>,
+  fills: Record<string, string>,
+  height: number,
+  cls: string,
+): View.Content<M> => {
   const w = Math.max(...rows.map((r) => r.length));
   const rects: Array<View.Content<M>> = [];
   rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; ) {
+    for (let x = 0; x < row.length;) {
       const c = row[x] ?? ".";
       let end = x + 1;
 
       while (row[end] === c) end++;
       const fill = fills[c];
 
-      if (fill) rects.push(h.rect.attr("x", `${x}`).attr("y", `${y}`).attr("width", `${end - x}`).attr("height", "1").attr("fill", fill));
+      if (fill)
+        rects.push(
+          h.rect
+            .attr("x", `${x}`)
+            .attr("y", `${y}`)
+            .attr("width", `${end - x}`)
+            .attr("height", "1")
+            .attr("fill", fill),
+        );
       x = end;
     }
   });
 
-  return h.svg.attr("viewBox", `0 0 ${w} ${rows.length}`).attr("aria-hidden", "true").class(`pointer-events-none block flex-none select-none ${cls}`).attr("height", `${height}`).attr("width", `${Math.round((height * w) / rows.length)}`).attr("shape-rendering", "crispEdges").children(rects);
+  return h.svg
+    .attr("viewBox", `0 0 ${w} ${rows.length}`)
+    .attr("aria-hidden", "true")
+    .class(`pointer-events-none block flex-none select-none ${cls}`)
+    .attr("height", `${height}`)
+    .attr("width", `${Math.round((height * w) / rows.length)}`)
+    .attr("shape-rendering", "crispEdges")
+    .children(rects);
 };
 
 /** `px` is the height; the width follows the sprite, so props never shrink the face. */
-export const art = <M>(h: Html.H<M>, mood: Mood, px: number): View.Content<M> => pixels(h, SPRITES[mood], FILL, px, "art");
+export const art = <M>(h: Html.H<M>, mood: Mood, px: number): View.Content<M> =>
+  pixels(h, SPRITES[mood], FILL, px, "art");
 
 const ICONS = {
   plus: ["...#...", "...#...", "...#...", "#######", "...#...", "...#...", "...#..."],
@@ -124,4 +185,5 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-export const icon = <M>(h: Html.H<M>, name: IconName): View.Content<M> => pixels(h, ICONS[name], { "#": "currentColor" }, 14, "");
+export const icon = <M>(h: Html.H<M>, name: IconName): View.Content<M> =>
+  pixels(h, ICONS[name], { "#": "currentColor" }, 14, "");

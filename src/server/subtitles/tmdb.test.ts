@@ -1,5 +1,5 @@
 import { Effect, Logger, Redacted } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { makeTmdb } from "./tmdb";
 
 const capture = (fetchImpl: typeof fetch) => {

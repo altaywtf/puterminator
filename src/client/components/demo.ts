@@ -30,7 +30,11 @@ const FILES: Array<[path: string, bytes: number, flags: number]> = [
   [`/Downloads/${BADGER}/www.NOSUCHFLIX.TO.jpg`, 64 * KB, J],
   ["/Downloads/Sevenfold.S02E01.1080p.WEB.H264-AmbitiousEel.mkv", 2.1 * GB, V | M],
   ["/Downloads/Perfect.Hours.2023.1080p.BluRay.x264-QoXT.mkv", 8.9 * GB, V | M],
-  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((ep): [string, number, number] => [`/Series/Sevenfold/Season 01/Sevenfold - S01E0${ep}.mkv`, 1.9 * GB, V | P]),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((ep): [string, number, number] => [
+    `/Series/Sevenfold/Season 01/Sevenfold - S01E0${ep}.mkv`,
+    1.9 * GB,
+    V | P,
+  ]),
 ];
 
 const files: Array<Library["files"][number]> = [];
@@ -61,7 +65,13 @@ export const audit: Audit = {
   score: 58,
   scores: { naming: 41, structure: 66, junk: 52, duplicates: 74 },
   naming: { messy: 8, examples: [`${DUNMAR}.mkv`] },
-  structure: { rootFiles: 0, wrapperFolders: 3, emptyFolders: 0, deepest: 4, examples: [`/Downloads/${DUNMAR}/Sample`] },
+  structure: {
+    rootFiles: 0,
+    wrapperFolders: 3,
+    emptyFolders: 0,
+    deepest: 4,
+    examples: [`/Downloads/${DUNMAR}/Sample`],
+  },
   junk: {
     count: 5,
     bytes: 79 * MB,
@@ -76,16 +86,25 @@ export const audit: Audit = {
   duplicates: {
     groups: 1,
     wastedBytes: 4.4 * GB,
-    examples: [{ keep: "/Movies/Haze (1995)/Haze (1995).mkv", drop: [`/Downloads/${HAZE}/${HAZE}.mkv`], size: 4.4 * GB }],
+    examples: [
+      {
+        keep: "/Movies/Haze (1995)/Haze (1995).mkv",
+        drop: [`/Downloads/${HAZE}/${HAZE}.mkv`],
+        size: 4.4 * GB,
+      },
+    ],
   },
   neverPlayed: {
     count: 8,
     bytes: 47 * GB,
     examples: [
       { path: `/Downloads/${DUNMAR}/${DUNMAR}.mkv`, size: 18.6 * GB, why: "never played" },
-      { path: "/Downloads/Perfect.Hours.2023.1080p.BluRay.x264-QoXT.mkv", size: 8.9 * GB, why: "never played" },
+      {
+        path: "/Downloads/Perfect.Hours.2023.1080p.BluRay.x264-QoXT.mkv",
+        size: 8.9 * GB,
+        why: "never played",
+      },
       { path: "/Movies/Zorvane (2007)/Zorvane (2007).mkv", size: 8.2 * GB, why: "never played" },
     ],
   },
 };
-

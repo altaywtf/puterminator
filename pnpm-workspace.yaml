@@ -4,6 +4,9 @@ catalog:
   "@effect/platform-node": ~4.2.1
   "@effect/platform-node-shared": ~4.2.1
   "@effect/sql-d1": ~4.2.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest: 5.1.2
+  vite-plus: 1.12.0
 overrides:
   "gitlab-ai-provider>zod": "4.6.7"
   "@opencode/simulation>ws": "8.23.4"
@@ -15,12 +18,13 @@ overrides:
   # capnp-es (via @alchemy.run/cloudflare-runtime) needs typescript only in its compiler entry, which nothing loads.
   # Keep the range in ":peer" selectors: Renovate cannot parse "name:peer".
   "capnp-es>typescript@*:peer": "^5.7.3 || ^6.0.0 || 7"
+  vite@*: "catalog:"
+  vitest@*: "catalog:"
 allowBuilds:
   "@parcel/watcher": false
   esbuild: true
   workerd: true
   sharp: false
-  lefthook: true
 minimumReleaseAgeExclude:
   - "@alchemy.run/acme@2.0.0-beta.85"
   - "@alchemy.run/cloudflare-runtime@2.0.0-beta.85"

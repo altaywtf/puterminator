@@ -22,7 +22,11 @@ export const auditOf = (output: string | null): Option.Option<Audit> =>
 const decodeOutput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
 const decodeToolError = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 const decodeFreeSpaceSummary = Schema.decodeUnknownOption(FreeSpaceOutput);
-const decodeLayoutSummary = Schema.decodeUnknownOption(Schema.Struct({ changes: Schema.Finite, skipped: Schema.Finite }));
+
+const decodeLayoutSummary = Schema.decodeUnknownOption(
+  Schema.Struct({ changes: Schema.Finite, skipped: Schema.Finite }),
+);
+
 const decodeMediaInfo = Schema.decodeUnknownOption(MediaInfoOutput);
 const decodeLinkedFiles = Schema.decodeUnknownOption(Schema.Struct({ files: Schema.Finite }));
 const decodeFolderCount = Schema.decodeUnknownOption(Schema.Struct({ count: Schema.Finite }));
@@ -37,10 +41,18 @@ const mediaLine = ({ mime, info, error }: MediaInfoOutput["files"][number]) => {
   if (error) return error;
 
   if (!info) return mime ?? "no media info";
-  const video = info.video.map((v) => [v.codec, v.width && v.height ? `${v.width}×${v.height}` : null].filter(Boolean).join(" "));
-  const audio = info.audio.map((a) => [a.codec, a.channels ? `${a.channels}ch` : null].filter(Boolean).join(" "));
 
-  return [mime, ...video, ...audio, info.minutes === null ? null : `${info.minutes} min`].filter(Boolean).join(" · ");
+  const video = info.video.map((v) =>
+    [v.codec, v.width && v.height ? `${v.width}×${v.height}` : null].filter(Boolean).join(" "),
+  );
+
+  const audio = info.audio.map((a) =>
+    [a.codec, a.channels ? `${a.channels}ch` : null].filter(Boolean).join(" "),
+  );
+
+  return [mime, ...video, ...audio, info.minutes === null ? null : `${info.minutes} min`]
+    .filter(Boolean)
+    .join(" · ");
 };
 
 export type StepText = { title: string; detail: string | null; lines: Array<string> };
@@ -54,7 +66,8 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
     onSome: (o) => Option.map(decodeToolError(o), ({ error }) => error),
   });
 
-  if (Option.isSome(failure)) return { title: `couldn’t run ${name}`, detail: null, lines: [failure.value] };
+  if (Option.isSome(failure))
+    return { title: `couldn’t run ${name}`, detail: null, lines: [failure.value] };
 
   if (name === "scan_library") {
     return Option.match(auditOf(output), {
@@ -77,7 +90,8 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
       title: name === "plan_layout" ? "plan the media server layout" : "plan media renames",
       detail: Option.match(Option.flatMap(out, decodeLayoutSummary), {
         onNone: () => null,
-        onSome: ({ changes, skipped }) => `${fmt(changes)} ${changes === 1 ? "change" : "changes"}${skipped > 0 ? `, ${fmt(skipped)} left alone` : ""}`,
+        onSome: ({ changes, skipped }) =>
+          `${fmt(changes)} ${changes === 1 ? "change" : "changes"}${skipped > 0 ? `, ${fmt(skipped)} left alone` : ""}`,
       }),
       lines: [],
     };
@@ -88,7 +102,8 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
       title: "tidy subtitles",
       detail: Option.match(Option.flatMap(out, decodeLayoutSummary), {
         onNone: () => null,
-        onSome: ({ changes, skipped }) => `${fmt(changes)} ${changes === 1 ? "change" : "changes"}${skipped > 0 ? `, ${fmt(skipped)} left alone` : ""}`,
+        onSome: ({ changes, skipped }) =>
+          `${fmt(changes)} ${changes === 1 ? "change" : "changes"}${skipped > 0 ? `, ${fmt(skipped)} left alone` : ""}`,
       }),
       lines: [],
     };
@@ -99,18 +114,24 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
       title: "plan what to trash for space",
       detail: Option.match(Option.flatMap(out, decodeFreeSpaceSummary), {
         onNone: () => null,
-        onSome: ({ freed, choices }) => `frees ${size(freed)}${choices.length > 0 ? `, ${fmt(choices.length)} for you to pick` : ""}`,
+        onSome: ({ freed, choices }) =>
+          `frees ${size(freed)}${choices.length > 0 ? `, ${fmt(choices.length)} for you to pick` : ""}`,
       }),
       lines: [],
     };
   }
 
   if (name === "media_info") {
-    const files = Option.match(Option.flatMap(out, decodeMediaInfo), { onNone: () => [], onSome: ({ files }) => files });
+    const files = Option.match(Option.flatMap(out, decodeMediaInfo), {
+      onNone: () => [],
+      onSome: ({ files }) => files,
+    });
 
     return {
       title: "read media info",
-      detail: Option.isSome(out) ? `${fmt(files.length)} ${files.length === 1 ? "file" : "files"}` : null,
+      detail: Option.isSome(out)
+        ? `${fmt(files.length)} ${files.length === 1 ? "file" : "files"}`
+        : null,
       lines: files.map((f) => `${f.path.slice(f.path.lastIndexOf("/") + 1)}   ${mediaLine(f)}`),
     };
   }
@@ -134,7 +155,10 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
       detail: Option.match(out, {
         onNone: () => null,
         onSome: (o) => {
-          const count = Option.match(decodeFolderCount(o), { onNone: () => 0, onSome: ({ count }) => count });
+          const count = Option.match(decodeFolderCount(o), {
+            onNone: () => 0,
+            onSome: ({ count }) => count,
+          });
 
           return `${fmt(count)} ${count === 1 ? "item" : "items"}`;
         },
@@ -152,13 +176,22 @@ export function describeStep(name: string, input: Schema.Json, output: string | 
 
     const query = Option.map(decodeQuery(input), ({ query }) => `"${query}"`);
     const what = [category, query].flatMap(Option.toArray).join(" ");
-    const total = Option.map(out, (o) => Option.match(decodeTotal(o), { onNone: () => 0, onSome: ({ total }) => total }));
-    const items = Option.match(Option.flatMap(out, decodeItems), { onNone: () => [], onSome: ({ items }) => items });
+
+    const total = Option.map(out, (o) =>
+      Option.match(decodeTotal(o), { onNone: () => 0, onSome: ({ total }) => total }),
+    );
+
+    const items = Option.match(Option.flatMap(out, decodeItems), {
+      onNone: () => [],
+      onSome: ({ items }) => items,
+    });
 
     return {
       title: `search ${what || "files"}`,
       detail: Option.match(total, { onNone: () => null, onSome: (n) => `${fmt(n)} matches` }),
-      lines: items.slice(0, 6).flatMap((i) => Option.toArray(Option.map(decodeItemPath(i), ({ path }) => path))),
+      lines: items
+        .slice(0, 6)
+        .flatMap((i) => Option.toArray(Option.map(decodeItemPath(i), ({ path }) => path))),
     };
   }
 

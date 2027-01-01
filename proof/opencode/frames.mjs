@@ -9,19 +9,25 @@ export function observe(page) {
   const state = () => latest("state")?.state;
   const history = () => latest("history")?.messages;
 
-  const record = (target) => ({ payload }) => {
-    try {
-      const frame = JSON.parse(payload);
+  const record =
+    (target) =>
+    ({ payload }) => {
+      try {
+        const frame = JSON.parse(payload);
 
-      if (["error", "rule", "plan", "ruleDeleted"].includes(frame.type) || (frame.type === "rules" && frame.rules.length)) invalid = true;
+        if (
+          ["error", "rule", "plan", "ruleDeleted"].includes(frame.type) ||
+          (frame.type === "rules" && frame.rules.length)
+        )
+          invalid = true;
 
-      if (frame.type !== "partial") target.push(frame);
-    } catch {
-      invalid = true;
-    }
+        if (frame.type !== "partial") target.push(frame);
+      } catch {
+        invalid = true;
+      }
 
-    changed.emit("frame");
-  };
+      changed.emit("frame");
+    };
 
   page.on("websocket", (socket) => {
     socket.on("framesent", record(sent));
@@ -40,7 +46,8 @@ export function observe(page) {
     }
   };
 
-  const greeting = (signal) => until(() => latest("rules") && history() && state() && !state().busy, signal);
+  const greeting = (signal) =>
+    until(() => latest("rules") && history() && state() && !state().busy, signal);
 
   return { events, sent, state, history, until, greeting };
 }

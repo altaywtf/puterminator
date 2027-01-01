@@ -66,12 +66,15 @@ const validateAuth = (raw: { readonly [K in keyof typeof AuthFields]: string }) 
   });
 
 export const readRouter = Effect.gen(function* () {
-  const devUpstream = Option.getOrNull(yield* Config.schema(DevUpstream, "DEV_FAKE_UPSTREAM").pipe(Config.option));
+  const devUpstream = Option.getOrNull(
+    yield* Config.schema(DevUpstream, "DEV_FAKE_UPSTREAM").pipe(Config.option),
+  );
 
   if (devUpstream !== null) return { devUpstream, ollamaKey: null };
   const ollamaKey = yield* Config.Redacted("OLLAMA_API_KEY");
 
-  if (!Schema.is(Secret)(Redacted.value(ollamaKey))) return yield* Effect.die(new Error("Set OLLAMA_API_KEY"));
+  if (!Schema.is(Secret)(Redacted.value(ollamaKey)))
+    return yield* Effect.die(new Error("Set OLLAMA_API_KEY"));
 
   return { devUpstream, ollamaKey };
 });
@@ -87,17 +90,26 @@ export const readConfig = Effect.gen(function* () {
   const SESSION_SECRET = yield* Config.Redacted("SESSION_SECRET");
   const tokenKey = parseTokenKey(Redacted.value(yield* Config.Redacted("TOKEN_ENCRYPTION_KEY")));
 
-  if (Option.isNone(tokenKey)) return yield* Effect.die(new Error("Set TOKEN_ENCRYPTION_KEY to 32 random bytes in base64"));
+  if (Option.isNone(tokenKey))
+    return yield* Effect.die(new Error("Set TOKEN_ENCRYPTION_KEY to 32 random bytes in base64"));
 
   const { devUpstream } = yield* readRouter;
   const paused = yield* Config.Boolean("INFERENCE_PAUSED").pipe(Config.withDefault(false));
-  const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(Config.withDefault(DEFAULT_MONTHLY_CREDITS));
+
+  const monthlyCredits = yield* Config.Int("MONTHLY_CREDITS").pipe(
+    Config.withDefault(DEFAULT_MONTHLY_CREDITS),
+  );
+
   const openSubtitlesKey = yield* Config.option(Config.Redacted("OPENSUBTITLES_API_KEY"));
   const openSubtitlesUser = yield* Config.option(Config.String("OPENSUBTITLES_USERNAME"));
   const openSubtitlesPassword = yield* Config.option(Config.Redacted("OPENSUBTITLES_PASSWORD"));
 
   const openSubtitles = Option.getOrNull(
-    Option.all({ apiKey: openSubtitlesKey, username: openSubtitlesUser, password: openSubtitlesPassword }).pipe(Option.filter(({ username }) => username.trim() !== "")),
+    Option.all({
+      apiKey: openSubtitlesKey,
+      username: openSubtitlesUser,
+      password: openSubtitlesPassword,
+    }).pipe(Option.filter(({ username }) => username.trim() !== "")),
   );
 
   const tmdbToken = Option.getOrNull(yield* Config.option(Config.Redacted("TMDB_READ_TOKEN")));
@@ -108,7 +120,16 @@ export const readConfig = Effect.gen(function* () {
     SESSION_SECRET: Redacted.value(SESSION_SECRET),
   });
 
-  const config: AppConfig = { auth, tokenKey: tokenKey.value, paused, model: OLLAMA_MODEL, monthlyCredits, openSubtitles, tmdbToken, devUpstream };
+  const config: AppConfig = {
+    auth,
+    tokenKey: tokenKey.value,
+    paused,
+    model: OLLAMA_MODEL,
+    monthlyCredits,
+    openSubtitles,
+    tmdbToken,
+    devUpstream,
+  };
 
   return config;
 });

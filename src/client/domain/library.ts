@@ -41,10 +41,22 @@ const build = (lib: Library): Index => {
   const nodes = new Map<number, Node>();
 
   for (const [id, parent, name, size, flags] of lib.files)
-    nodes.set(id, { id, parent, name, size, flags, path: "", depth: 0, children: [], junk: 0, unplayed: 0 });
+    nodes.set(id, {
+      id,
+      parent,
+      name,
+      size,
+      flags,
+      path: "",
+      depth: 0,
+      children: [],
+      junk: 0,
+      unplayed: 0,
+    });
   const top: Array<number> = [];
 
-  for (const n of nodes.values()) (n.parent === lib.rootId ? top : nodes.get(n.parent)?.children)?.push(n.id);
+  for (const n of nodes.values())
+    (n.parent === lib.rootId ? top : nodes.get(n.parent)?.children)?.push(n.id);
 
   const byPath = new Map<string, number>();
   const byName = new Map<string, number>();

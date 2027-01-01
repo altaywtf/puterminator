@@ -17,7 +17,11 @@ type SubtitleTidy = {
 
 const isSrt = (f: WalkedFile) => f.file_type !== "FOLDER" && /\.srt$/i.test(f.name);
 
-export function planSubtitles(snapshot: ReadonlyArray<WalkedFile>, within: string, ownFolders: boolean): SubtitleTidy | { error: string } {
+export function planSubtitles(
+  snapshot: ReadonlyArray<WalkedFile>,
+  within: string,
+  ownFolders: boolean,
+): SubtitleTidy | { error: string } {
   const resolved = resolveScope(snapshot, within);
 
   if ("error" in resolved) return resolved;
@@ -29,8 +33,12 @@ export function planSubtitles(snapshot: ReadonlyArray<WalkedFile>, within: strin
   const videosIn = new Map<number | null, Array<WalkedFile>>();
 
   for (const f of snapshot)
-    if (f.file_type === "VIDEO" && !junkReason(f) && !isExtraVideo(f)) videosIn.set(f.parent_id, [...(videosIn.get(f.parent_id) ?? []), f]);
-  const claimed = new Set([...videosIn.values()].flat().flatMap((v) => sidecarsOf(snapshot, v).map((s) => s.id)));
+    if (f.file_type === "VIDEO" && !junkReason(f) && !isExtraVideo(f))
+      videosIn.set(f.parent_id, [...(videosIn.get(f.parent_id) ?? []), f]);
+
+  const claimed = new Set(
+    [...videosIn.values()].flat().flatMap((v) => sidecarsOf(snapshot, v).map((s) => s.id)),
+  );
 
   const onlyVideoIn = (folderId: number | null) => {
     const here = videosIn.get(folderId) ?? [];
@@ -48,7 +56,10 @@ export function planSubtitles(snapshot: ReadonlyArray<WalkedFile>, within: strin
   };
 
   if (ownFolders)
-    for (const video of [...videosIn.values()].filter((vs) => vs.length > 1).flat().filter(inScope)) {
+    for (const video of [...videosIn.values()]
+      .filter((vs) => vs.length > 1)
+      .flat()
+      .filter(inScope)) {
       const folder = joinPath(parentOf(video.path), stemOf(video.name));
 
       if (takenPaths.has(folder.toLowerCase())) {
@@ -64,7 +75,10 @@ export function planSubtitles(snapshot: ReadonlyArray<WalkedFile>, within: strin
 
   for (const s of snapshot.filter((f) => isSrt(f) && inScope(f) && !claimed.has(f.id))) {
     const parent = s.parent_id === null ? undefined : byId.get(s.parent_id);
-    const video = onlyVideoIn(s.parent_id) ?? (parent && SUBS_DIR.test(parent.name) ? onlyVideoIn(parent.parent_id) : undefined);
+
+    const video =
+      onlyVideoIn(s.parent_id) ??
+      (parent && SUBS_DIR.test(parent.name) ? onlyVideoIn(parent.parent_id) : undefined);
 
     if (!video) {
       skipped.push({ path: s.path, why: "no single video it belongs to" });
@@ -83,7 +97,8 @@ export function planSubtitles(snapshot: ReadonlyArray<WalkedFile>, within: strin
     const target = joinPath(parentOf(video.path), name);
 
     if (subs.length > 1) {
-      for (const sub of subs) skipped.push({ path: sub.path, why: `one of ${subs.length} subtitles for ${video.name}` });
+      for (const sub of subs)
+        skipped.push({ path: sub.path, why: `one of ${subs.length} subtitles for ${video.name}` });
       continue;
     }
 
@@ -97,7 +112,11 @@ export function planSubtitles(snapshot: ReadonlyArray<WalkedFile>, within: strin
       continue;
     }
 
-    push(parentOf(s.path) === parentOf(target) ? { op: "rename", path: s.path, to: name } : { op: "move", path: s.path, to: target });
+    push(
+      parentOf(s.path) === parentOf(target)
+        ? { op: "rename", path: s.path, to: name }
+        : { op: "move", path: s.path, to: target },
+    );
   }
 
   return { changes, skipped, remaining };

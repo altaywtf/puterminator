@@ -65,7 +65,12 @@ export const activityMachine = setupEffect({
           },
           initial: "preparing",
           states: {
-            preparing: { on: { REPLYING: { target: "replying" }, STOP: { target: "#activity.chat.stopping.quiet" } } },
+            preparing: {
+              on: {
+                REPLYING: { target: "replying" },
+                STOP: { target: "#activity.chat.stopping.quiet" },
+              },
+            },
             replying: { on: { STOP: { target: "#activity.chat.stopping.replying" } } },
           },
           on: { TURN_SETTLED: { target: "idle" } },
@@ -82,7 +87,10 @@ export const activityMachine = setupEffect({
       states: {
         idle: {
           on: {
-            REFRESH: ({ value }) => (matchesState({ chat: "idle", plans: "idle" }, value) ? { target: "refreshing" } : undefined),
+            REFRESH: ({ value }) =>
+              matchesState({ chat: "idle", plans: "idle" }, value)
+                ? { target: "refreshing" }
+                : undefined,
           },
         },
         refreshing: {
@@ -95,12 +103,18 @@ export const activityMachine = setupEffect({
       states: {
         idle: {
           on: {
-            RUN: ({ context, event, value }) => (matchesState({ chat: "idle" }, value) ? { target: "running", context: { ...context, run: event.run } } : undefined),
+            RUN: ({ context, event, value }) =>
+              matchesState({ chat: "idle" }, value)
+                ? { target: "running", context: { ...context, run: event.run } }
+                : undefined,
           },
         },
         running: {
           on: {
-            RUN_ENDED: ({ context, event }) => (event.run === context.run ? { target: "idle", context: { ...context, run: null } } : undefined),
+            RUN_ENDED: ({ context, event }) =>
+              event.run === context.run
+                ? { target: "idle", context: { ...context, run: null } }
+                : undefined,
           },
         },
       },
@@ -110,10 +124,14 @@ export const activityMachine = setupEffect({
 
 export type Activity = SnapshotFrom<typeof activityMachine>;
 
-export const isBusy = (activity: Activity) => activity.matches({ chat: { turn: "replying" } }) || activity.matches({ chat: { stopping: "replying" } });
+export const isBusy = (activity: Activity) =>
+  activity.matches({ chat: { turn: "replying" } }) ||
+  activity.matches({ chat: { stopping: "replying" } });
 
-export const isIdle = (activity: Activity) => activity.matches({ chat: "idle" }) && activity.matches({ plans: "idle" });
+export const isIdle = (activity: Activity) =>
+  activity.matches({ chat: "idle" }) && activity.matches({ plans: "idle" });
 
 export const isRescanning = (activity: Activity) => activity.matches({ rescan: "refreshing" });
 
-export const runOf = (activity: Activity) => (activity.matches({ plans: "running" }) ? activity.context.run : null);
+export const runOf = (activity: Activity) =>
+  activity.matches({ plans: "running" }) ? activity.context.run : null;

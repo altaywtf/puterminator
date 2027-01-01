@@ -16,7 +16,11 @@ export const cookieOptions = (maxAgeSec: number): NonNullable<Cookies.Cookie["op
   maxAge: Duration.seconds(maxAgeSec),
 });
 
-const Session = Schema.Struct({ uid: Schema.String, exp: Schema.Finite, gen: Schema.optionalKey(Schema.Finite) });
+const Session = Schema.Struct({
+  uid: Schema.String,
+  exp: Schema.Finite,
+  gen: Schema.optionalKey(Schema.Finite),
+});
 
 /** `gen`: the user's session generation when signed; signing out bumps it, which ends every earlier session. */
 export type Session = typeof Session.Type;
@@ -47,18 +51,29 @@ const b64url = (bytes: Uint8Array) =>
     .replaceAll("/", "_")
     .replace(/=+$/, "");
 
-const fromB64url = (s: string) => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+const fromB64url = (s: string) =>
+  Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 
 const hmacKey = (secret: Redacted.Redacted<string>) =>
   Effect.promise(() =>
-    crypto.subtle.importKey("raw", enc.encode(Redacted.value(secret)), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]),
+    crypto.subtle.importKey(
+      "raw",
+      enc.encode(Redacted.value(secret)),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"],
+    ),
   );
 
 /** `<base64url JSON>.<base64url HMAC-SHA256>`, the v1 format, so v1 sessions stay valid. */
 export const signSession = (secret: Redacted.Redacted<string>, uid: string, gen: number) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const payload = b64url(enc.encode(JSON.stringify({ uid, exp: Math.floor(now / 1000) + SESSION_MAX_AGE_SEC, gen })));
+
+    const payload = b64url(
+      enc.encode(JSON.stringify({ uid, exp: Math.floor(now / 1000) + SESSION_MAX_AGE_SEC, gen })),
+    );
+
     const key = yield* hmacKey(secret);
     const sig = yield* Effect.promise(() => crypto.subtle.sign("HMAC", key, enc.encode(payload)));
 
@@ -73,12 +88,16 @@ export const verifySession = (secret: Redacted.Redacted<string>, raw: string | u
     if (!payload || !sig || rest.length > 0) return Option.none<Session>();
     const key = yield* hmacKey(secret);
 
-    const valid = yield* Effect.tryPromise(() => crypto.subtle.verify("HMAC", key, fromB64url(sig), enc.encode(payload))).pipe(
-      Effect.orElseSucceed(() => false),
-    );
+    const valid = yield* Effect.tryPromise(() =>
+      crypto.subtle.verify("HMAC", key, fromB64url(sig), enc.encode(payload)),
+    ).pipe(Effect.orElseSucceed(() => false));
 
     if (!valid) return Option.none<Session>();
-    const json = yield* Effect.try(() => new TextDecoder().decode(fromB64url(payload))).pipe(Effect.option);
+
+    const json = yield* Effect.try(() => new TextDecoder().decode(fromB64url(payload))).pipe(
+      Effect.option,
+    );
+
     const session = Option.flatMap(json, (j) => decodeSession(j));
     const now = yield* Clock.currentTimeMillis;
 

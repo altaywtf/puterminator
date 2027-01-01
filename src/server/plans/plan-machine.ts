@@ -11,13 +11,18 @@ const PlanStatus = PlanRecord.fields.status;
 
 type PlanStatus = typeof PlanStatus.Type;
 
-const StepsInput = Schema.Struct({ plan: Schema.String, eitherEnd: Schema.Boolean, undoing: Schema.Boolean });
+const StepsInput = Schema.Struct({
+  plan: Schema.String,
+  eitherEnd: Schema.Boolean,
+  undoing: Schema.Boolean,
+});
 
 /** Runs a plan's queued steps against put.io. It sends the plan's actor each step's progress before acting on it, and
     `FINISH` once the steps ran or a check refused them. */
-export class PlanSteps extends Context.Service<PlanSteps, { readonly run: (input: typeof StepsInput.Type) => Effect.Effect<void> }>()(
-  "puterminator/PlanSteps",
-) {}
+export class PlanSteps extends Context.Service<
+  PlanSteps,
+  { readonly run: (input: typeof StepsInput.Type) => Effect.Effect<void> }
+>()("puterminator/PlanSteps") {}
 
 const runSteps = createEffectLogic({
   schemas: { input: StepsInput },
@@ -49,7 +54,12 @@ const failUnfinished = (run: Run, error: string): Run => {
       if (s.state !== "running" && s.state !== "queued") return s;
       const detail = s === first || error.length <= 80 ? error : "see the first failed step";
 
-      return { ...s, state: "failed", error: detail, ...(s.state === "running" && { maybeApplied: true }) };
+      return {
+        ...s,
+        state: "failed",
+        error: detail,
+        ...(s.state === "running" && { maybeApplied: true }),
+      };
     }),
   };
 };
@@ -77,8 +87,11 @@ const setStep = (run: Run, event: typeof StepEvent.Type): Run => ({
   }),
 });
 
-const withRun = (context: PlanContext, f: (run: Run) => Run): PlanContext => (context.run ? { ...context, run: f(context.run) } : context);
-const withUndo = (context: PlanContext, f: (run: Run) => Run): PlanContext => (context.undo ? { ...context, undo: f(context.undo) } : context);
+const withRun = (context: PlanContext, f: (run: Run) => Run): PlanContext =>
+  context.run ? { ...context, run: f(context.run) } : context;
+
+const withUndo = (context: PlanContext, f: (run: Run) => Run): PlanContext =>
+  context.undo ? { ...context, undo: f(context.undo) } : context;
 
 const PLAN_MACHINE_VERSION = "1";
 
@@ -110,7 +123,10 @@ export const planMachine = setupEffect({
   states: {
     proposed: {
       on: {
-        APPLY: ({ context, event }) => (event.run.steps.length > 0 ? { target: "applying", context: { ...context, run: event.run, eitherEnd: false } } : undefined),
+        APPLY: ({ context, event }) =>
+          event.run.steps.length > 0
+            ? { target: "applying", context: { ...context, run: event.run, eitherEnd: false } }
+            : undefined,
         DISCARD: { target: "discarded" },
       },
     },
@@ -118,44 +134,100 @@ export const planMachine = setupEffect({
     applying: {
       invoke: {
         src: "runSteps",
-        input: ({ context }) => ({ plan: context.plan, eitherEnd: context.eitherEnd, undoing: false }),
-        onDone: ({ context }) => ({ target: "done", context: withRun(context, (r) => failUnfinished(r, "stopped")) }),
-        onError: ({ context }) => ({ target: "done", context: withRun(context, (r) => failUnfinished(r, "stopped")) }),
+        input: ({ context }) => ({
+          plan: context.plan,
+          eitherEnd: context.eitherEnd,
+          undoing: false,
+        }),
+        onDone: ({ context }) => ({
+          target: "done",
+          context: withRun(context, (r) => failUnfinished(r, "stopped")),
+        }),
+        onError: ({ context }) => ({
+          target: "done",
+          context: withRun(context, (r) => failUnfinished(r, "stopped")),
+        }),
       },
       on: {
         STEP: ({ context, event }) => ({ context: withRun(context, (r) => setStep(r, event)) }),
-        FINISH: ({ context, event }) => ({ target: "done", context: withRun(context, (r) => finishRun(r, event.error, event.rescanned)) }),
-        STOP: ({ context }) => ({ target: "done", context: withRun(context, (r) => failUnfinished(r, "stopped")) }),
-        INTERRUPTED: ({ context }) => ({ target: "done", context: withRun(context, (r) => failUnfinished(r, "interrupted")) }),
+        FINISH: ({ context, event }) => ({
+          target: "done",
+          context: withRun(context, (r) => finishRun(r, event.error, event.rescanned)),
+        }),
+        STOP: ({ context }) => ({
+          target: "done",
+          context: withRun(context, (r) => failUnfinished(r, "stopped")),
+        }),
+        INTERRUPTED: ({ context }) => ({
+          target: "done",
+          context: withRun(context, (r) => failUnfinished(r, "interrupted")),
+        }),
       },
     },
     done: {
       on: {
-        RETRY: ({ context, event }) => event.operation === "apply" && canRetry(context.run, event.revision)
-          ? { target: "applying", context: { ...withRun(context, requeueFailed), eitherEnd: true } }
-          : undefined,
-        UNDO: ({ context, event }) => (event.undo.steps.length > 0 ? { target: "undoing", context: { ...context, undo: { ...event.undo, revision: context.run?.revision ?? 0 }, eitherEnd: true } } : undefined),
+        RETRY: ({ context, event }) =>
+          event.operation === "apply" && canRetry(context.run, event.revision)
+            ? {
+                target: "applying",
+                context: { ...withRun(context, requeueFailed), eitherEnd: true },
+              }
+            : undefined,
+        UNDO: ({ context, event }) =>
+          event.undo.steps.length > 0
+            ? {
+                target: "undoing",
+                context: {
+                  ...context,
+                  undo: { ...event.undo, revision: context.run?.revision ?? 0 },
+                  eitherEnd: true,
+                },
+              }
+            : undefined,
       },
     },
     undoing: {
       invoke: {
         src: "runSteps",
-        input: ({ context }) => ({ plan: context.plan, eitherEnd: context.eitherEnd, undoing: true }),
-        onDone: ({ context }) => ({ target: "undone", context: withUndo(context, (r) => failUnfinished(r, "stopped")) }),
-        onError: ({ context }) => ({ target: "undone", context: withUndo(context, (r) => failUnfinished(r, "stopped")) }),
+        input: ({ context }) => ({
+          plan: context.plan,
+          eitherEnd: context.eitherEnd,
+          undoing: true,
+        }),
+        onDone: ({ context }) => ({
+          target: "undone",
+          context: withUndo(context, (r) => failUnfinished(r, "stopped")),
+        }),
+        onError: ({ context }) => ({
+          target: "undone",
+          context: withUndo(context, (r) => failUnfinished(r, "stopped")),
+        }),
       },
       on: {
         STEP: ({ context, event }) => ({ context: withUndo(context, (r) => setStep(r, event)) }),
-        FINISH: ({ context, event }) => ({ target: "undone", context: withUndo(context, (r) => finishRun(r, event.error, event.rescanned)) }),
-        STOP: ({ context }) => ({ target: "undone", context: withUndo(context, (r) => failUnfinished(r, "stopped")) }),
-        INTERRUPTED: ({ context }) => ({ target: "undone", context: withUndo(context, (r) => failUnfinished(r, "interrupted")) }),
+        FINISH: ({ context, event }) => ({
+          target: "undone",
+          context: withUndo(context, (r) => finishRun(r, event.error, event.rescanned)),
+        }),
+        STOP: ({ context }) => ({
+          target: "undone",
+          context: withUndo(context, (r) => failUnfinished(r, "stopped")),
+        }),
+        INTERRUPTED: ({ context }) => ({
+          target: "undone",
+          context: withUndo(context, (r) => failUnfinished(r, "interrupted")),
+        }),
       },
     },
     undone: {
       on: {
-        RETRY: ({ context, event }) => event.operation === "undo" && canRetry(context.undo, event.revision)
-          ? { target: "undoing", context: { ...withUndo(context, requeueFailed), eitherEnd: true } }
-          : undefined,
+        RETRY: ({ context, event }) =>
+          event.operation === "undo" && canRetry(context.undo, event.revision)
+            ? {
+                target: "undoing",
+                context: { ...withUndo(context, requeueFailed), eitherEnd: true },
+              }
+            : undefined,
       },
     },
   },
@@ -163,13 +235,16 @@ export const planMachine = setupEffect({
 
 export type PlanSnapshot = SnapshotFrom<typeof planMachine>;
 
-const planStatus = (snapshot: PlanSnapshot): PlanStatus => Schema.decodeSync(PlanStatus)(snapshot.value);
+const planStatus = (snapshot: PlanSnapshot): PlanStatus =>
+  Schema.decodeSync(PlanStatus)(snapshot.value);
 
 export type PlanEvent = EventFromLogic<typeof planMachine>;
 
-export const isRunning = (snapshot: PlanSnapshot) => snapshot.matches("applying") || snapshot.matches("undoing");
+export const isRunning = (snapshot: PlanSnapshot) =>
+  snapshot.matches("applying") || snapshot.matches("undoing");
 
-export const accepts = (snapshot: PlanSnapshot, event: PlanEvent) => !isUnhandled(snapshot, transition(planMachine, snapshot, event));
+export const accepts = (snapshot: PlanSnapshot, event: PlanEvent) =>
+  !isUnhandled(snapshot, transition(planMachine, snapshot, event));
 
 /** The record the browser sees, read off the machine. */
 export const recordOf = (plan: Plan, snapshot: PlanSnapshot): PlanRecord => {
@@ -181,11 +256,20 @@ export const recordOf = (plan: Plan, snapshot: PlanSnapshot): PlanRecord => {
 
 /** A plan saved before plans were machines, or whose snapshot no longer decodes, resumes from its status. */
 export const fromRecord = (record: PlanRecord): PlanSnapshot =>
-  planMachine.resolveState({ value: record.status, context: { plan: record.plan.id, run: record.run, undo: record.undo ?? null, eitherEnd: false } });
+  planMachine.resolveState({
+    value: record.status,
+    context: { plan: record.plan.id, run: record.run, undo: record.undo ?? null, eitherEnd: false },
+  });
 
 /** A run the Durable Object lost to eviction can't resume: its unfinished steps fail as interrupted. */
 export const settleAfterRestart = (snapshot: PlanSnapshot): PlanSnapshot =>
-  isRunning(snapshot) ? transition(planMachine, planMachine.resolveState({ value: snapshot.value, context: snapshot.context }), { type: "INTERRUPTED" })[0] : snapshot;
+  isRunning(snapshot)
+    ? transition(
+        planMachine,
+        planMachine.resolveState({ value: snapshot.value, context: snapshot.context }),
+        { type: "INTERRUPTED" },
+      )[0]
+    : snapshot;
 
 const PersistedPlan = Schema.Struct({
   status: Schema.Literals(["active", "done", "error", "stopped"]),
@@ -195,7 +279,10 @@ const PersistedPlan = Schema.Struct({
   children: Schema.Struct({}),
   timers: Schema.Array(Schema.Unknown),
   nextTimerId: Schema.optionalKey(Schema.Finite),
-  machine: Schema.Struct({ id: Schema.Literal("plan"), version: Schema.Literal(PLAN_MACHINE_VERSION) }),
+  machine: Schema.Struct({
+    id: Schema.Literal("plan"),
+    version: Schema.Literal(PLAN_MACHINE_VERSION),
+  }),
 });
 
 export const planCodec = createSnapshotCodec(planMachine, PersistedPlan);
@@ -203,4 +290,8 @@ export const planCodec = createSnapshotCodec(planMachine, PersistedPlan);
 const toPersisted = Schema.decodeUnknownEffect(PersistedPlan);
 
 /** A run never resumes after eviction (see `settleAfterRestart`), so the step runner child isn't saved. */
-export const encodeSnapshot = (snapshot: PlanSnapshot) => toPersisted({ ...planMachine.getPersistedSnapshot(snapshot), children: {} }).pipe(Effect.flatMap(planCodec.encode), Effect.orDie);
+export const encodeSnapshot = (snapshot: PlanSnapshot) =>
+  toPersisted({ ...planMachine.getPersistedSnapshot(snapshot), children: {} }).pipe(
+    Effect.flatMap(planCodec.encode),
+    Effect.orDie,
+  );

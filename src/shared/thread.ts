@@ -10,7 +10,12 @@ type ToolState = typeof ToolState.Type;
 export const Item = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("user"), key: Schema.String, text: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("text"), key: Schema.String, text: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("thinking"), key: Schema.String, text: Schema.String, streaming: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal("thinking"),
+    key: Schema.String,
+    text: Schema.String,
+    streaming: Schema.Boolean,
+  }),
   Schema.Struct({
     kind: Schema.Literal("tool"),
     key: Schema.String,
@@ -39,7 +44,10 @@ const str = (b: ContentBlock, field: string) => {
 };
 
 const toolInput = (b: ContentBlock) =>
-  Option.getOrElse(Option.orElse(toJson(b.input), () => toJson(JSON.parse(JSON.stringify(b.input ?? {})))), () => ({}));
+  Option.getOrElse(
+    Option.orElse(toJson(b.input), () => toJson(JSON.parse(JSON.stringify(b.input ?? {})))),
+    () => ({}),
+  );
 
 const isTextBlock = Schema.is(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }));
 const isUnknownArray = Schema.is(Schema.Array(Schema.Unknown));
@@ -68,7 +76,8 @@ export function toTurns(
     if (m.role !== "user" || Predicate.isString(m.content)) continue;
 
     for (const b of m.content) {
-      if (b.type === "tool_result") results.set(str(b, "tool_use_id"), { text: resultText(b), error: b.is_error === true });
+      if (b.type === "tool_result")
+        results.set(str(b, "tool_use_id"), { text: resultText(b), error: b.is_error === true });
     }
   }
 
@@ -89,15 +98,29 @@ export function toTurns(
     blocks.forEach((b, i) => {
       const k = `${key}.${i}`;
 
-      if (b.type === "text" && str(b, "text")) turn.items.push({ kind: "text", key: k, text: str(b, "text") });
+      if (b.type === "text" && str(b, "text"))
+        turn.items.push({ kind: "text", key: k, text: str(b, "text") });
 
       if (b.type === "thinking" && str(b, "thinking").trim())
-        turn.items.push({ kind: "thinking", key: k, text: str(b, "thinking"), streaming: live && i === blocks.length - 1 });
+        turn.items.push({
+          kind: "thinking",
+          key: k,
+          text: str(b, "thinking"),
+          streaming: live && i === blocks.length - 1,
+        });
 
       if (b.type === "tool_use") {
         const r = results.get(str(b, "id"));
         const state: ToolState = r ? (r.error ? "error" : "done") : busy ? "running" : "error";
-        turn.items.push({ kind: "tool", key: k, id: str(b, "id"), name: str(b, "name"), input: toolInput(b), state, output: r?.text ?? null });
+        turn.items.push({
+          kind: "tool",
+          key: k,
+          id: str(b, "id"),
+          name: str(b, "name"),
+          input: toolInput(b),
+          state,
+          output: r?.text ?? null,
+        });
       }
     });
   };
@@ -114,12 +137,14 @@ export function toTurns(
 
       const first = m.content[0];
 
-      if (first?.type === "text") turns.push({ key, role: "user", items: [{ kind: "user", key, text: str(first, "text") }] });
+      if (first?.type === "text")
+        turns.push({ key, role: "user", items: [{ kind: "user", key, text: str(first, "text") }] });
 
       return;
     }
 
-    if (Predicate.isString(m.content)) assistant(key).items.push({ kind: "text", key, text: m.content });
+    if (Predicate.isString(m.content))
+      assistant(key).items.push({ kind: "text", key, text: m.content });
     else addBlocks(m.content, key, false);
   });
 

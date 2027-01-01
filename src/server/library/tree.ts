@@ -17,7 +17,10 @@ export type WalkedFile = PutioFile & { path: string; depth: number };
 /** Rebuilds paths for everything under `rootId` (0 is Your Files) from the flat, unordered `listAll`. */
 export function buildTree(all: ReadonlyArray<PutioFile>, rootId: number) {
   const byId = new Map(all.map((f) => [f.id, f]));
-  const memo = new Map<number, { path: string; depth: number } | null>([[rootId, { path: "", depth: 0 }]]);
+
+  const memo = new Map<number, { path: string; depth: number } | null>([
+    [rootId, { path: "", depth: 0 }],
+  ]);
 
   const place = (id: number, seen = new Set<number>()): { path: string; depth: number } | null => {
     const hit = memo.get(id);
@@ -43,5 +46,8 @@ export function buildTree(all: ReadonlyArray<PutioFile>, rootId: number) {
     if (at) files.push({ ...f, ...at });
   }
 
-  return { files, rootName: rootId === 0 ? "Your Files" : (byId.get(rootId)?.name ?? "Your Files") };
+  return {
+    files,
+    rootName: rootId === 0 ? "Your Files" : (byId.get(rootId)?.name ?? "Your Files"),
+  };
 }

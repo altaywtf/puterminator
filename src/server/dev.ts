@@ -13,7 +13,10 @@ export const DevUpstream = Schema.String.check(
   Schema.makeFilter((s: string) => {
     const url = URL.canParse(s) ? new URL(s) : null;
 
-    return (url !== null && url.protocol === "http:" && LOOPBACK.has(url.hostname)) || "must be a loopback http URL";
+    return (
+      (url !== null && url.protocol === "http:" && LOOPBACK.has(url.hostname)) ||
+      "must be a loopback http URL"
+    );
   }),
 );
 

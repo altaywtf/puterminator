@@ -16,9 +16,15 @@ const BUNDLED_WORKERD_MAX_COMPATIBILITY_DATE = "2026-10-19";
 const FEEDBACK_FROM = "puterminator@uinaf.dev";
 const FEEDBACK_TO = "dev@uinaf.dev";
 const oneLine = (text: string) => text.replaceAll(/[\u0000-\u001f\u007f]+/g, " ").trim();
-const FeedbackEmail = Cloudflare.Email.SendEmail("FeedbackEmail", { allowedSenderAddresses: [FEEDBACK_FROM] });
+
+const FeedbackEmail = Cloudflare.Email.SendEmail("FeedbackEmail", {
+  allowedSenderAddresses: [FEEDBACK_FROM],
+});
+
 const portlessPort = Number(globalThis.process?.env.PORT ?? 0);
-const isLocal = (hostname: string) => hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
+
+const isLocal = (hostname: string) =>
+  hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
 
 export default Cloudflare.Worker(
   "Worker",
@@ -33,7 +39,10 @@ export default Cloudflare.Worker(
       notFoundHandling: "none",
       runWorkerFirst: WORKER_ROUTES,
     },
-    dev: Number.isInteger(portlessPort) && portlessPort > 0 ? { port: portlessPort, strictPort: true } : { port: 1337 },
+    dev:
+      Number.isInteger(portlessPort) && portlessPort > 0
+        ? { port: portlessPort, strictPort: true }
+        : { port: 1337 },
   },
   Effect.gen(function* () {
     const config = yield* readConfig;
@@ -46,7 +55,11 @@ export default Cloudflare.Worker(
       config,
       agentFor: (uid) => agents.getByName(uid),
       shell: ({ method, headers }) =>
-        Effect.suspend(() => Cloudflare.fromCloudflareFetcher(env.ASSETS).fetch(fromWeb(new Request(`${PUBLIC_ORIGIN}/`, { method, headers })))),
+        Effect.suspend(() =>
+          Cloudflare.fromCloudflareFetcher(env.ASSETS).fetch(
+            fromWeb(new Request(`${PUBLIC_ORIGIN}/`, { method, headers })),
+          ),
+        ),
       sendFeedback: (feedback, from) => {
         const message = {
           from: { name: "puterminator", email: FEEDBACK_FROM },
@@ -55,11 +68,15 @@ export default Cloudflare.Worker(
           text: `${feedback.text}\n\n-- \nput.io user ${from.username} (${from.uid})${from.email ? `, ${from.email}` : ", no email on file"}`,
         };
 
-        return email.send(from.email === null ? message : { ...message, replyTo: from.email }).pipe(Effect.mapError((cause) => new FeedbackFailed({ cause })));
+        return email
+          .send(from.email === null ? message : { ...message, replyTo: from.email })
+          .pipe(Effect.mapError((cause) => new FeedbackFailed({ cause })));
       },
     };
 
-    const handle = makeHandler(config.devUpstream ? { ...deps, putioFetch: upstreamFetch(config.devUpstream) } : deps);
+    const handle = makeHandler(
+      config.devUpstream ? { ...deps, putioFetch: upstreamFetch(config.devUpstream) } : deps,
+    );
 
     return {
       fetch: Effect.gen(function* () {

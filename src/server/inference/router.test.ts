@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import { finalCost, generationID, router } from "./router";
 import { makeStore, month } from "../store";
 import { testCipher } from "../testing/cipher";
@@ -19,7 +19,9 @@ afterEach(() => {
 });
 
 it("finds the generation after a keepalive when there is no ID header", async () => {
-  const body = 'event: ping\ndata: {"type":"ping"}\n\nevent: message_start\ndata: {"type":"message_start","message":{"id":"gen-ok"}}\n\n';
+  const body =
+    'event: ping\ndata: {"type":"ping"}\n\nevent: message_start\ndata: {"type":"message_start","message":{"id":"gen-ok"}}\n\n';
+
   const response = new Response(body);
   expect(await generationID(response)).toBe("gen-ok");
   expect(await response.text()).toBe(body);
@@ -35,7 +37,16 @@ it.effect("retries only receipt reads at bounded intervals until the BYOK cost i
 
       if (times.length === 1) return new Response(null, { status: 404 });
 
-      return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: times.length < 6 ? null : 0.002, cancelled: null, finish_reason: "stop" } });
+      return Response.json({
+        data: {
+          id,
+          is_byok: true,
+          total_cost: 0,
+          upstream_inference_cost: times.length < 6 ? null : 0.002,
+          cancelled: null,
+          finish_reason: "stop",
+        },
+      });
     });
 
     const fiber = yield* Effect.forkChild(cost);
@@ -49,14 +60,18 @@ it.effect("aborts a stalled receipt lookup at the deadline", () =>
   Effect.gen(function* () {
     let aborted = 0;
 
-    const fiber = yield* Effect.forkChild(finalCost("gen-stalled", (_id, signal) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal.addEventListener("abort", () => {
-          aborted++;
-          reject(new Error("stopped"));
-        });
-      }),
-    ).pipe(Effect.flip));
+    const fiber = yield* Effect.forkChild(
+      finalCost(
+        "gen-stalled",
+        (_id, signal) =>
+          new Promise<Response>((_resolve, reject) => {
+            signal.addEventListener("abort", () => {
+              aborted++;
+              reject(new Error("stopped"));
+            });
+          }),
+      ).pipe(Effect.flip),
+    );
 
     yield* TestClock.adjust(17_999);
     assert.strictEqual(aborted, 0);
@@ -68,9 +83,20 @@ it.effect("aborts a stalled receipt lookup at the deadline", () =>
 
 it.effect("rejects a mismatched generation immediately", () =>
   Effect.gen(function* () {
-    const error = yield* Effect.flip(finalCost("gen-test", async () =>
-      Response.json({ data: { id: "gen-other", is_byok: true, total_cost: 0, upstream_inference_cost: 0, cancelled: false, finish_reason: "stop" } }),
-    ));
+    const error = yield* Effect.flip(
+      finalCost("gen-test", async () =>
+        Response.json({
+          data: {
+            id: "gen-other",
+            is_byok: true,
+            total_cost: 0,
+            upstream_inference_cost: 0,
+            cancelled: false,
+            finish_reason: "stop",
+          },
+        }),
+      ),
+    );
 
     assert.strictEqual(error.message, "Wrong generation");
     assert.strictEqual(yield* Clock.currentTimeMillis, 0);
@@ -80,19 +106,39 @@ it.effect("rejects a mismatched generation immediately", () =>
 const request = (signal?: AbortSignal) =>
   new Request("https://ollama.com/v1/messages", {
     method: "POST",
-    body: JSON.stringify({ model: "deepseek-v4.1-flash:1214", tools: [], stream: true, fallbacks: "default", messages: [] }),
+    body: JSON.stringify({
+      model: "deepseek-v4.1-flash:1214",
+      tools: [],
+      stream: true,
+      fallbacks: "default",
+      messages: [],
+    }),
     signal: signal ?? null,
   });
 
-const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: string) => Promise<Response>) => {
+const fixture = (
+  reply?: () => Response | Promise<Response>,
+  lookup?: (id: string) => Promise<Response>,
+) => {
   const sql = memorySql();
   const store = makeStore(sql, testCipher());
   store.setToken({ token: "synthetic", envelope: "enc:synthetic" });
   const calls: Array<string> = [];
   const cancelled: Array<string> = [];
-  const data = { is_byok: true, upstream_inference_cost: 0.002, total_cost: 0, cancelled: false, finish_reason: "stop" };
 
-  const start = (cap = 1e9, receipt: (key: string) => Promise<string | null> = async () => null, ollamaUsage?: (key: string) => Promise<number | null>) =>
+  const data = {
+    is_byok: true,
+    upstream_inference_cost: 0.002,
+    total_cost: 0,
+    cancelled: false,
+    finish_reason: "stop",
+  };
+
+  const start = (
+    cap = 1e9,
+    receipt: (key: string) => Promise<string | null> = async () => null,
+    ollamaUsage?: (key: string) => Promise<number | null>,
+  ) =>
     router({
       store,
       cap,
@@ -105,7 +151,10 @@ const fixture = (reply?: () => Response | Promise<Response>, lookup?: (id: strin
         expect(body).not.toContain('"fallbacks":');
         calls.push(key);
 
-        return reply?.() ?? new Response("stream", { headers: { "x-generation-id": `gen-${calls.length}` } });
+        return (
+          reply?.() ??
+          new Response("stream", { headers: { "x-generation-id": `gen-${calls.length}` } })
+        );
       },
       lookup: lookup ?? (async (id) => Response.json({ data: { id, ...data } })),
       receipt,
@@ -147,12 +196,21 @@ it("gives legacy generations a full recovery window without requiring the retire
   const scheduleRecovery = vi.fn(async () => {});
   const send = vi.fn(async () => new Response());
 
-  const boot = () => router({
-    store, cap: 1000, background: () => {}, send, scheduleRecovery, receipt: async () => null, cancel: async () => {},
-  });
+  const boot = () =>
+    router({
+      store,
+      cap: 1000,
+      background: () => {},
+      send,
+      scheduleRecovery,
+      receipt: async () => null,
+      cancel: async () => {},
+    });
 
   store.reserveInference(JSON.stringify({ key: "legacy", month: m, generation: "gen-legacy" }));
-  await expect(Effect.runPromise(boot().recoverIdle)).rejects.toThrow("Legacy generation requires receipt review");
+  await expect(Effect.runPromise(boot().recoverIdle)).rejects.toThrow(
+    "Legacy generation requires receipt review",
+  );
   expect(scheduleRecovery).toHaveBeenCalledTimes(1);
   vi.setSystemTime(billingDate + 1_800_000);
   await Effect.runPromise(boot().recoverIdle);
@@ -165,15 +223,24 @@ it("gives legacy generations a full recovery window without requiring the retire
 it("absorbs an expired Ollama stream after the last check and ignores late evidence", async () => {
   const { store, start, calls } = fixture();
   const key = "grant-stream";
-  const saved = JSON.stringify({ key, month: m, generation: `gen-ollama-${key}`, deadline: billingDate });
+
+  const saved = JSON.stringify({
+    key,
+    month: m,
+    generation: `gen-ollama-${key}`,
+    deadline: billingDate,
+  });
+
   store.reserveInference(saved);
   const usage = vi.fn<() => Promise<number | null>>(async () => null);
   const recovery = start(undefined, undefined, usage).recoverIdle;
-  await Effect.runPromise(Effect.gen(function* () {
-    const fiber = yield* Effect.forkChild(recovery);
-    yield* TestClock.adjust(10_250);
-    yield* Fiber.join(fiber);
-  }).pipe(Effect.provide(TestClock.layer())));
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(recovery);
+      yield* TestClock.adjust(10_250);
+      yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
   expect(usage).toHaveBeenCalledTimes(6);
   expect(store.secret("inference_pending")).toBeNull();
   expect(store.secret(`inference_absorbed:${key}`)).toContain(key);
@@ -187,7 +254,9 @@ it("absorbs an expired Ollama stream after the last check and ignores late evide
 it("settles final Ollama usage at the deadline before treating a grant as lost", async () => {
   const { store, start } = fixture();
   const key = "grant-last";
-  store.reserveInference(JSON.stringify({ key, month: m, generation: `gen-ollama-${key}`, deadline: billingDate }));
+  store.reserveInference(
+    JSON.stringify({ key, month: m, generation: `gen-ollama-${key}`, deadline: billingDate }),
+  );
   const usage = vi.fn(async () => 17);
   await Effect.runPromise(start(undefined, undefined, usage).reconcile);
   expect(store.used(m)).toBe(17);
@@ -203,8 +272,14 @@ it("recovers only the matching Ollama charge after eviction, without an OpenRout
   await expect(Effect.runPromise(start(undefined, undefined, usage).reconcile)).rejects.toThrow();
   expect(usage).not.toHaveBeenCalled();
   expect(store.used(m)).toBe(0);
-  store.setSecret("inference_pending", JSON.stringify({ key, month: m, generation: null, sequence: 1 }));
-  const recover = () => Effect.runPromise(start(undefined, async () => `gen-ollama-${key}`, usage).reconcile);
+  store.setSecret(
+    "inference_pending",
+    JSON.stringify({ key, month: m, generation: null, sequence: 1 }),
+  );
+
+  const recover = () =>
+    Effect.runPromise(start(undefined, async () => `gen-ollama-${key}`, usage).reconcile);
+
   await recover();
   await recover();
   expect(store.used(m)).toBe(660);
@@ -212,14 +287,17 @@ it("recovers only the matching Ollama charge after eviction, without an OpenRout
   expect(lookup).not.toHaveBeenCalled();
 });
 
-it.each([400, 401, 402, 403, 404, 429])("releases a rejected request (%i) without replay", async (status) => {
-  const { store, calls, boot } = fixture(() => new Response(null, { status }));
-  expect((await boot()(request())).status).toBe(status);
-  expect(store.secret("inference_pending")).toBeNull();
-  expect((await boot()(request())).status).toBe(status);
-  expect(calls).toHaveLength(2);
-  expect(store.used(m)).toBe(0);
-});
+it.each([400, 401, 402, 403, 404, 429])(
+  "releases a rejected request (%i) without replay",
+  async (status) => {
+    const { store, calls, boot } = fixture(() => new Response(null, { status }));
+    expect((await boot()(request())).status).toBe(status);
+    expect(store.secret("inference_pending")).toBeNull();
+    expect((await boot()(request())).status).toBe(status);
+    expect(calls).toHaveLength(2);
+    expect(store.used(m)).toBe(0);
+  },
+);
 
 it("lets another account work while a cancelled receipt is pending", async () => {
   const ready = Promise.withResolvers<Response>();
@@ -255,9 +333,28 @@ it("delivers the answer while retrying missing and unfinished receipts without a
   const { boot, store, calls } = fixture(undefined, async (id) => {
     if (++lookups === 1) return new Response(null, { status: 404 });
 
-    if (lookups === 2) return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: null, cancelled: null, finish_reason: null } });
+    if (lookups === 2)
+      return Response.json({
+        data: {
+          id,
+          is_byok: true,
+          total_cost: 0,
+          upstream_inference_cost: null,
+          cancelled: null,
+          finish_reason: null,
+        },
+      });
 
-    return Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: null, finish_reason: "stop" } });
+    return Response.json({
+      data: {
+        id,
+        is_byok: true,
+        total_cost: 0,
+        upstream_inference_cost: 0.002,
+        cancelled: null,
+        finish_reason: "stop",
+      },
+    });
   });
 
   expect(await (await boot()(request())).text()).toBe("stream");
@@ -306,15 +403,18 @@ it("settles once when stopped headers arrive during receipt lookup", async () =>
   const looking = Promise.withResolvers<void>();
   const cost = Promise.withResolvers<Response>();
 
-  const { boot, store, calls, data } = fixture(() => {
-    started.resolve();
+  const { boot, store, calls, data } = fixture(
+    () => {
+      started.resolve();
 
-    return headers.promise;
-  }, () => {
-    looking.resolve();
+      return headers.promise;
+    },
+    () => {
+      looking.resolve();
 
-    return cost.promise;
-  });
+      return cost.promise;
+    },
+  );
 
   const abort = new AbortController();
   const run = boot(1000, async () => "gen-stopped");
@@ -359,16 +459,35 @@ it("preserves an unknown dispatch through deletion and rollover without restorin
   const sends = vi.fn(async () => new Response());
 
   const reconcile = router({
-    store: restored, cap: 1e9,
+    store: restored,
+    cap: 1e9,
     background: () => {},
     send: sends,
     cancel: async () => {},
     receipt: async () => generation,
-    lookup: async (id) => Response.json({ data: { id, is_byok: true, total_cost: 0, upstream_inference_cost: 0.002, cancelled: true, finish_reason: null } }),
+    lookup: async (id) =>
+      Response.json({
+        data: {
+          id,
+          is_byok: true,
+          total_cost: 0,
+          upstream_inference_cost: 0.002,
+          cancelled: true,
+          finish_reason: null,
+        },
+      }),
   }).recoverIdle;
 
   await expect(Effect.runPromise(reconcile)).rejects.toThrow("Missing generation");
-  expect(restored.secret("inference_pending")).toEqual(JSON.stringify({ key: "lost", month: prior, generation: null, sequence: 1, deadline: billingDate + 1_800_000 }));
+  expect(restored.secret("inference_pending")).toEqual(
+    JSON.stringify({
+      key: "lost",
+      month: prior,
+      generation: null,
+      sequence: 1,
+      deadline: billingDate + 1_800_000,
+    }),
+  );
   generation = "gen-recovered";
   await Effect.runPromise(reconcile);
   await Effect.runPromise(reconcile);
@@ -385,10 +504,20 @@ it("keeps uncertain gateway errors reserved", async () => {
 });
 
 it("releases only a confirmed routing failure on 503", async () => {
-  const offline = fixture(() => Response.json({ error: { code: 503, message: "No providers available for this model" } }, { status: 503 }));
+  const offline = fixture(() =>
+    Response.json(
+      { error: { code: 503, message: "No providers available for this model" } },
+      { status: 503 },
+    ),
+  );
+
   expect((await offline.boot()(request())).status).toBe(503);
   expect(offline.store.secret("inference_pending")).toBeNull();
-  const uncertain = fixture(() => Response.json({ error: { code: 503, message: "Service unavailable" } }, { status: 503 }));
+
+  const uncertain = fixture(() =>
+    Response.json({ error: { code: 503, message: "Service unavailable" } }, { status: 503 }),
+  );
+
   await expect(uncertain.boot()(request())).rejects.toThrow("Missing generation");
   expect(uncertain.store.secret("inference_pending")).not.toBeNull();
 });
@@ -413,7 +542,9 @@ it("keeps a headerless SSE stream intact and fails closed when the generation is
   await expect(lost.boot()(request())).rejects.toThrow("Missing generation");
   await expect(lost.boot()(request())).rejects.toThrow("Missing generation");
   expect(lost.calls).toHaveLength(1);
-  await expect(lost.boot(1000, async (key) => (key === lost.calls[0] ? "gen-recovered" : null))(request())).rejects.toThrow("Model unavailable");
+  await expect(
+    lost.boot(1000, async (key) => (key === lost.calls[0] ? "gen-recovered" : null))(request()),
+  ).rejects.toThrow("Model unavailable");
   expect(lost.store.used(m)).toBe(1000);
 });
 
@@ -431,7 +562,10 @@ it("retains a deletion fence until the matching SDK erasure completes", () => {
   const store = makeStore(sql, testCipher());
   store.append({ role: "user", content: "archived" });
   store.archiveHistory();
-  store.append({ role: "assistant", content: [{ type: "thinking", signature: "signed", thinking: "current" }] });
+  store.append({
+    role: "assistant",
+    content: [{ type: "thinking", signature: "signed", thinking: "current" }],
+  });
   const saved = sql.exec("SELECT json FROM messages");
   expect(store.thread().rows).toEqual(saved.map((row) => row.json));
   expect(sql.exec("SELECT json FROM messages")).toEqual(saved);

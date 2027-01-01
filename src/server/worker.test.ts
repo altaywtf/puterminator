@@ -1,7 +1,7 @@
 import { getWorkerExport } from "alchemy/Workers/Worker";
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import entrypoint from "./worker";
 
 it("can initialize Inference before any user object runs in the isolate", async () => {

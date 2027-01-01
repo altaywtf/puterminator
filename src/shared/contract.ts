@@ -16,24 +16,36 @@ export type Folder = typeof Folder.Type;
 export const ROOT_FOLDER: Folder = { id: 0, name: "Your Files" };
 
 /** `until` is a UTC day, `YYYY-MM-DD`. */
-export const Blocked = Schema.Struct({ reason: Schema.Literals(["paused", "out"]), until: Schema.String });
+export const Blocked = Schema.Struct({
+  reason: Schema.Literals(["paused", "out"]),
+  until: Schema.String,
+});
 
 export type Blocked = typeof Blocked.Type;
 
 /** `used` and `cap` are weighted tokens (Sonnet input-token equivalents) for `month` (YYYY-MM). */
-export const Credits = Schema.Struct({ month: Schema.String, used: Schema.Finite, cap: Schema.Finite, blocked: Schema.optionalKey(Schema.NullOr(Blocked)) });
+export const Credits = Schema.Struct({
+  month: Schema.String,
+  used: Schema.Finite,
+  cap: Schema.Finite,
+  blocked: Schema.optionalKey(Schema.NullOr(Blocked)),
+});
 
 export type Credits = typeof Credits.Type;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-export const shortDate = (isoDay: string) => `${MONTHS[Number(isoDay.slice(5, 7)) - 1] ?? ""} ${Number(isoDay.slice(8, 10))}`;
+export const shortDate = (isoDay: string) =>
+  `${MONTHS[Number(isoDay.slice(5, 7)) - 1] ?? ""} ${Number(isoDay.slice(8, 10))}`;
 
 export const blockedText = (b: Blocked) =>
-  b.reason === "out" ? `out of credits until ${shortDate(b.until)}.` : `busy month: everyone's credits are spread over the month. back ${shortDate(b.until)}.`;
+  b.reason === "out"
+    ? `out of credits until ${shortDate(b.until)}.`
+    : `busy month: everyone's credits are spread over the month. back ${shortDate(b.until)}.`;
 
 /** One credit is one US cent of model use. */
-export const creditsLeft = (c: Credits) => Math.max(0, Math.floor((c.cap - c.used) / CREDIT_TOKENS));
+export const creditsLeft = (c: Credits) =>
+  Math.max(0, Math.floor((c.cap - c.used) / CREDIT_TOKENS));
 
 export const creditsTotal = (c: Credits) => Math.floor(c.cap / CREDIT_TOKENS);
 
@@ -83,13 +95,22 @@ export const ClientEvent = Schema.Union([
     folder: Folder,
   }),
   Schema.Struct({ type: Schema.Literal("stop") }),
-  Schema.Struct({ type: Schema.Literal("apply"), plan: Schema.String, exclude: Schema.Array(Schema.String) }),
+  Schema.Struct({
+    type: Schema.Literal("apply"),
+    plan: Schema.String,
+    exclude: Schema.Array(Schema.String),
+  }),
   Schema.Struct({ type: Schema.Literal("discard"), plan: Schema.String }),
   Schema.Struct({ type: Schema.Literal("stopRun"), plan: Schema.String }),
   Schema.Struct({ type: Schema.Literal("retry"), plan: Schema.String, ...Receipt.fields }),
   Schema.Struct({ type: Schema.Literal("undo"), plan: Schema.String }),
   Schema.Struct({ type: Schema.Literal("newThread") }),
-  Schema.Struct({ type: Schema.Literal("rule"), rule: Schema.String, action: Schema.Literals(["approve", "pause", "resume", "delete"]), preview: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("rule"),
+    rule: Schema.String,
+    action: Schema.Literals(["approve", "pause", "resume", "delete"]),
+    preview: Schema.String,
+  }),
 ]);
 
 export type ClientEvent = typeof ClientEvent.Type;
@@ -115,7 +136,13 @@ export type MessageParam = typeof MessageParam.Type;
 /** Bits in a `LibraryFile`'s flags. */
 export const FileFlag = { folder: 1, video: 2, played: 4, junk: 8, messy: 16 } as const;
 
-const LibraryFile = Schema.Tuple([Schema.Finite, Schema.Finite, Schema.String, Schema.Finite, Schema.Finite]);
+const LibraryFile = Schema.Tuple([
+  Schema.Finite,
+  Schema.Finite,
+  Schema.String,
+  Schema.Finite,
+  Schema.Finite,
+]);
 
 type LibraryFile = typeof LibraryFile.Type;
 
@@ -123,7 +150,11 @@ type LibraryFile = typeof LibraryFile.Type;
  * The last scan's tree under `rootId`, for file links and the tree view. Each file is one compact
  * `[id, parentId, name, bytes, flags]` row, since a library can hold tens of thousands. Paths rebuild from parent ids.
  */
-export const Library = Schema.Struct({ rootId: Schema.Finite, rootName: Schema.String, files: Schema.Array(LibraryFile) });
+export const Library = Schema.Struct({
+  rootId: Schema.Finite,
+  rootName: Schema.String,
+  files: Schema.Array(LibraryFile),
+});
 
 export type Library = typeof Library.Type;
 
@@ -132,7 +163,10 @@ export const ServerEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("state"), state: AgentState }),
   Schema.Struct({ type: Schema.Literal("history"), messages: Schema.Array(MessageParam) }),
   Schema.Struct({ type: Schema.Literal("message"), message: MessageParam }),
-  Schema.Struct({ type: Schema.Literal("partial"), content: Schema.NullOr(Schema.Array(ContentBlock)) }),
+  Schema.Struct({
+    type: Schema.Literal("partial"),
+    content: Schema.NullOr(Schema.Array(ContentBlock)),
+  }),
   Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("library"), library: Library }),
   Schema.Struct({ type: Schema.Literal("plan"), record: PlanRecord }),

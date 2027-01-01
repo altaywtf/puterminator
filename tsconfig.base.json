@@ -13,14 +13,8 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        "allowedUnstableApis": [
-          "@effect/vitest",
-          "effect/Arbitrary",
-          "effect/http"
-        ],
-        "allowedExperimentalApis": [
-          "effect/ui"
-        ]
+        "allowedUnstableApis": ["@effect/vitest", "effect/Arbitrary", "effect/http"],
+        "allowedExperimentalApis": ["effect/ui"]
       }
     ]
   }

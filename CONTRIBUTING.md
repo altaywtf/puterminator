@@ -1,7 +1,7 @@
 # Contributing
 
-Start with the [local demo](README.md#run-locally). Run `pnpm verify` before
-pushing. The [proof map](AGENTS.md#proof-map) lists the checks for each change.
+Start with the [local demo](README.md#run-locally). The commit hook only formats
+and lints staged files, so run `pnpm verify` before pushing. The [proof map](AGENTS.md#proof-map) lists the checks for each change.
 
 ## Use real APIs
 

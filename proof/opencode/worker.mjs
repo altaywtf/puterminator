@@ -11,10 +11,13 @@ import { fakeGateway } from "../../src/server/inference/router.ts";
 import { OLLAMA_MODEL } from "../../src/server/inference/ollama.ts";
 
 export class Connections extends DurableObject {
-  store = makeStore({
-    exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray(),
-    transaction: (body) => this.ctx.storage.transactionSync(body),
-  }, tokenCipher(Redacted.make(new Uint8Array(32)), this.ctx.id.toString()));
+  store = makeStore(
+    {
+      exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args).toArray(),
+      transaction: (body) => this.ctx.storage.transactionSync(body),
+    },
+    tokenCipher(Redacted.make(new Uint8Array(32)), this.ctx.id.toString()),
+  );
   sockets = socketSessions(this.store);
   waiting = Promise.withResolvers();
   resume = Promise.withResolvers();
@@ -57,30 +60,54 @@ export class Connections extends DurableObject {
 }
 
 export class Runtime extends DurableObject {
-  sdk = inferenceHost(this.ctx, { kind: "fake", messages: fakeGateway("https://fixture.invalid").messages });
+  sdk = inferenceHost(this.ctx, {
+    kind: "fake",
+    messages: fakeGateway("https://fixture.invalid").messages,
+  });
 
   async expired() {
-    const result = await Effect.runPromise(Effect.flip(sdkCall("migrate", () => this.sdk.migrate({ first: 1, generation: 0, rows: [] }))));
+    const result = await Effect.runPromise(
+      Effect.flip(
+        sdkCall("migrate", () => this.sdk.migrate({ first: 1, generation: 0, rows: [] })),
+      ),
+    );
 
-    return { tag: result._tag, operation: result.operation, expired: result.cause instanceof Error && result.cause.message === "Expired history" };
+    return {
+      tag: result._tag,
+      operation: result.operation,
+      expired: result.cause instanceof Error && result.cause.message === "Expired history",
+    };
   }
 
   async fetch(request) {
     const [, , user, action] = new URL(request.url).pathname.split("/");
-    const snapshot = { first: 1, generation: 0, rows: [JSON.stringify({ role: "user", content: user }), JSON.stringify({ role: "assistant", content: "done" })] };
+
+    const snapshot = {
+      first: 1,
+      generation: 0,
+      rows: [
+        JSON.stringify({ role: "user", content: user }),
+        JSON.stringify({ role: "assistant", content: "done" }),
+      ],
+    };
 
     if (action === "subtitle") {
       const runtime = inferenceHost(this.ctx, { kind: "ollama", key: Redacted.make("fixture") });
       const key = `grant-${crypto.randomUUID()}`;
 
       const body = JSON.stringify({
-        model: OLLAMA_MODEL, system: "Translate into German.", messages: [{ role: "user", content: "Hello!" }],
-        output_config: { format: { type: "json_schema", schema: { type: "object", required: ["sentences"] } } },
+        model: OLLAMA_MODEL,
+        system: "Translate into German.",
+        messages: [{ role: "user", content: "Hello!" }],
+        output_config: {
+          format: { type: "json_schema", schema: { type: "object", required: ["sentences"] } },
+        },
       });
 
       const response = await runtime.send(key, body, snapshot, 1);
 
-      if (!(await response.text()).includes("message_stop")) throw new Error("Translation stream incomplete");
+      if (!(await response.text()).includes("message_stop"))
+        throw new Error("Translation stream incomplete");
 
       return Response.json({ key, id: response.headers.get("x-generation-id") });
     }
@@ -91,9 +118,16 @@ export class Runtime extends DurableObject {
       return Response.json({ key, units: await this.sdk.ollamaUsage(key) });
     }
 
-    if (action === "send") return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), snapshot, 1);
+    if (action === "send")
+      return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), snapshot, 1);
 
-    if (action === "again") return this.sdk.send(`grant-${crypto.randomUUID()}`, JSON.stringify({ user }), { ...snapshot, generation: 1 }, 2);
+    if (action === "again")
+      return this.sdk.send(
+        `grant-${crypto.randomUUID()}`,
+        JSON.stringify({ user }),
+        { ...snapshot, generation: 1 },
+        2,
+      );
 
     if (action === "recover") return new Response(await this.sdk.receipt("never-arrived", 1));
 
@@ -114,13 +148,34 @@ export class Runtime extends DurableObject {
 
     if (action === "retention") {
       const sql = this.ctx.storage.sql;
-      const tables = sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*'").toArray();
 
-      const found = (needle) => tables.filter(({ name }) => sql.exec(`SELECT * FROM "${name}"`).toArray().some((row) =>
-        Object.values(row).some((cell) => (cell instanceof ArrayBuffer ? new TextDecoder().decode(cell) : String(cell)).includes(needle)),
-      )).map(({ name }) => name);
+      const tables = sql
+        .exec(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*'",
+        )
+        .toArray();
 
-      return Response.json({ translated: found("synthetic-translation"), imported: found("puterminator1_0") });
+      const found = (needle) =>
+        tables
+          .filter(({ name }) =>
+            sql
+              .exec(`SELECT * FROM "${name}"`)
+              .toArray()
+              .some((row) =>
+                Object.values(row).some((cell) =>
+                  (cell instanceof ArrayBuffer
+                    ? new TextDecoder().decode(cell)
+                    : String(cell)
+                  ).includes(needle),
+                ),
+              ),
+          )
+          .map(({ name }) => name);
+
+      return Response.json({
+        translated: found("synthetic-translation"),
+        imported: found("puterminator1_0"),
+      });
     }
 
     if (action === "erase") await this.sdk.erase(1, true);
@@ -136,8 +191,11 @@ export class Runtime extends DurableObject {
     if (action !== "erase") await this.sdk.migrate(snapshot);
     const sql = this.ctx.storage.sql;
 
-    return Response.json(sql.exec("SELECT name FROM sqlite_master WHERE name='session_message'").toArray().length ?
-      sql.exec("SELECT id FROM session_message ORDER BY seq").toArray() : []);
+    return Response.json(
+      sql.exec("SELECT name FROM sqlite_master WHERE name='session_message'").toArray().length
+        ? sql.exec("SELECT id FROM session_message ORDER BY seq").toArray()
+        : [],
+    );
   }
 }
 
@@ -147,7 +205,11 @@ export default {
 
     if (user === "logout" || user === "delete") {
       const connections = env.CONNECTIONS.getByName(user);
-      const [result] = await Promise.all([connections.upgrade(), connections.revoke(user === "delete")]);
+
+      const [result] = await Promise.all([
+        connections.upgrade(),
+        connections.revoke(user === "delete"),
+      ]);
 
       return Response.json(result);
     }
@@ -155,7 +217,8 @@ export default {
     if (user === "runtime") {
       const runtime = env.RUNTIME.getByName(new URL(request.url).pathname.split("/")[2]);
 
-      if (new URL(request.url).pathname.endsWith("/expired")) return Response.json(await runtime.expired());
+      if (new URL(request.url).pathname.endsWith("/expired"))
+        return Response.json(await runtime.expired());
 
       return runtime.fetch(request);
     }
@@ -173,10 +236,16 @@ export class App extends DurableObject {
     super(state, env);
     this.sql = state.storage.sql;
     this.user = state.id.name;
-    this.sql.exec("CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS fixture_usage (id INTEGER PRIMARY KEY, observed REAL, charged REAL)");
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)",
+    );
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS fixture_usage (id INTEGER PRIMARY KEY, observed REAL, charged REAL)",
+    );
     this.sql.exec("CREATE TABLE IF NOT EXISTS checks (reason TEXT)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY, attempts INTEGER, writes INTEGER)");
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY, attempts INTEGER, writes INTEGER)",
+    );
     this.sql.exec("INSERT OR IGNORE INTO approvals VALUES (1, 0, 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS library (id INTEGER PRIMARY KEY, name TEXT)");
     this.sql.exec("INSERT OR IGNORE INTO library VALUES (1, 'first'), (2, 'second')");
@@ -187,11 +256,18 @@ export class App extends DurableObject {
   }
 
   reserve() {
-    const { pending, spent } = this.sql.exec(
-      "SELECT count(*) - count(charged) AS pending, total(charged) AS spent FROM fixture_usage",
-    ).one();
+    const { pending, spent } = this.sql
+      .exec(
+        "SELECT count(*) - count(charged) AS pending, total(charged) AS spent FROM fixture_usage",
+      )
+      .one();
 
-    const reason = pending ? "unresolved" : this.user === "c" && spent >= 0.001 ? "account cap" : "allow";
+    const reason = pending
+      ? "unresolved"
+      : this.user === "c" && spent >= 0.001
+        ? "account cap"
+        : "allow";
+
     this.sql.exec("INSERT INTO checks VALUES (?)", reason);
 
     if (reason !== "allow") return { reason };
@@ -202,10 +278,18 @@ export class App extends DurableObject {
 
   record(id, cost, done) {
     if (Number.isFinite(cost) && cost >= 0) {
-      this.sql.exec("UPDATE fixture_usage SET observed = ? WHERE id = ? AND charged IS NULL", cost, id);
+      this.sql.exec(
+        "UPDATE fixture_usage SET observed = ? WHERE id = ? AND charged IS NULL",
+        cost,
+        id,
+      );
     }
 
-    if (done) this.sql.exec("UPDATE fixture_usage SET charged = observed WHERE id = ? AND charged IS NULL", id);
+    if (done)
+      this.sql.exec(
+        "UPDATE fixture_usage SET charged = observed WHERE id = ? AND charged IS NULL",
+        id,
+      );
   }
 
   async fetch(request) {
@@ -235,11 +319,17 @@ export class App extends DurableObject {
 
     return Response.json({
       ...result,
-      checks: this.sql.exec("SELECT reason FROM checks WHERE rowid > ? ORDER BY rowid", before).toArray().map(row => row.reason),
+      checks: this.sql
+        .exec("SELECT reason FROM checks WHERE rowid > ? ORDER BY rowid", before)
+        .toArray()
+        .map((row) => row.reason),
       ledger: this.sql.exec("SELECT * FROM fixture_usage ORDER BY id").toArray(),
       ...this.sql.exec("SELECT attempts, writes FROM approvals").one(),
       file: this.sql.exec("SELECT name FROM library WHERE id = 1").one().name,
-      messages: this.sql.exec("SELECT json FROM messages ORDER BY seq").toArray().map(row => row.json),
+      messages: this.sql
+        .exec("SELECT json FROM messages ORDER BY seq")
+        .toArray()
+        .map((row) => row.json),
     });
   }
 }
@@ -256,7 +346,9 @@ export class Chat extends DurableObject {
     this.storage = state.storage;
 
     if (state.id.name === "existing") {
-      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)");
+      state.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)",
+      );
     }
 
     this.host = state.blockConcurrencyWhile(() => this.#createHost());
@@ -267,30 +359,35 @@ export class Chat extends DurableObject {
 
     return OpenCodeWorkerd.create({
       storage: this.storage,
-      plugins: [Plugin.define({
-        id: "fixture",
-        async setup(ctx) {
-          await ctx.tool.transform(tools => {
-            for (const tool of tools.list()) tools.remove(tool.id);
-            tools.add({
-              name: "count_files",
-              options: { codemode: false },
-              description: "Count files",
-              input: { type: "object", properties: {}, additionalProperties: false },
-              async execute() {
-                return { content: await countFiles() };
-              },
+      plugins: [
+        Plugin.define({
+          id: "fixture",
+          async setup(ctx) {
+            await ctx.tool.transform((tools) => {
+              for (const tool of tools.list()) tools.remove(tool.id);
+              tools.add({
+                name: "count_files",
+                options: { codemode: false },
+                description: "Count files",
+                input: { type: "object", properties: {}, additionalProperties: false },
+                async execute() {
+                  return { content: await countFiles() };
+                },
+              });
             });
-          });
-        },
-      })],
+          },
+        }),
+      ],
       config: { providers: { openrouter: { options: { apiKey: "fixture" } } } },
       fetch: (input, init) => this.#preflight(new Request(input, init)),
     });
   }
 
   async #preflight(request) {
-    if (request.method !== "POST" || request.url !== "https://openrouter.ai/api/v1/chat/completions") {
+    if (
+      request.method !== "POST" ||
+      request.url !== "https://openrouter.ai/api/v1/chat/completions"
+    ) {
       this.calls.push("unexpected");
 
       return new Response(null, { status: 403 });
@@ -330,58 +427,91 @@ export class Chat extends DurableObject {
       },
     });
 
-    return new Response(response.pipeThrough(meter), { headers: { "Content-Type": "text/event-stream" } });
+    return new Response(response.pipeThrough(meter), {
+      headers: { "Content-Type": "text/event-stream" },
+    });
   }
 
   #provider(body, id, signal) {
     this.calls.push({
-      model: body.model, stream: body.stream, tools: body.tools.map(tool => tool.function.name),
+      model: body.model,
+      stream: body.stream,
+      tools: body.tools.map((tool) => tool.function.name),
       last: body.messages.at(-1).content,
-      prior: body.messages.filter(message => message.role === "user").map(message => message.content),
-      sawReply: body.messages.some(message => message.role === "assistant" && message.content === "Two files."),
+      prior: body.messages
+        .filter((message) => message.role === "user")
+        .map((message) => message.content),
+      sawReply: body.messages.some(
+        (message) => message.role === "assistant" && message.content === "Two files.",
+      ),
     });
     const first = id === 1;
     const stop = this.action.startsWith("stop") || this.action === "crash";
 
-    const delta = first ? { role: "assistant", tool_calls: [{
-      index: 0, id: "call_fixture", type: "function", function: { name: "count_files", arguments: "{}" },
-    }] } : { role: "assistant", content: stop ? "Partial" : "Two files." };
+    const delta = first
+      ? {
+          role: "assistant",
+          tool_calls: [
+            {
+              index: 0,
+              id: "call_fixture",
+              type: "function",
+              function: { name: "count_files", arguments: "{}" },
+            },
+          ],
+        }
+      : { role: "assistant", content: stop ? "Partial" : "Two files." };
 
     const chunk = {
-      id: `gen-fixture-${id}`, object: "chat.completion.chunk", model: body.model, created: 1,
+      id: `gen-fixture-${id}`,
+      object: "chat.completion.chunk",
+      model: body.model,
+      created: 1,
       choices: [{ index: 0, delta, finish_reason: stop ? null : first ? "tool_calls" : "stop" }],
-      usage: this.action === "stop-missing" ? undefined : {
-        prompt_tokens: 12, completion_tokens: 3, total_tokens: 15,
-        ...this.action === "standard" ? { cost: 0.001 } : {
-          cost: 0, is_byok: true,
-          cost_details: { upstream_inference_cost: stop ? 0.003 : 0.001 },
-        },
-      },
+      usage:
+        this.action === "stop-missing"
+          ? undefined
+          : {
+              prompt_tokens: 12,
+              completion_tokens: 3,
+              total_tokens: 15,
+              ...(this.action === "standard"
+                ? { cost: 0.001 }
+                : {
+                    cost: 0,
+                    is_byok: true,
+                    cost_details: { upstream_inference_cost: stop ? 0.003 : 0.001 },
+                  }),
+            },
     };
 
     const pending = this.pending;
     let sent = false;
 
-    return new ReadableStream({
-      start(controller) {
-        if (stop) signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+    return new ReadableStream(
+      {
+        start(controller) {
+          if (stop)
+            signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+        pull(controller) {
+          if (sent) {
+            pending.resolve(signal);
+
+            return;
+          }
+
+          sent = true;
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+
+          if (!stop) {
+            controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+            controller.close();
+          }
+        },
       },
-      pull(controller) {
-        if (sent) {
-          pending.resolve(signal);
-
-          return;
-        }
-
-        sent = true;
-        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
-
-        if (!stop) {
-          controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
-          controller.close();
-        }
-      },
-    }, { highWaterMark: 0 });
+      { highWaterMark: 0 },
+    );
   }
 
   async turn(action) {
@@ -393,7 +523,8 @@ export class Chat extends DurableObject {
 
     if (!sessionID) {
       const session = await host.sessions.create({
-        title: "Fixture", location: { directory: "/" },
+        title: "Fixture",
+        location: { directory: "/" },
         permissions: [
           { action: "*", resource: "*", effect: "deny" },
           { action: "count_files", resource: "*", effect: "allow" },
@@ -418,7 +549,7 @@ export class Chat extends DurableObject {
       const signal = await this.pending.promise;
       await host.sessions.interrupt({ sessionID });
 
-      return { ...await this.inspect(), aborted: signal.aborted };
+      return { ...(await this.inspect()), aborted: signal.aborted };
     }
 
     return this.inspect();
@@ -443,16 +574,20 @@ export class Chat extends DurableObject {
       data = await list();
     }
 
-    const steps = data.filter(message => message.type === "assistant").reverse();
+    const steps = data.filter((message) => message.type === "assistant").reverse();
     const { cost, tokens, outcome } = await host.sessions.get({ sessionID });
     const calls = this.calls.splice(0);
 
     return {
-      boot: this.boot, sessionID, calls,
-      users: data.filter(message => message.type === "user").map(message => message.text),
-      steps: steps.map(step => [step.finish, step.cost]),
+      boot: this.boot,
+      sessionID,
+      calls,
+      users: data.filter((message) => message.type === "user").map((message) => message.text),
+      steps: steps.map((step) => [step.finish, step.cost]),
       reply: steps.at(-1)?.content[0]?.text,
-      cost, tokens, outcome,
+      cost,
+      tokens,
+      outcome,
     };
   }
 }
