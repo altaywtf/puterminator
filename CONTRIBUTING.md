@@ -5,12 +5,13 @@ and lints staged files, so run `pnpm verify` before pushing. The [proof map](AGE
 
 ## Use real APIs
 
-Copy [the environment template](.env.example) to `.env`, fill in the values,
-and run `pnpm dev`. Set the put.io OAuth callback to `<origin>/auth/callback`.
+Copy [the environment template](.env.example) to `.env`. Supply the required
+values from your secret manager, including `OLLAMA_API_KEY`. `pnpm dev` uses
+real put.io and Ollama Cloud on port 1337 by default. Set the put.io OAuth
+callback to `<origin>/auth/callback`.
 
 ## Chat and translation
 
-Inject `OLLAMA_API_KEY` from your secret manager for `pnpm dev`. `pnpm dev:fake` uses local fixtures.
 [DeepSeek](src/server/inference/ollama.ts) runs on [Ollama Cloud](https://docs.ollama.com/api/anthropic-compatibility) with thinking disabled.
 Continuing a thread sends earlier messages and tool results. Subtitle matching and translation send video context and English dialogue.
 
@@ -77,6 +78,12 @@ reading speed and unchanged text. Check names and repeated dialogue in context. 
 
 ## Deploy
 
-Set your domain in [worker.ts](src/server/worker.ts) and attach it to the
-Cloudflare Worker. Review the [deployment hazards](AGENTS.md#hazards) before
-running `pnpm deploy`. A push to `main` also [deploys to production](.github/workflows/ci.yml).
+Set `PUBLIC_ORIGIN` in [worker.ts](src/server/worker.ts) and attach the domain
+to the Cloudflare Worker. Review [hazards](AGENTS.md#hazards) and
+[approvals](AGENTS.md#needs-the-user) before `pnpm deploy`.
+
+[CI](.github/workflows/ci.yml) deploys after verification on `main` pushes,
+scheduled runs and manual runs on `main`. PRs only verify. The paid chat
+check runs once for pushes touching `src/`, `alchemy.run.ts`, `package.json`,
+`pnpm-lock.yaml`, `proof/opencode/` or the CI workflow, or by manual opt-in.
+Inspect the previous attempt before authorizing another paid turn.
