@@ -15,9 +15,9 @@
   <img src=".github/readme/cleanup.png" width="49%" alt="A cleanup plan shown as a diff" />
 </p>
 
-Try **“Clean up my downloads.”** Before you apply the plan, check which files
-puterminator will rename, move or send to the trash. You can also approve a
-recurring cleanup.
+Try **“Clean up my downloads.”** Review the plan to see which files puterminator
+will rename, move or send to the trash. You can approve a single cleanup or
+schedule a recurring one.
 
 | Task | Try asking |
 | --- | --- |
@@ -28,8 +28,8 @@ recurring cleanup.
 
 ## Run locally
 
-The demo fakes put.io and inference with a sample library. No credentials needed.
-Use the Node version in [.node-version](.node-version).
+The demo uses a sample library and simulated replies. You don’t need a put.io
+account or API keys. Use the Node version in [.node-version](.node-version).
 
 ```sh
 pnpm install --frozen-lockfile
