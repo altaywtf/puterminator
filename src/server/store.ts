@@ -42,7 +42,6 @@ export const StoredRecord = Schema.Struct({
 export type StoredRecord = typeof StoredRecord.Type;
 
 const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(StoredRecord));
-const encodeRecord = Schema.encodeSync(Schema.fromJsonString(StoredRecord));
 
 type SqlCell = Row[string] | undefined;
 
@@ -305,7 +304,7 @@ export const makeStore = (sql: Sql, cipher: TokenCipher) => {
       sql.exec(
         "INSERT INTO plans (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
         p.record.plan.id,
-        encodeRecord(p),
+        JSON.stringify(p),
       );
     },
 
