@@ -287,11 +287,16 @@ const PersistedPlan = Schema.Struct({
 
 export const planCodec = createSnapshotCodec(planMachine, PersistedPlan);
 
-const toPersisted = Schema.decodeUnknownEffect(PersistedPlan);
-
 /** A run never resumes after eviction (see `settleAfterRestart`), so the step runner child isn't saved. */
 export const encodeSnapshot = (snapshot: PlanSnapshot) =>
-  toPersisted({ ...planMachine.getPersistedSnapshot(snapshot), children: {} }).pipe(
-    Effect.flatMap(planCodec.encode),
-    Effect.orDie,
-  );
+  planCodec
+    .encode({
+      status: snapshot.status,
+      value: snapshot.value,
+      context: snapshot.context,
+      historyValue: snapshot.historyValue,
+      children: {},
+      timers: snapshot.timers,
+      machine: { id: planMachine.id, version: PLAN_MACHINE_VERSION },
+    })
+    .pipe(Effect.orDie);
