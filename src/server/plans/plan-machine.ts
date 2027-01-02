@@ -289,11 +289,14 @@ export const planCodec = createSnapshotCodec(planMachine, PersistedPlan);
 
 /** A run never resumes after eviction (see `settleAfterRestart`), so the step runner child isn't saved. */
 export const encodeSnapshot = (snapshot: PlanSnapshot) =>
-  Effect.sync(() =>
-    JSON.stringify({
-      format: "@xstate/effect/snapshot",
-      version: 1,
-      logicId: planMachine.id,
-      snapshot: { ...planMachine.getPersistedSnapshot(snapshot), children: {} },
-    }),
-  );
+  planCodec
+    .encode({
+      status: snapshot.status,
+      value: snapshot.value,
+      context: snapshot.context,
+      historyValue: snapshot.historyValue,
+      children: {},
+      timers: snapshot.timers,
+      machine: { id: planMachine.id, version: PLAN_MACHINE_VERSION },
+    })
+    .pipe(Effect.orDie);

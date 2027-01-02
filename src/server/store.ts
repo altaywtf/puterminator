@@ -41,7 +41,9 @@ export const StoredRecord = Schema.Struct({
 
 export type StoredRecord = typeof StoredRecord.Type;
 
-const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(StoredRecord));
+const decodeRecord = Schema.decodeUnknownOption(
+  Schema.fromJsonString(StoredRecord satisfies Schema.Codec<StoredRecord, StoredRecord>),
+);
 
 type SqlCell = Row[string] | undefined;
 
