@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/readme/banner.png" width="100%" alt="" />
+  <img src=".github/readme/banner.webp" width="100%" alt="" />
 </p>
 
 <h1 align="center">puterminator</h1>
