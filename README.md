@@ -28,7 +28,7 @@ recurring cleanup.
 
 ## Run locally
 
-The demo uses a sample library and needs no credentials.
+The demo fakes put.io and inference with a sample library. No credentials needed.
 Use the Node version in [.node-version](.node-version).
 
 ```sh

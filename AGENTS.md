@@ -1,25 +1,24 @@
 # AGENTS.md
 
-puterminator is a chat agent for one person's put.io library, live at <https://puterminator.com>. The brand is always lowercase. How the pieces fit: [docs/architecture.md](docs/architecture.md).
+Write `puterminator` in lowercase. See [architecture](docs/architecture.md) for billing and runs.
 
 ## Skills
 
 - Effect code: read `node_modules/effect/AGENTS.md` first, then `node_modules/effect/src`.
-- Work whose named states matter (resume, stop, retry, inspect) is an XState machine built with `setupEffect`, its side effects in declared `createEffectLogic` actors. Everything else stays plain Effect. Read the installed `node_modules/xstate` and `node_modules/@xstate/effect` sources first; check their peers and Alchemy's when updating Effect.
+- For named states (resume, stop, retry, inspect), use XState `setupEffect` with declared `createEffectLogic` actors for side effects. Otherwise use plain Effect. First read `node_modules/xstate` and `node_modules/@xstate/effect`; check their peers and Alchemy's on Effect upgrades.
 - Proving behaviour in the browser: [`verify-puterminator`](.agents/skills/verify-puterminator/SKILL.md) drives an isolated `dev:fake` instance and captures proof.
 - Plan runs (apply, stop, retry, undo): [`verify-plan-runs`](.agents/skills/verify-plan-runs/SKILL.md) model-checks them with TLA+.
 
 ## Lifecycle
 
 ```bash
-pnpm install --frozen-lockfile   # bootstrap
-pnpm dev:fake                    # boot at https://<branch>.puterminator.localhost:1355 (portless) with put.io and inference faked; no secrets needed
+pnpm dev:fake                    # portless in a linked worktree: https://<branch-leaf>.puterminator.localhost:1355
 pnpm lab                         # every card in every fixture state on :5174/src/client/lab/
-pnpm verify                      # the gate: typecheck, format, lint, knip, test, build
+pnpm verify                      # typecheck, format, lint, knip, tests, OpenCode proof, build
 pnpm check --fix                 # format and lint; the commit hook does this for staged files
 ```
 
-`pnpm dev` uses real put.io and Ollama Cloud on :1337. Supply the [required settings](.env.example) from the secret manager. `PORTLESS=0 pnpm dev:fake` also boots on :1337. `alchemy dev` skips typechecking; `pnpm verify` covers it. Stop dev servers by the PID you started.
+[Bootstrap](README.md#run-locally) first. `PORTLESS=0 pnpm dev:fake` defaults to :1337. [Real APIs](CONTRIBUTING.md#use-real-apis) need secrets. `alchemy dev` skips typechecking; run `pnpm verify`. Stop only servers you started, by PID.
 
 ## Proof map
 
@@ -34,7 +33,7 @@ pnpm check --fix                 # format and lint; the commit hook does this fo
 | Startup, SDK, provider, chat and billing | `pnpm verify`, [authenticated browser journey](.agents/skills/verify-puterminator/SKILL.md#chat-integration) and [billing model](.agents/skills/verify-billing/SKILL.md) |
 | Deployed behaviour | Separate CI asset health from authenticated live chat. Critical integration work stays open until the deployed journey passes. On failure inspect evidence before another paid turn. |
 
-Iterate on root Vitest suites with `pnpm test --since-last-run`, then finish with `pnpm verify`. Add a test only when it catches something existing coverage misses, and prove it fails with the fix reverted.
+For root Vitest suites, iterate with `pnpm test --since-last-run`, then run `pnpm verify`. Test only gaps in coverage. Revert the fix to prove the test fails.
 
 ## Hazards
 
@@ -49,8 +48,8 @@ Iterate on root Vitest suites with `pnpm test --since-last-run`, then finish wit
 
 ## Needs the user
 
-- Writes against a real put.io library, including Altay's own. `pnpm dev:fake` needs no approval.
+- Writes against any real put.io library, including Altay's own. `pnpm dev:fake` needs no approval.
 - Secrets, the put.io OAuth app's settings, the domain and Cloudflare tokens.
-- Showing UI changes: iterate locally and ship once Altay signs off.
+- Show UI changes locally. Ship only after Altay signs off.
 
-A push to `main` deploys to production through [`ci.yml`](.github/workflows/ci.yml); a pull request runs only the gate.
+Pushing to `main` [deploys to production](CONTRIBUTING.md#deploy).

@@ -1,6 +1,6 @@
 # Architecture
 
-puterminator is a chat agent for one person's put.io library: a Cloudflare Worker routes each signed-in user to their own Durable Object, which runs the tool loop against put.io and streams the conversation to the browser.
+A Cloudflare Worker routes each signed-in user to a Durable Object that runs tools against their put.io library and streams replies.
 
 ## Request flow
 
@@ -18,7 +18,7 @@ flowchart LR
   D --- S[(SQLite in the Durable Object: store.ts)]
 ```
 
-- Assets answer first. Only `WORKER_ROUTES` in [`contract.ts`](../src/shared/contract.ts) reach the Worker first. The Worker also answers paths no file matches: 404 for `/assets/*`, the SPA for the rest.
+- [`WORKER_ROUTES`](../src/shared/contract.ts) go straight to the Worker. Elsewhere, assets answer first. Missing `/assets/*` return 404; other misses get the app shell.
 - Every authenticated route checks the signed session cookie and its `session_gen` against the user's Durable Object, so sign-out ends every session at once.
 - The browser and the Durable Object exchange `ClientEvent` and `ServerEvent` JSON frames ([`contract.ts`](../src/shared/contract.ts)). Both sides decode with Effect Schema and drop frames that fail.
 
@@ -46,7 +46,7 @@ sequenceDiagram
     D->>C: messages (append-only history)
     C-->>D: streamed text, tool_use
     D-->>B: partial frames
-    D->>P: tool reads (scan, download links)
+    D->>P: read library or request a download-link job
     D->>D: tool results; snapshot reads from SQLite
     D-->>B: message frames, cards decode tool results
   end
@@ -54,8 +54,8 @@ sequenceDiagram
 ```
 
 - Append [`MessageParam`](../src/shared/contract.ts) rows without editing past messages, so thinking signatures and the cached prompt prefix stay valid.
-- Tools see only the snapshot of the folder last scanned. The snapshot records its root folder, and tools refuse to answer from a scan of another folder.
-- A browser connecting to a snapshot older than 10 minutes, or of another folder, starts a background rescan. The model sees the scan's age in `<context>` and rescans itself past that.
+- Snapshot tools check the last scan's root and reject another folder's data. Media info and download links use put.io directly.
+- With a token and an idle agent, connecting starts a background scan if the snapshot is missing, over 10 minutes old or for another folder. The model sees its age in `<context>` and is instructed to rescan in those cases or on request.
 
 ## Plans
 
@@ -71,8 +71,9 @@ stateDiagram-v2
   undone --> undoing: retry failed steps
 ```
 
-- [`plan-machine.ts`](../src/server/plans/plan-machine.ts) owns these states and invokes the step runner; its snapshot is saved with the plan. [`activity-machine.ts`](../src/server/chat/activity-machine.ts) allows one run at a time, and none during a turn.
-- A run applies the changes one at a time, in order (a move may also create folders and rename), then rescans. Each write is sent once: a lost response could mean put.io already applied it, so the step is marked "may have happened" and undo reverses it too.
+- [`plan-machine.ts`](../src/server/plans/plan-machine.ts) invokes the runner. Save its snapshot with the plan. [`activity-machine.ts`](../src/server/chat/activity-machine.ts) allows one run at a time. Turns can start during runs; runs can't start during turns.
+- [The runner](../src/server/chat/conversation.ts) processes up to three translations in parallel, then other changes one by one in order, then attempts a rescan. A move can create folders and rename files.
+- Send each write once. A lost response may mean put.io applied it. Undo includes steps marked "may have happened" when the file ID is known. [Undoing a translation](../src/server/plans/changes.ts) trashes the uploaded subtitle by its saved ID.
 - Trash goes to put.io's trash. With trash off in the account, trash steps fail instead of deleting for good.
 
 ## Standing rules
@@ -88,12 +89,13 @@ stateDiagram-v2
     checking --> applying: matches within limits, plan applied
     applying --> waiting: run done
   }
-  active --> paused: pause, a failed step, over the cap or share, drift, trash off, signed out
+  active --> paused: pause, failed step, interrupted run, undo, cap or share exceeded, drift, trash off, signed out
   paused --> previewed: preview again
 ```
 
-- [`rule-machine.ts`](../src/server/rules/rule-machine.ts) owns these states; each run is an ordinary plan, so stop, retry, undo and the receipt work as above. Only a fresh preview, approved again, restarts a paused rule.
-- One durable alarm per rule (`Alchemy.makeCallback` on the Durable Object's native alarm) wakes it at the due time. Delivery is at least once, so `DUE` for any time but the next due one is ignored.
+- Each [rule](../src/server/rules/rule-machine.ts) runs a plan with the same stop, retry, undo and receipt. Restarting a paused rule requires a fresh preview and approval.
+- Each rule has one durable `Alchemy.makeCallback` alarm on the Durable Object. Delivery is at least once; ignore `DUE` unless it matches the next due time.
+- [Pause](../src/server/rules/rules.ts) above the approved cap or when matches exceed both 10 videos and half the videos in scope. Exclude protected folders.
 
 ## Durable Object storage
 
